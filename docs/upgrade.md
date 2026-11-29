@@ -1,5 +1,9 @@
 # Upgrade an inhabited household
 
+## v0.4.0
+
+Open **About → Check for updates** from v0.3.1. Keep the same private runtime directory. New minds use existing portable preferences, and there is no irreversible database conversion. For a household with mixed versions, upgrade the authoritative host before configuring a new feature. The previous runtime can preserve opaque familiar preferences through migration, but it cannot use new world features. Android users should compare the release APK certificates before attempting an in-place upgrade.
+
 ## v0.3.1
 
 Select **About → Check for updates** from v0.3.0 and confirm the verified update. You can also start the new Windows executable from the full ZIP. Familiar identities, construction and inventories stay in your existing state directory. The Android APK's certificate fingerprint is shown on its release page. Before replacing a differently signed installation, [move residents to a trusted host](android-signing.md).

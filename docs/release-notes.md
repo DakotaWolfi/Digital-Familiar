@@ -1,8 +1,10 @@
-# Digital Familiar v0.3.1 · Pick Up & Play
+# Digital Familiar v0.4.0 · Minds & Personalities
 
-- On Windows, click and release a familiar to pet it, drag to pick it up, and release to put it down. Double-click opens its familiar window. Right-click opens its usual menu.
-- Picked-up familiars dangle and move their tails, with sleepy or cautious expressions. They settle briefly when put down.
-- Drag virtual components, toys, materials and unlocked structures directly. Positions persist after release. An approaching familiar can replan for an object you move. Existing reservations and world data are preserved.
-- Transparent pixels pass clicks through. The tray's **Click through** option can make the desktop overlays passive. The familiar pen keeps dragged objects and familiars inside its boundaries.
+- Configure Ollama, llama.cpp, LM Studio or another OpenAI-compatible endpoint. A familiar can use a trusted peer's model and keep its own conversation context.
+- Choose English or German speech independently of the interface. Chat runs in the background, falls back to offline dialogue, and supports optional conversation history.
+- Create wolves, cats, foxes and small dragons with original colourable pixel artwork.
+- Dig for real virtual food, toys and materials. Bury possessions in persistent stashes, or invite another resident to help search.
+- Feed familiars, play fetch with up to four residents, and build pillows, nests, blankets and other resting places.
+- Generate textures or import a small fragment from a selected image to build a mosaic. Automatic live-screen sampling is unavailable. Imported fragments are local by default.
 
-[Desktop controls](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.1/docs/little-engineers.md) · [Upgrade](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.1/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.1/docs/verification-v031.md)
+[User guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.0/docs/minds.md) · [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.0/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v040.md)

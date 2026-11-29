@@ -2,6 +2,9 @@
 
 A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a headless sanctuary. Each host can run several residents. A familiar carries its identity, relationships, memories, appearance and schedule when it moves. Any paired owner device can call it home.
 
+[Minds & Personalities in v0.4.0](docs/minds.md) covers inference setup, species, feeding, fetch, digging and image fragments.
+
+
 ## Download v0.3.1
 
 [Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.1/Digital-Familiar-0.3.1-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.1/Digital-Familiar-0.3.1-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.1/Digital-Familiar-0.3.1-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.1/SHA256SUMS)
