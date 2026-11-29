@@ -61,7 +61,7 @@ func (h *Host) Summary() Summary {
 	var s Summary
 	h.DB.view(func(d *Durable) {
 		c := d.Config
-		s = Summary{Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
+		s = Summary{ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
 		m := claimed(d)
 		ram, disk := commitments(c, m)
 		if !d.Draining && resourceFault(c, hw) == "" {
@@ -264,13 +264,16 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 	if e != nil {
 		return e
 	}
+	h.recordStage(fid, h.ID, to, "Connecting")
 	var dest Summary
 	if e = h.call(ctx, p, "status", nil, &dest); e != nil {
 		return e
 	}
+	h.recordStage(fid, h.ID, to, "Authenticating")
 	if dest.Protocol != Protocol {
 		return errors.New("incompatible protocol")
 	}
+	h.recordStage(fid, h.ID, to, "Preparing familiar")
 	var t Transfer
 	e = h.DB.update(func(d *Durable) error {
 		f, ok := d.Residents[fid]
@@ -288,6 +291,7 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 	if e != nil {
 		return e
 	}
+	h.recordStage(fid, h.ID, to, "Transferring state")
 	e = h.call(ctx, p, "prepare", t, nil)
 	if e == nil {
 		e = h.checkFault("after-prepare", t.ID)
@@ -312,6 +316,7 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 		if !ok || o.Phase != "offering" {
 			return errors.New("source phase changed")
 		}
+		h.recordStage(fid, h.ID, to, "Transferring ownership")
 		o.Phase = "released"
 		d.Out[t.ID] = o
 		for k, other := range d.Residents {
@@ -344,6 +349,9 @@ func (h *Host) settle(ctx context.Context, tx string) error {
 	p, e := h.peer(o.Transfer.Target)
 	if e != nil {
 		return e
+	}
+	if action == "commit" {
+		h.recordStage(o.Transfer.Familiar.ID, h.ID, p.ID, "Activating destination")
 	}
 	if e = h.call(ctx, p, action, tx, nil); e != nil {
 		return fmt.Errorf("%s pending for %s: %w", action, tx, e)

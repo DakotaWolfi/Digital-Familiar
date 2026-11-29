@@ -42,6 +42,11 @@ func (h *Host) Fleet(ctx context.Context) Fleet {
 					fleet.Offline = append(fleet.Offline, p)
 					return
 				}
+				if c := h.routes.contact(p.ID); c.Verified != "" && c.Transport == "direct TLS" {
+					s.Host.Address = c.Verified
+				} else if c.Observed != "" {
+					s.Host.Address = c.Observed
+				}
 				fleet.Online = append(fleet.Online, s)
 				_ = h.rememberPeer(s.Host)
 				for _, v := range s.Peers {
@@ -175,8 +180,17 @@ func (h *Host) ownerAt(ctx context.Context, p Peer, c Command, out any) error {
 	}
 	return convert(v, out)
 }
-func (h *Host) one(ctx context.Context, j Job, reason string) Progress {
-	p := Progress{ID: j.ID, Destination: j.Destination, Phase: "locate"}
+func (h *Host) one(ctx context.Context, j Job, reason string) (p Progress) {
+	p = Progress{ID: j.ID, Destination: j.Destination, Phase: "locate"}
+	defer func() {
+		if !p.Ready {
+			h.failed(p.Detail)
+			if p.Phase == "migration" || p.Phase == "verify" {
+				h.recordStage(j.ID, p.Source, p.Destination, "Recovery required")
+			}
+			p.Detail = strings.TrimSpace(p.Detail + " " + help(p.Detail))
+		}
+	}()
 	all := h.Fleet(ctx)
 	src, r, e := locate(all, j.ID)
 	if e != nil {
@@ -214,6 +228,7 @@ func (h *Host) one(ctx context.Context, j Job, reason string) Progress {
 			p.Destination = p.Alternatives[0].ID
 		}
 	}
+	h.recordStage(j.ID, p.Source, p.Destination, "Checking destination")
 	p.Phase = "preflight"
 	dst, ok := findHost(all, p.Destination)
 	if !ok {
@@ -273,6 +288,7 @@ func (h *Host) one(ctx context.Context, j Job, reason string) Progress {
 			}
 		}
 	}
+	h.recordStage(j.ID, p.Source, p.Destination, "Completed")
 	p.Phase = "ready"
 	p.Ready = true
 	return p
@@ -532,7 +548,26 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 	case "invite":
 		return h.invite()
 	case "join":
+		if c.Invitation != nil && c.Target != "" {
+			a, e := addressAt(c.Target)
+			if e != nil {
+				return nil, e
+			}
+			v := *c.Invitation
+			v.Host.Address = a
+			c.Invitation = &v
+		}
 		return nil, h.join(ctx, c.Invitation)
+	case "diagnostics":
+		return h.diagnostics(ctx, false), nil
+	case "diagnostic-export":
+		return h.diagnostics(ctx, true), nil
+	case "test-connection":
+		return h.directTest(ctx, c.ID, c.Target)
+	case "destinations":
+		return h.destinationList(ctx, c.ID), nil
+	case "stages":
+		return h.stages(), nil
 	case "peer":
 		if c.Card == nil {
 			return nil, errors.New("peer card required")

@@ -28,3 +28,6 @@ startup.log
 *.pem
 *.key
 *.idsig
+
+network.json
+host.pre-v020.json

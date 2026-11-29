@@ -20,7 +20,7 @@ fi
 "$bt/aapt2" compile --dir android/src/main/res -o "$work/res.zip"
 set --
 if [ "${FAMILIAR_TEST_APK:-0}" = 1 ]; then set -- --debug-mode; fi
-"$bt/aapt2" link "$@" -A "$work/assets" --manifest android/src/main/AndroidManifest.xml -I "$jar" -o "$work/base.apk" "$work/res.zip"
+"$bt/aapt2" link "$@" --rename-manifest-package "${FAMILIAR_APPLICATION_ID:-ch.collarpet.familiar.living}" -A "$work/assets" --manifest android/src/main/AndroidManifest.xml -I "$jar" -o "$work/base.apk" "$work/res.zip"
 java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -bootclasspath "$jar:$bt/core-lambda-stubs.jar" -d "$work/classes" android/src/main/java/ch/collarpet/familiar/*.java
 (cd "$work/classes" && zip -qr "$work/classes.jar" .)
 "$bt/d8" --lib "$jar" --min-api 26 --output "$work" "$work/classes.jar"

@@ -506,7 +506,8 @@ func TestSanctuaryUnavailableAndHomeChange(t *testing.T) {
 	if !contains(s.Reserved, f.ID) {
 		t.Fatal("new home not reserved")
 	}
-	require(t, a.DB.update(func(d *Durable) error { p := d.Peers[b.ID]; p.Address = "127.0.0.1:1"; d.Peers[b.ID] = p; return nil }))
+	b.cancel()
+	require(t, b.wire.Close())
 	rep, e := a.evacuate(ctx, "sanctuary", nil)
 	require(t, e)
 	if rep.Ready || rep.SafeShutdown || activeCount(f.ID, a) != 1 {
@@ -538,7 +539,8 @@ func TestSettledArrivalCanLeaveWithOldHostOffline(t *testing.T) {
 	f := born(t, a, "Lyn")
 	require(t, a.move(ctx, f.ID, b.ID, "exploration"))
 	require(t, b.move(ctx, f.ID, a.ID, "return-home"))
-	require(t, a.DB.update(func(d *Durable) error { p := d.Peers[b.ID]; p.Address = "127.0.0.1:1"; d.Peers[b.ID] = p; return nil }))
+	b.cancel()
+	require(t, b.wire.Close())
 	rep := a.travel(ctx, []Job{{f.ID, a.ID}}, "leave")
 	if !rep.Ready {
 		t.Fatal(rep)

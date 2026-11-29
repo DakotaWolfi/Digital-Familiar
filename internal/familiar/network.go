@@ -19,6 +19,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,10 +27,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type Host struct {
+	routes      routeBook
 	DB          *Store
 	ID, Dir     string
 	Probe       *Probe
@@ -161,6 +164,7 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 	h.goRun(func() { _ = h.local.Serve(a) })
 	h.goRun(h.maintenance)
 	h.goRun(h.discovery)
+	h.goRun(h.maintainRoutes)
 	h.goRun(h.Probe.accelerators)
 	ok = true
 	return h, nil
@@ -183,26 +187,10 @@ func (h *Host) card(d *Durable) Peer {
 		a = h.addr
 		host, p, _ := net.SplitHostPort(a)
 		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
-			a = net.JoinHostPort(lanIP(), p)
+			a = net.JoinHostPort(h.defaultIP(), p)
 		}
 	}
 	return Peer{h.ID, d.Config.Name, a, d.Config.Role}
-}
-func lanIP() string {
-	ifs, _ := net.Interfaces()
-	for _, i := range ifs {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, _ := i.Addrs()
-		for _, a := range addrs {
-			ip, _, _ := net.ParseCIDR(a.String())
-			if ip.To4() != nil {
-				return ip.String()
-			}
-		}
-	}
-	return "127.0.0.1"
 }
 func (h *Host) Card() (p Peer) { h.DB.view(func(d *Durable) { p = h.card(d) }); return }
 func (h *Host) peer(id string) (Peer, error) {
@@ -237,7 +225,11 @@ func (h *Host) rememberPeer(p Peer) error {
 	return h.DB.update(func(d *Durable) error { d.Peers[p.ID] = p; return nil })
 }
 func (h *Host) client(p Peer) *http.Client {
-	t := &http.Transport{DisableKeepAlives: true, TLSHandshakeTimeout: 3 * time.Second, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+	dialTimeout := 1200 * time.Millisecond
+	if c := h.routes.contact(p.ID); c.Callback > 0 && now()-c.Callback < 25 {
+		dialTimeout = 400 * time.Millisecond
+	}
+	t := &http.Transport{DisableKeepAlives: true, TLSHandshakeTimeout: 2 * time.Second, DialContext: (&net.Dialer{Timeout: dialTimeout}).DialContext,
 		TLSClientConfig: &tls.Config{Certificates: []tls.Certificate{h.cert}, MinVersion: tls.VersionTLS13,
 			// Identities are pinned Ed25519 keys, independent of DNS and public CAs.
 			InsecureSkipVerify: true, VerifyConnection: func(c tls.ConnectionState) error {
@@ -249,29 +241,88 @@ func (h *Host) client(p Peer) *http.Client {
 	return &http.Client{Transport: t, Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 func (h *Host) call(ctx context.Context, p Peer, path string, in, out any) error {
-	if e := validAddress(p.Address); e != nil {
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	c := h.routes.contact(p.ID)
+	addresses := []string{}
+	for _, a := range []string{c.Verified, c.Observed, p.Address} {
+		if a != "" && !contains(addresses, a) {
+			addresses = append(addresses, a)
+		}
+	}
+	var last error
+	// A request that may have reached the peer is never replayed on another route.
+	for _, a := range addresses {
+		test := p
+		test.Address = a
+		attempt := ctx
+		// Reserve time to try the already authenticated return path on a filtered LAN.
+		if c.Callback > 0 && now()-c.Callback < 25 && c.Transport == "authenticated return path" && path != "join" {
+			return h.reverse(ctx, p, path, in, out)
+		}
+		sent, e := h.direct(attempt, test, path, in, out)
+		if e == nil {
+			return nil
+		}
+		last = e
+		if sent || ctx.Err() != nil {
+			return e
+		}
+	}
+	if path != "join" && c.Callback > 0 && now()-c.Callback <= 25 {
+		e := h.reverse(ctx, p, path, in, out)
+		if e == nil {
+			h.routes.change(p.ID, func(c *peerContact) { c.Outgoing = now(); c.Transport = "authenticated return path"; c.Problem = "" })
+		}
 		return e
+	}
+	if last == nil {
+		last = errors.New("no address for paired host")
+	}
+	return last
+}
+func (h *Host) direct(ctx context.Context, p Peer, path string, in, out any) (bool, error) {
+	if e := validAddress(p.Address); e != nil {
+		return false, e
 	}
 	b, e := json.Marshal(in)
 	if e != nil {
-		return e
+		return false, e
 	}
 	if len(b) > maxWire {
-		return errors.New("request too large")
+		return false, errors.New("request too large")
 	}
-	req, e := http.NewRequestWithContext(ctx, "POST", "https://"+p.Address+"/v1/"+path, bytes.NewReader(b))
+	target := url.URL{Scheme: "https", Host: p.Address, Path: "/v1/" + path}
+	var sent atomic.Bool
+	trace := &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}
+	req, e := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), "POST", target.String(), bytes.NewReader(b))
 	if e != nil {
-		return e
+		return false, e
 	}
 	var key string
 	h.DB.view(func(d *Durable) { key = d.RealmKey })
 	req.Header.Set("X-Familiar-Proof", signature(key, path, h.ID, p.ID, b))
+	_, port, _ := net.SplitHostPort(h.addr)
+	req.Header.Set("X-Familiar-Port", port)
 	res, e := h.client(p).Do(req)
 	if e != nil {
-		return e
+		h.routes.change(p.ID, func(c *peerContact) { c.Problem = help(e.Error()) })
+		return sent.Load(), e
 	}
 	defer res.Body.Close()
-	return readReply(res, out)
+	if res.StatusCode == 403 {
+		return true, errors.New("peer authentication failed (403)")
+	}
+	e = readReply(res, out)
+	if e == nil && path != "join" {
+		h.routes.change(p.ID, func(c *peerContact) {
+			c.Outgoing = now()
+			c.Verified = p.Address
+			c.Transport = "direct TLS"
+			c.Problem = ""
+		})
+	}
+	return true, e
 }
 func readReply(res *http.Response, out any) error {
 	var a reply
@@ -356,8 +407,25 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "owner authentication failed", 403)
 		return
 	}
+	if path != "join" {
+		listen := ""
+		if port := r.Header.Get("X-Familiar-Port"); port != "" {
+			listen = net.JoinHostPort("localhost", port)
+		}
+		h.observe(from, r.RemoteAddr, listen)
+	}
+	v, e := h.dispatch(r.Context(), from, path, b)
+	if path == "join" && e == nil {
+		h.observe(from, r.RemoteAddr, "")
+	}
+	writeReply(w, v, e)
+}
+func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, error) {
 	var v any
+	var e error
 	switch path {
+	case "poll":
+		return h.receivePoll(ctx, from, b)
 	case "join":
 		var j joinRequest
 		if e = json.Unmarshal(b, &j); e == nil {
@@ -371,7 +439,7 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 			if !remoteAction(c.Action) || c.Via != "" {
 				e = errors.New("unsupported remote owner operation")
 			} else {
-				v, e = h.Do(r.Context(), c)
+				v, e = h.Do(ctx, c)
 			}
 		}
 	case "admit":
@@ -382,6 +450,7 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 	case "prepare":
 		var t Transfer
 		if e = json.Unmarshal(b, &t); e == nil {
+			h.recordStage(t.Familiar.ID, from, h.ID, "Validating state")
 			e = h.stage(from, t)
 		}
 	case "finish", "closed":
@@ -401,7 +470,7 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 	case "owner":
 		var c Command
 		if e = json.Unmarshal(b, &c); e == nil {
-			v, e = h.onResident(r.Context(), c)
+			v, e = h.onResident(ctx, c)
 		}
 	case "reserve", "unreserve":
 		var fid string
@@ -411,12 +480,12 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 	case "infer":
 		var req inferenceRequest
 		if e = json.Unmarshal(b, &req); e == nil {
-			v, e = h.serveInference(r.Context(), req, true)
+			v, e = h.serveInference(ctx, req, true)
 		}
 	default:
 		e = errors.New("unsupported protocol operation")
 	}
-	writeReply(w, v, e)
+	return v, e
 }
 
 type joinRequest struct {
@@ -483,6 +552,9 @@ func (h *Host) join(ctx context.Context, i *Invite) error {
 		d.RealmKey = a.Key
 		for _, p := range a.Peers {
 			if p.ID != h.ID && validAddress(p.Address) == nil {
+				if p.ID == i.Host.ID {
+					p.Address = i.Host.Address
+				}
 				d.Peers[p.ID] = p
 			}
 		}

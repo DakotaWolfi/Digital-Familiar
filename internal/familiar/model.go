@@ -119,6 +119,8 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	ReturnPath                                                                                           bool
+	Stages                                                                                               []StageEvent
 	ResidentLimits                                                                                       map[string]ResidentBudget
 	Transfers                                                                                            []Handover
 	AdmissionIssue                                                                                       string
