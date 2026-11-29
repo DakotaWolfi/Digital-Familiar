@@ -282,7 +282,7 @@ func workDig(d *Durable, f *Familiar, l *Life, w Work, host string) {
 				d.Objects[t.ID] = t
 			}
 		} else if kind != "empty" && canCreateObject(d, kind) {
-			t = Toy{ID: id(), Kind: kind, X: w.ToX, Y: w.ToY, Created: now(), Discovered: now()}.normal(host)
+			t = Toy{ID: id(), Kind: kind, X: w.ToX, Y: w.ToY, Created: now(), Discovered: now(), FoundBy: f.Name}.normal(host)
 			d.Objects[t.ID] = t
 		}
 		for fid, task := range d.Work {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -553,6 +554,9 @@ func (d *desk) update(r result) {
 		prev = s.f.ID
 	}
 	old := d.local
+	if !reflect.DeepEqual(old.Desktop, r.local.Desktop) {
+		d.endPointer(false)
+	}
 	d.local = *r.local
 	d.showDisplayLabels(d.local.IdentifyDisplays)
 	d.language = r.local.Language

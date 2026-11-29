@@ -105,7 +105,7 @@ def shape_window(win,regions):
     x.XFlush(display)
 
 combo=ttk.Combobox(frame,state="readonly");combo.pack(fill="x")
-rows=[];residents=[];pets={};responses=queue.Queue();busy=False
+rows=[];residents=[];pets={};responses=queue.Queue();busy=False;world_paused=False
 def selected():return rows[combo.current()][0] if 0<=combo.current()<len(rows) else None
 def command(action):
     fid=selected()
@@ -134,24 +134,48 @@ def sync():
         win.bind("<Double-Button-1>",lambda _,fid=f["ID"]:dashboard(fid))
         win.bind("<Button-3>",lambda _,fid=f["ID"]:dashboard(fid))
         rng=random.Random(f["ID"]);pos=24+(i*88)%max(1,root.winfo_screenwidth()-88)
-        pets[f["ID"]]=[win,float(pos),label,rng,pos,0,None,True]
+        height=max(0,root.winfo_screenheight()-88)
+        exterior={"id":None,"y":float(height),"target_y":height,"exit_until":0}
+        pets[f["ID"]]=[win,float(pos),label,rng,pos,0,None,True,exterior]
 def animate():
     now=time.monotonic();fps=max(1,settings["fps"].get());width=max(1,root.winfo_screenwidth()-64)
     for fid,p in pets.items():
         f=next((v for v in residents if v["ID"]==fid),None)
         if not f:continue
+        height=max(0,root.winfo_screenheight()-88)
+        exterior=p[8]
         act=f["Activity"];scene=f.get("Scene") or {};pose=metadata["aliases"].get(act,act)
+        exit_point=scene.get("Exit")
+        if exit_point and exit_point["ID"]!=exterior["id"]:
+            p[1]=p[4]=width*exit_point["X"]/1000
+            exterior.update(id=exit_point["ID"],y=height*exit_point["Y"]/1000,target_y=height*exit_point["Y"]/1000)
+            if exit_point.get("House"):
+                p[7]=exit_point["FaceRight"]
+                exterior["exit_until"]=now+.8
+            p[5]=now+3
         if pose not in metadata["states"]:pose="standing"
         partner=pets.get(scene.get("Partner"));moving=act in ("exploring","walking","playing","play","following","settling","running")
         if scene.get("HasTarget"):
-            p[4]=width*scene.get("X",500)/1000;moving=True;pose="carrying object" if scene.get("Carry") else "walking"
+            p[4]=width*scene["X"]/1000
+            exterior["target_y"]=height*scene["Y"]/1000
+            moving=act in ("exploring","approaching","collecting","carrying","settling")
+            if moving:pose="carrying object" if scene.get("Carry") else "walking"
         elif partner and scene.get("Session") and act not in ("sleeping","resting","sitting","recalling a memory"):
-            p[4]=partner[1]+(72 if fid>scene["Partner"] else -72);moving=True
+            p[4]=partner[1]+(72 if fid>scene["Partner"] else -72)
+            exterior["target_y"]=partner[8]["y"]
+            moving=True
             if act=="approaching":pose="walking"
         elif act=="following":p[4]=root.winfo_pointerx()-32
         elif act=="settling":p[4]=width*.85 if scene.get("Location") in ("right","corner") else width*.15
-        elif moving and now>p[5]:p[4]=p[3].uniform(0,width);p[5]=now+p[3].uniform(5,16)
-        if moving:
+        elif moving and now>p[5]:
+            p[4]=p[3].uniform(0,width)
+            exterior["target_y"]=height
+            p[5]=now+p[3].uniform(5,16)
+        if now<exterior["exit_until"]:
+            pose,moving="arriving",False
+        if moving and not world_paused:
+            dy=max(0,min(height,exterior["target_y"]))-exterior["y"]
+            exterior["y"]+=math.copysign(min(abs(dy),42/fps),dy)
             dist=max(0,min(width,p[4]))-p[1];p[1]+=math.copysign(min(abs(dist),42/fps),dist)
             if abs(dist)>9:p[7]=dist>0
             if abs(dist)<3 and pose in ("walking","exploring","running"):pose="looking around"
@@ -160,7 +184,7 @@ def animate():
         key=palette if palette in custom_sheets else ()
         if (pose,n,key,p[7])!=p[6]:
             img,regions=pose_frame(pose,n,key,p[7]);p[2].configure(image=img);shape_window(p[0],regions);p[6]=(pose,n,key,p[7])
-        p[0].geometry(f"+{int(p[1])}+{root.winfo_screenheight()-88}")
+        p[0].geometry(f"+{int(p[1])}+{int(min(height,max(0,exterior['y'])))}")
     root.after(max(16,1000//fps),animate)
 
 def poll():
@@ -169,7 +193,7 @@ def poll():
         except Exception as e:responses.put(("message",str(e)))
     threading.Thread(target=read,daemon=True).start();root.after(6000,poll)
 def consume():
-    global rows,residents
+    global rows,residents,world_paused
     while not responses.empty():
         kind,data=responses.get_nowait()
         if kind=="message":status.set(data);continue
@@ -179,7 +203,7 @@ def consume():
                 if len(custom_sheets)>32:custom_sheets.pop(next(iter(custom_sheets)))
                 custom_sheets[key]=tk.PhotoImage(data=png)
             continue
-        local,fleet=data;prev=selected();residents=[f for f in local["Residents"] if not (f.get("Scene") or {}).get("Inside")]
+        local,fleet=data;prev=selected();world_paused=local.get("WorldPaused",False);residents=[f for f in local["Residents"] if not (f.get("Scene") or {}).get("Inside")]
         rows=[(f["ID"],f["Name"]+" — "+s["Host"]["Name"]) for s in fleet["Online"] for f in s["Residents"]]
         combo["values"]=[v for _,v in rows]
         if rows:combo.current(next((i for i,r in enumerate(rows) if r[0]==prev),0))

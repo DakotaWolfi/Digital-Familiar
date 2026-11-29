@@ -122,6 +122,20 @@ func pixelStatus(d *Durable) PixelStatus {
 	for _, p := range d.Projects {
 		v.Count += len(p.Decoration)
 	}
+	for _, w := range d.Work {
+		if w.Kind != "pixel-collect" {
+			continue
+		}
+		switch w.Phase {
+		case "pixel-approach":
+			v.Reason = "Approaching the selected patch."
+		case "pixel-inspect":
+			v.Reason = "Inspecting the patch."
+		case "pixel-copy":
+			v.Reason = "Collecting the patch."
+		}
+		break
+	}
 	v.Available = cfg.Source == "procedural" || v.Eligible > 0
 	return v
 }

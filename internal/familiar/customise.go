@@ -119,6 +119,9 @@ func forget(d *Durable, m Deletion) {
 	delete(d.Residents, m.ID)
 	delete(d.Reservations, m.ID)
 	delete(d.Config.ResidentLimits, m.ID)
+	if d.Config.Desktop != nil {
+		delete(d.Config.Desktop.Residents, m.ID)
+	}
 	for tx, t := range d.Staged {
 		if t.Familiar.ID == m.ID {
 			delete(d.Staged, tx)

@@ -41,6 +41,11 @@ func houseAccess(p Project, fid string) bool {
 	return isHouse(p) && (p.Owner == fid || p.Shared && contains(p.Helpers, fid) || p.Kind == "shelter" && contains(p.Helpers, fid))
 }
 func houseHasContents(d *Durable, pid string) bool {
+	for _, q := range d.Projects {
+		if q.Workshop == pid && q.Finished == 0 {
+			return true
+		}
+	}
 	for _, t := range d.Objects {
 		if t.House == pid {
 			return true

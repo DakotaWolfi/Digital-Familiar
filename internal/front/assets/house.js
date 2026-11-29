@@ -48,7 +48,7 @@ function showHouseItem(id){
 }
 function inspectInterior(e){
  const b=e.currentTarget.getBoundingClientRect(),x=(e.clientX-b.left)*e.currentTarget.width/b.width,y=(e.clientY-b.top)*e.currentTarget.height/b.height;
- const hit=itemRegions.findLast(o=>Math.abs(o.x-x)<=11&&Math.abs(o.y-y)<=11);
+ const hit=[...itemRegions].reverse().find(o=>Math.abs(o.x-x)<=11&&Math.abs(o.y-y)<=11);
  if(hit&&hit.id!==lastInspection)showHouseItem(hit.id);
 }
 $('interior').onpointermove=inspectInterior;
@@ -222,6 +222,7 @@ function showPixelStatus(v){
 const refreshPixelStatus=()=>hostWorld('pixel-status').then(showPixelStatus);
 wire('pixel-request',async()=>{if(!focus)throw Error(tr('Select a familiar first.'));showPixelStatus(await hostWorld('pixel-request',{ID:focus}));await refresh()});
 wire('pixel-diagnostics',refreshPixelStatus);
+setInterval(()=>{if($('pixel-panel').open&&!document.hidden)refreshPixelStatus().catch(()=>{})},4500);
 
 let displaySettings;
 function checkFamiliarDisplays(){
