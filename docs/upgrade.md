@@ -9,8 +9,10 @@ Start with the computer that holds your familiars. Keep both devices powered and
 3. Close the old desktop **interface** from its tray. The background host can keep running. In the new folder run the command below, or open the new `Familiar.exe` and accept its upgrade prompt. For a custom state directory add `-StateDir 'D:\path to your existing host'`. Windows may mark files downloaded from the Internet. If Windows blocks the script, verify the ZIP checksum first, unblock that ZIP in **Properties**, and extract it again.
 
 ```powershell
-.\Upgrade-Familiar.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Upgrade-Familiar.ps1
 ```
+
+This command applies the script policy to the upgrade process only. A managed computer still follows its Group Policy. [PowerShell execution policy scopes](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
 4. The helper contacts the private loopback endpoint, persists the residents, checks the shutdown journal, identifies the old listener process, then opens the same per-user directory with the new runtime. It compares the permanent host identity and every resident ID/epoch. A successful upgrade of a three-resident installation prints **Living host is running with 3 local residents**. If Windows startup was enabled from the old folder, select **Enable startup** in the new tray menu to point the entry at the new executable.
 5. Open **Dashboard → Network diagnostics** and check the three residents before attempting the return trip. Stored desktop preferences survive. Clear **Companion options → Click through** to enable sprite input on an installation where full passthrough was previously saved.

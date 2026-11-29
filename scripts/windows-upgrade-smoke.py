@@ -25,7 +25,7 @@ def run(legacy, products):
         try:
             made = [pc.api("create", Name=name)["ID"] for name in ("Juniper", "Dawn", "Frost")]
             before = {i:pc.api("get", ID=i) for i in made}
-            subprocess.run(["pwsh","-NoProfile","-File",str(script),"-StateDir",str(pc.path),"-NoGui"], check=True, timeout=40)
+            subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","RemoteSigned","-File",str(script),"-StateDir",str(pc.path),"-NoGui"], check=True, timeout=40)
             pc.ep = json.loads((pc.path/"control.json").read_text())
             assert pc.api("status")["Host"]["ID"] == pc.id
             assert pc.api("status")["Current"] == 3 and pc.api("status")["ReturnPath"]

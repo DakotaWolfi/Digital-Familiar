@@ -31,7 +31,7 @@ func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error {
 	script := filepath.Join(filepath.Dir(exe), "Upgrade-Familiar.ps1")
 	if _, e := os.Stat(script); e == nil {
 		if api(user, "MessageBoxW", 0, ptr(u(msg+" Run the included upgrade now?")), ptr(u("Digital Familiar upgrade")), 0x24) == 6 {
-			cmd := exec.Command("powershell.exe", "-NoProfile", "-File", script, "-StateDir", dir)
+			cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-StateDir", dir)
 			if e = cmd.Start(); e != nil {
 				return e
 			}
