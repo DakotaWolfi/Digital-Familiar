@@ -51,6 +51,7 @@ func TestNativeDesktop(t *testing.T) {
 		t.Fatal(v, e)
 	}
 	cmd := exec.Command(exe, "--dir", dir, "gui")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if e = cmd.Start(); e != nil {
 		t.Fatal(e)
 	}
@@ -98,7 +99,9 @@ func TestNativeDesktop(t *testing.T) {
 		t.Fatal("transparent margin intercepted the click")
 	}
 	wait("opaque wolf hit region", func() bool {
-		api(user, "GetWindowRect", pet, ptr(&r))
+		if api(user, "GetWindowRect", pet, ptr(&r)) == 0 || r.R-r.L != r.B-r.T {
+			return false
+		}
 		for y := r.T + 8; y < r.B-2; y += 5 {
 			for x := r.L + 8; x < r.R-2; x += 5 {
 				if send(pet, 0x84, 0, screen(x, y)) == 1 {
@@ -136,14 +139,11 @@ func TestNativeDesktop(t *testing.T) {
 	setMouse(x+115, y-90)
 	send(pet, 0x200, 1, 0)
 	send(pet, 0x202, 0, 0)
-	wait("drop placed familiar inside the authoritative world", func() bool {
-		return position() != oldPosition
-	})
 	var dropped rect
-	api(user, "GetWindowRect", pet, ptr(&dropped))
-	if dropped.L <= r.L || dropped.T >= r.T {
-		t.Fatal("familiar did not move with the pointer", r, dropped)
-	}
+	wait("sprite and authoritative world agree on the dropped familiar", func() bool {
+		pet = find("Familiar.Pet", "Aster desktop check")
+		return pet != 0 && api(user, "GetWindowRect", pet, ptr(&dropped)) != 0 && dropped.L > r.L && dropped.T < r.T && position() != oldPosition
+	})
 	time.Sleep(time.Duration(api(user, "GetDoubleClickTime")+160) * time.Millisecond)
 	if affection() != oldAffection {
 		t.Fatal("drag triggered petting")

@@ -673,6 +673,9 @@ func (d *desk) syncPets() {
 		}
 		p := &companion{f: f, win: win, size: 80, motion: motion{Pos: spot{float64(x), float64(r.B - 80)}, Monitor: i % len(areas), FaceRight: true}}
 		d.pets[win] = p
+		p.size = fitSprite(a, scalePet(win))
+		p.motion.Pos = a.clamp(spot{float64(x), a.Bottom - float64(p.size)}, float64(p.size))
+		d.positionPet(p)
 		p.bubble = api(user, "CreateWindowExW", ex|0x20, ptr(u("Familiar.Bubble")), 0, 0x80000000, 0, 0, 1, 1, win, 0, d.instance, 0)
 		if p.bubble != 0 {
 			d.bubbles[p.bubble] = p
