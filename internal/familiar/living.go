@@ -176,7 +176,7 @@ func availableForPair(f Familiar, kind string) bool {
 }
 func coordinate(f, g *Familiar, kind string) {
 	a, b := f.life(), g.life()
-	act := map[string]string{"greet": "greeting", "play": "playing", "explore": "exploring", "sleep": "resting", "sit": "sitting", "welcome": "arriving", "goodbye": "saying goodbye", "observe": "looking around", "share": "thinking"}[kind]
+	act := map[string]string{"greet": "greeting", "play": "playing", "chase": "playing", "tag": "playing", "explore": "exploring", "sleep": "resting", "sit": "sitting", "welcome": "arriving", "goodbye": "saying goodbye", "observe": "looking around", "share": "thinking"}[kind]
 	if act == "" {
 		return
 	}

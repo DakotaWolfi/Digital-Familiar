@@ -6,7 +6,7 @@ wire('sharefood',()=>worldAction('share-food',{Other:workspaceChoice('worlditems
 wire('offerfood',()=>worldAction('feed',{Name:$('foodkind').value}));
 wire('digthere',()=>worldAction('dig',pos()));
 wire('dighelp',()=>worldAction('dig-help',{Other:workspaceChoice('helper')}));
-wire('fetchgame',()=>worldAction('fetch',{Other:workspaceChoice('worlditems'),Hosts:[...$('fetchplayers').selectedOptions].map(o=>o.value)}));
+wire('fetchgame',()=>worldAction('fetch',{Name:$('gametype').value,Other:workspaceChoice('worlditems'),Hosts:[...$('fetchplayers').selectedOptions].map(o=>o.value)}));
 wire('sharerest',()=>worldAction('share-rest',{Other:workspaceChoice('projects'),Reserve:$('sharerestopt').checked}));
 wire('makepixel',()=>worldAction('pixel-generate',{Name:$('fragment').value,...pos()},false));
 wire('portablepixel',()=>worldAction('pixel-transfer',{Other:workspaceChoice('worlditems'),Reserve:$('allowpixel').checked},false));

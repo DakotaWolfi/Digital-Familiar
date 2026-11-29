@@ -17,7 +17,7 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 	if !ok || !other || a == b {
 		return errors.New("two distinct local residents required")
 	}
-	phrases := map[string]string{"greet": "Greeted", "play": "Played with", "share": "Shared a discovery with", "observe": "Watched", "sit": "Sat beside", "explore": "Explored with", "sleep": "Curled up beside", "goodbye": "Said goodbye to", "welcome": "Welcomed"}
+	phrases := map[string]string{"greet": "Greeted", "play": "Played with", "chase": "Chased", "tag": "Played tag with", "share": "Shared a discovery with", "observe": "Watched", "sit": "Sat beside", "explore": "Explored with", "sleep": "Curled up beside", "goodbye": "Said goodbye to", "welcome": "Welcomed"}
 	verb, ok := phrases[kind]
 	if !ok {
 		return errors.New("unknown interaction")
@@ -25,7 +25,7 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 	if d.Fetch[f.life().Session].ID != "" || d.Fetch[g.life().Session].ID != "" {
 		return errors.New("a familiar is playing fetch")
 	}
-	if (kind == "play" || kind == "explore" || kind == "sit" || kind == "sleep") && (!availableForPair(f, kind) || !availableForPair(g, kind)) {
+	if (kind == "play" || kind == "tag" || kind == "chase" || kind == "explore" || kind == "sit" || kind == "sleep") && (!availableForPair(f, kind) || !availableForPair(g, kind)) {
 		// A welcome can be followed by an owner's invitation with the same partner.
 		if (f.life().Session != "" && f.life().Partner != b) || (g.life().Session != "" && g.life().Partner != a) || kind != "sleep" && (f.Schedule.Activity == "sleeping" || g.Schedule.Activity == "sleeping" || f.Schedule.Activity == "resting" || g.Schedule.Activity == "resting") {
 			return errors.New("one familiar is resting or already doing something with another companion")
@@ -62,6 +62,9 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 	g.Relationships[a] = min(100, g.Relationships[a]+1)
 	f.Emotion = "friendly"
 	g.Emotion = "friendly"
+	if kind == "chase" || kind == "tag" {
+		f.Schedule.Activity, g.Schedule.Activity = "playing", "playing"
+	}
 	if kind == "play" || kind == "sleep" || kind == "explore" {
 		f.Schedule.Activity = kind
 		g.Schedule.Activity = kind

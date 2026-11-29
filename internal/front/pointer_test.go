@@ -74,3 +74,26 @@ func TestHeldArtworkPreservesSilhouettesAndExpressions(t *testing.T) {
 		t.Fatal("missing personality or wake expression")
 	}
 }
+
+func TestSpeciesArtworkIncludesDiggingEatingAndPickup(t *testing.T) {
+	for _, name := range []string{"cat", "fox", "dragon"} {
+		for _, pose := range []string{"digging", "eating", "held", "sleeping", "playing"} {
+			state := poses.States[pose]
+			var opaque, originalDifferences int
+			m := motion{Pose: pose, Frame: 1, FaceRight: true}
+			for y := 0; y < 32; y++ {
+				for x := 0; x < 32; x++ {
+					if m.opaqueSpecies(x, y, 32, name) {
+						opaque++
+					}
+					if animalPixel(32+x, state.Row*32+y, familiar.Palette{}, "", name) != wolfPixel(32+x, state.Row*32+y, familiar.Palette{}, "") {
+						originalDifferences++
+					}
+				}
+			}
+			if opaque < 30 || originalDifferences < 30 {
+				t.Fatalf("%s %s: %d visible pixels, %d differences", name, pose, opaque, originalDifferences)
+			}
+		}
+	}
+}

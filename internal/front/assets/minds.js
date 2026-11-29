@@ -39,6 +39,8 @@ wire('talk',async()=>{
  }finally{currentReply=null;$('cancelreply').hidden=true}
 });
 wire('cancelreply',async()=>{if(currentReply)await call('chat-cancel',currentReply)});
+$('interface-language').value=uiLanguage;
+$('interface-language').onchange=()=>{$('interface-language').dataset.edited='yes'};
 wire('uilanguage',async()=>{
  const Value=$('interface-language').value;
  await call('interface-language',{Value});
@@ -51,7 +53,7 @@ async function loadProvider(){
  for(const [key,id] of Object.entries(models)){
   if(flags.has(key))$(id).checked=!!cfg.Model[key];else $(id).value=cfg.Model[key]??0;
  }
- $('interface-language').value=cfg.Language||'en';
+ if(!$('interface-language').dataset.edited)$('interface-language').value=cfg.Language||'en';
 }
 $('providerpanel').ontoggle=()=>{if($('providerpanel').open)loadProvider().catch(e=>$('inferenceoutput').textContent=tr(e.message))};
 wire('modelsave',async()=>{

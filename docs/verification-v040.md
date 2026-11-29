@@ -7,7 +7,7 @@ The release workflow gates packaging on native Windows, Linux x64, native Linux 
 - Physical Windows mixed-DPI hardware, physical Android handsets and the Orange Pi and Raspberry Pi boards still need field verification for this release.
 - German covers runtime dialogue, the major dashboard controls and desktop menus. Some inherited diagnostic text, error strings and free-form construction or history entries still appear in English.
 - The automated inference fixtures exercise API contracts and fallback. Model quality and resource consumption depend on the installed model, hardware and prompt.
-- Fetch is the multi-player object game in this release. Prior interaction actions remain available. Dedicated rules for tag and joint puzzle play are incomplete.
-- Pixel mosaics preserve source tiles, with the first tile used as the desktop preview. Desktop pixel sampling is disabled. Wallpaper fragments can be imported by selecting the wallpaper file.
+- Chase and tag use the same two-player pursuit movement. Joint puzzle and inspection rotate a real object through participants without simulating a separate puzzle board.
+- Pixel mosaics preserve their source tiles and use a bounded reduced-resolution preview. Desktop pixel sampling is disabled. Wallpaper fragments can be imported by selecting the wallpaper file.
 - Configured owner labels appear on the workspace map. Windows desktop objects show owner names in their inspection window.
 - Android in-place updates depend on the release signer. Compare public fingerprints and follow the signing guide if the APK uses a different key.

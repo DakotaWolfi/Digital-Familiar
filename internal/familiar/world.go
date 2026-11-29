@@ -29,6 +29,7 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
+	Texture                     string `json:",omitempty"`
 	Decoration                  []Tile `json:",omitempty"`
 	OwnerLabel                  string `json:",omitempty"`
 	Display                     string `json:",omitempty"`
@@ -163,6 +164,7 @@ func (h *Host) worldView(fid string) WorldView {
 		}
 		for _, p := range d.Projects {
 			p.OwnerLabel = ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter")
+			p.Texture = tileTexture(p)
 			view.Projects = append(view.Projects, copyState(p))
 		}
 		for _, t := range d.Objects {

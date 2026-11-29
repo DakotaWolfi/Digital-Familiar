@@ -161,7 +161,7 @@ let mapDrag,mapHover;
 function worldPoints(){
  return [
   ...(worldData?.Objects||[]),
-  ...(worldData?.Projects||[]).map(p=>({...p,Structure:true,Texture:p.Decoration?.[0]?p.Decoration[0].Size+':'+p.Decoration[0].RGB:'',Progress:p.Finished?100:Math.min(99,100*p.Stage/worldData.Recipes[p.Kind].Stages.length)}))
+  ...(worldData?.Projects||[]).map(p=>({...p,Structure:true,Progress:p.Finished?100:Math.min(99,100*p.Stage/worldData.Recipes[p.Kind].Stages.length)}))
  ].filter(t=>!t.Hidden&&t.State!=='stored'&&t.State!=='carried'&&t.State!=='buried');
 }
 function mapPoint(ev){

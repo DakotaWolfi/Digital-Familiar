@@ -6,18 +6,28 @@ import (
 )
 
 type FetchGame struct {
-	ID, Ball    string
-	Residents   []string
-	Turn, Round int
-	Ends        int64
+	ID, Ball, Mode string
+	Residents      []string
+	Turn, Round    int
+	Ends           int64
 }
 
 func startFetch(d *Durable, c Command, host string) (FetchGame, error) {
 	worldInit(d)
 	var game FetchGame
 	ball := d.Objects[c.Other].normal(host)
-	if ball.ID == "" || ball.Kind != "ball" || ball.Hidden || ball.Locked || ball.State != "available" || ball.Actor != "" || (ball.Owner != "" && ball.Owner != c.ID && !ball.Shared) {
-		return game, errors.New("choose an available ball")
+	mode := c.Name
+	if mode == "" {
+		mode = "fetch"
+	}
+	if !contains([]string{"fetch", "pass", "investigate", "puzzle"}, mode) {
+		return game, errors.New("unknown shared game")
+	}
+	if mode == "fetch" && ball.Kind != "ball" || mode == "puzzle" && ball.Kind != "puzzle" {
+		return game, errors.New("select the right object for this game")
+	}
+	if ball.ID == "" || ball.Hidden || ball.Locked || ball.State != "available" || ball.Actor != "" || (ball.Owner != "" && ball.Owner != c.ID && !ball.Shared) {
+		return game, errors.New("choose an available game object")
 	}
 	if worldSettings(d).Paused || worldSettings(d).Carry == 0 {
 		return game, errors.New("fetch is unavailable in this world")
@@ -39,7 +49,7 @@ func startFetch(d *Durable, c Command, host string) (FetchGame, error) {
 			return game, errors.New("a participant is busy or needs rest")
 		}
 	}
-	game = FetchGame{id(), ball.ID, residents, 0, 0, now() + 130}
+	game = FetchGame{ID: id(), Ball: ball.ID, Mode: mode, Residents: residents, Ends: now() + 130}
 	if d.Fetch == nil {
 		d.Fetch = map[string]FetchGame{}
 	}
@@ -53,14 +63,14 @@ func launchFetch(d *Durable, g FetchGame, t Toy) error {
 	for _, fid := range g.Residents {
 		f := d.Residents[fid]
 		l := f.life()
-		chooseActivity(&f, &l, "looking around", "watch the fetch ball", "We agreed to play fetch.", 5)
+		chooseActivity(&f, &l, "looking around", "watch "+t.Name, "We agreed to play together.", 5)
 		l.Session, l.Toy = g.ID, t.ID
 		if fid == g.Residents[g.Turn] {
 			start := d.Positions[fid]
 			t.State, t.Actor = "reserved", fid
 			d.Objects[t.ID] = t
 			d.Work[fid] = Work{Object: t.ID, Kind: "fetch", Project: g.ID, Phase: "approach", X: start[0], Y: start[1], ToX: t.X, ToY: t.Y}
-			f.Schedule.Activity, l.Goal = "collecting", "fetch the shared ball"
+			f.Schedule.Activity, l.Goal = "collecting", "approach "+t.Name
 		}
 		f.setLife(l)
 		if !stateFits(d.Config, f) {
@@ -84,14 +94,18 @@ func stopFetch(d *Durable, g FetchGame, finished bool) {
 		if l.Session != g.ID {
 			continue
 		}
-		chooseActivity(&f, &l, "resting", "take a break from fetch", "We finished playing fetch.", 20)
+		chooseActivity(&f, &l, "resting", "take a break from play", "We finished playing together.", 20)
 		if finished {
 			for _, other := range g.Residents {
 				if other != fid {
 					f.Relationships[other] = min(100, f.Relationships[other]+1)
 				}
 			}
-			f.remember("fetch", "Played fetch together.", g.Ball, "private")
+			if g.Mode == "fetch" {
+				f.remember("fetch", "Played fetch together.", g.Ball, "private")
+			} else {
+				f.remember("game", "Played together: "+g.Mode+".", g.Ball, "private")
+			}
 			sayEvent(&f, &l, "Good game!", "Das war ein gutes Spiel!", false)
 		}
 		f.setLife(l)
@@ -143,6 +157,13 @@ func fetchTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if !x || !y {
 		return true
 	}
+	if w.Phase == "approach" && (g.Mode == "investigate" || g.Mode == "puzzle") {
+		w.Phase = "study"
+		d.Work[f.ID] = w
+		f.Schedule.Activity, l.Goal = "thinking", "inspect "+ball.Name
+		f.Schedule.Next = now() + 6
+		return true
+	}
 	if w.Phase == "approach" {
 		w.Phase = "return"
 		goal := d.Positions[g.Residents[(g.Turn+1)%len(g.Residents)]]
@@ -153,14 +174,18 @@ func fetchTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		d.Work[f.ID] = w
 		ball.State = "carried"
 		d.Objects[ball.ID] = ball
-		f.Schedule.Activity, l.Goal = "carrying", "bring the ball back"
+		f.Schedule.Activity, l.Goal = "carrying", "pass "+ball.Name+" to my companion"
 		return true
 	}
 	delete(d.Work, f.ID)
 	g.Round++
 	ball.Actor, ball.State = "", "available"
 	d.Objects[ball.ID] = ball
-	if g.Round >= 2*len(g.Residents) {
+	rounds := 2 * len(g.Residents)
+	if g.Mode == "investigate" || g.Mode == "puzzle" {
+		rounds = len(g.Residents)
+	}
+	if g.Round >= rounds {
 		stopFetch(d, g, true)
 		*f = d.Residents[f.ID]
 		*l = f.life()
@@ -169,7 +194,9 @@ func fetchTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	g.Turn = (g.Turn + 1) % len(g.Residents)
 	d.Fetch[g.ID] = g
 	roll := seedOf(g.ID, int64(g.Round))
-	ball.X, ball.Y = 220+int(roll%560), 560+int(roll/700%290)
+	if g.Mode == "fetch" {
+		ball.X, ball.Y = 220+int(roll%560), 560+int(roll/700%290)
+	}
 	d.Objects[ball.ID] = ball
 	f.setLife(*l)
 	d.Residents[f.ID] = *f

@@ -135,3 +135,32 @@ func TestPixelRequiresExplicitImportAndPortablePermission(t *testing.T) {
 		t.Fatal(objects)
 	}
 }
+
+func TestMosaicUsesEachTileWithoutLosingIdentity(t *testing.T) {
+	p := Project{}
+	for n, col := range []string{"aa0000", "00bb00"} {
+		mosaicTile(&p, Toy{ID: string(rune('a' + n)), Kind: "pixel", PixelSize: 4, Pixels: strings.Repeat(col, 16)})
+	}
+	texture := strings.TrimPrefix(tileTexture(p), "16:")
+	if len(p.Decoration) != 2 || p.Decoration[0].ID == p.Decoration[1].ID || len(texture) != 16*16*6 || texture[:6] != "aa0000" || texture[8*6:9*6] != "00bb00" {
+		t.Fatal(p.Decoration, texture)
+	}
+}
+
+func TestSharedConversationKeepsPrivateMemoriesOutOfSpeech(t *testing.T) {
+	h := machine(t, "Room", "desktop")
+	f, g := born(t, h, "First"), born(t, h, "Second")
+	mindSetting(t, h, f, "en", "wolf")
+	mindSetting(t, h, g, "de", "cat")
+	_, e := h.Do(context.Background(), Command{Action: "remember", ID: f.ID, Text: "separate personal keepsake", Value: "private"})
+	require(t, e)
+	raw := perform(t, h, Command{Value: "conversation", ID: f.ID, Other: g.ID}).([]ConversationLine)
+	if len(raw) != 3 || !strings.Contains(raw[1].Text, "Hallo") || raw[0].At >= raw[1].At || raw[1].At >= raw[2].At {
+		t.Fatal(raw)
+	}
+	for _, line := range raw {
+		if strings.Contains(line.Text, "keepsake") {
+			t.Fatal(line)
+		}
+	}
+}

@@ -67,10 +67,29 @@ type Tile struct {
 }
 
 func tileTexture(p Project) string {
-	if len(p.Decoration) == 0 {
+	count := min(4, len(p.Decoration))
+	if count == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d:%s", p.Decoration[0].Size, p.Decoration[0].RGB)
+	const size = 16
+	pixels := make([]byte, size*size*3)
+	for i, t := range p.Decoration[:count] {
+		n := t.Size
+		raw, e := hex.DecodeString(t.RGB)
+		if e != nil || n < 4 || n > 32 || len(raw) != n*n*3 {
+			continue
+		}
+		columns, rows := min(2, count), (count+1)/2
+		w, h := size/columns, size/rows
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				from := 3 * (y*n/h*n + x*n/w)
+				to := 3 * ((y+i/columns*h)*size + x + i%columns*w)
+				copy(pixels[to:to+3], raw[from:from+3])
+			}
+		}
+	}
+	return fmt.Sprintf("%d:%s", size, hex.EncodeToString(pixels))
 }
 
 func stripPixel(t *Toy) { t.Pixels, t.Texture = "", "" }
@@ -113,6 +132,7 @@ func peerResult(v any) any {
 		}
 		for i := range x.Projects {
 			x.Projects[i].Decoration = nil
+			x.Projects[i].Texture = ""
 		}
 		return x
 	case Toy:
@@ -120,6 +140,7 @@ func peerResult(v any) any {
 		return x
 	case Project:
 		x.Decoration = nil
+		x.Texture = ""
 		return x
 	}
 	return v
