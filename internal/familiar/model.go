@@ -99,9 +99,10 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
-	LastFailure                 string         `json:",omitempty"`
-	Edition                     int            `json:",omitempty"`
-	Objects                     map[string]Toy `json:",omitempty"`
+	Deletions                   map[string]Deletion `json:",omitempty"`
+	LastFailure                 string              `json:",omitempty"`
+	Edition                     int                 `json:",omitempty"`
+	Objects                     map[string]Toy      `json:",omitempty"`
 	Version                     int
 	PrivateKey, RealmKey, Token string
 	Config                      Config
@@ -117,6 +118,7 @@ type Durable struct {
 	Draining, ResumeOnRestart   bool
 }
 type Resident struct {
+	Palette                                       Palette
 	Scene                                         Scene
 	Personality                                   string
 	ID, Name, Home, Appearance, Activity, Emotion string
@@ -124,6 +126,7 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	Deletions                                                                                            []Deletion
 	Objects                                                                                              []Toy
 	ReturnPath                                                                                           bool
 	Stages                                                                                               []StageEvent

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 )
 
 func claimed(d *Durable) map[string]bool {
@@ -62,6 +61,9 @@ func (h *Host) Summary() Summary {
 	h.DB.view(func(d *Durable) {
 		c := d.Config
 		s = Summary{ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
+		for _, v := range d.Deletions {
+			s.Deletions = append(s.Deletions, v)
+		}
 		m := claimed(d)
 		ram, disk := commitments(c, m)
 		if !d.Draining && resourceFault(c, hw) == "" {
@@ -78,7 +80,7 @@ func (h *Host) Summary() Summary {
 			s.Objects = append(s.Objects, t)
 		}
 		for _, f := range d.Residents {
-			s.Residents = append(s.Residents, Resident{ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: sceneOf(f)})
+			s.Residents = append(s.Residents, Resident{ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: sceneOf(f), Palette: PaletteOf(f)})
 		}
 		for id, st := range d.Staged {
 			s.Transfers = append(s.Transfers, Handover{id, st.Familiar.ID, st.Source, st.Target, "prepared"})
@@ -110,6 +112,9 @@ func (h *Host) reserve(fid string, on bool) error {
 			delete(d.Reservations, fid)
 			return nil
 		}
+		if d.Deletions[fid].Epoch > 0 {
+			return errors.New("familiar has been deleted")
+		}
 		if _, ok := d.Reservations[fid]; ok {
 			return nil
 		}
@@ -121,7 +126,8 @@ func (h *Host) reserve(fid string, on bool) error {
 	})
 }
 func (h *Host) create(name, appearance string) (Familiar, error) {
-	if strings.TrimSpace(name) == "" || len(name) > 96 || len(appearance) > 64 {
+	name, err := nameFor(name)
+	if err != nil || len(appearance) > 64 {
 		return Familiar{}, errors.New("name or appearance invalid")
 	}
 	hw := h.Probe.get()
@@ -174,6 +180,9 @@ func (h *Host) stage(from string, t Transfer) error {
 			return errors.New("transaction already decided or mismatched")
 		}
 		fid := t.Familiar.ID
+		if d.Deletions[fid].Epoch > 0 {
+			return errors.New("familiar was deleted")
+		}
 		if _, ok := d.Residents[fid]; ok || d.Seen[fid] >= t.Familiar.Epoch+1 {
 			return errors.New("duplicate or stale ownership epoch")
 		}

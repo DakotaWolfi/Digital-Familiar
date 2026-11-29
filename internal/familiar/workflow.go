@@ -62,6 +62,23 @@ func (h *Host) Fleet(ctx context.Context) Fleet {
 		wg.Wait()
 		next = more
 	}
+	for _, s := range fleet.Online {
+		_ = h.learnDeletions(s.Deletions)
+	}
+	fleet.Online[0] = h.Summary()
+	deleted := map[string]uint64{}
+	for _, s := range fleet.Online[0].Deletions {
+		deleted[s.ID] = s.Epoch
+	}
+	for i := range fleet.Online {
+		r := fleet.Online[i].Residents[:0]
+		for _, f := range fleet.Online[i].Residents {
+			if deleted[f.ID] < f.Epoch {
+				r = append(r, f)
+			}
+		}
+		fleet.Online[i].Residents = r
+	}
 	sort.Slice(fleet.Online, func(i, j int) bool { return fleet.Online[i].Host.ID < fleet.Online[j].Host.ID })
 	return fleet
 }
@@ -444,6 +461,12 @@ func (h *Host) slot(ctx context.Context, to, id string, on bool) error {
 	return h.call(ctx, p, op, id, nil)
 }
 func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
+	if c.Action == "delete" {
+		return h.deleteResident(ctx, c)
+	}
+	if c.Action == "rename" || c.Action == "palette" {
+		return nil, h.customise(c)
+	}
 	f, ok := h.resident(c.ID)
 	if !ok {
 		return nil, errAbsent
@@ -502,6 +525,13 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 		}
 		return nil, h.withFamiliar(c.ID, func(f *Familiar) error { f.Sharing = c.Value; f.ShareWith = c.Hosts; return nil })
 	case "persona":
+		if c.Name != "" {
+			var e error
+			c.Name, e = nameFor(c.Name)
+			if e != nil {
+				return nil, e
+			}
+		}
 		if len(c.Name) > 96 || len(c.Text) > 128 || len(c.Value) > 64 {
 			return nil, errors.New("description too long")
 		}
@@ -664,7 +694,7 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		}
 		v, ok := findHost(all, f.Home)
 		return map[string]any{"Home": f.Home, "Online": ok, "Available": ok && (s.Host.ID == f.Home || h.checkDestination(ctx, v.Host, f.ID, "return-home") == nil), "Summary": v}, nil
-	case "inspect", "engage", "object", "get", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "chat", "interact", "summarise", "plan", "social-dialogue":
+	case "inspect", "engage", "object", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "chat", "interact", "summarise", "plan", "social-dialogue":
 		if _, ok := h.resident(c.ID); ok {
 			return h.onResident(ctx, c)
 		}

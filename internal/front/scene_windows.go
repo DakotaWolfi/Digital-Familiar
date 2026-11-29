@@ -35,7 +35,7 @@ func (d *desk) petAction(p *companion, verb string) {
 func (d *desk) petMenu(p *companion) {
 	m := api(user, "CreatePopupMenu")
 	defer api(user, "DestroyMenu", m)
-	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…"}
+	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…"}
 	for i, s := range entries {
 		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(s)))
 	}
@@ -45,6 +45,8 @@ func (d *desk) petMenu(p *companion) {
 	switch selection {
 	case 1, 2, 3, 4, 5:
 		d.petAction(p, []string{"pet", "play", "attention", "follow", "rest"}[selection-1])
+	case 10:
+		d.webPage(p.f.ID, "rename=1")
 	case 6, 7, 9:
 		d.web(p.f.ID)
 	case 8:
@@ -64,7 +66,7 @@ func (d *desk) pixelsFor(p *companion) []byte {
 	state := poseOf(p.motion.Pose, p.f.Emotion)
 	v := poses.States[state]
 	frame := p.motion.Frame % v.Frames
-	key := fmt.Sprintf("%s/%d/%s", state, frame, p.f.Appearance)
+	key := fmt.Sprintf("%s/%d/%s/%v", state, frame, p.f.Appearance, p.f.Palette)
 	if p.motion.Previous != "" {
 		key += fmt.Sprintf("/%s/%d/%d", p.motion.Previous, p.motion.PreviousFrame, p.motion.Mix)
 	}
@@ -76,28 +78,15 @@ func (d *desk) pixelsFor(p *companion) []byte {
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 32; x++ {
 			v, n := p.motion.source(x, y)
-			r, g, bl, alpha := sheet.At(n*32+x, v.Row*32+y).RGBA()
-			if alpha == 0 {
-				r, g, bl = 65535, 0, 65535
-			} else if g>>8 > 70 && g>>8 < 225 {
-				switch {
-				case strings.Contains(a, "rust") || strings.Contains(a, "red") || strings.Contains(a, "copper") || strings.Contains(a, "amber"):
-					r = min(65535, r+10000)
-					bl = bl * 2 / 3
-				case strings.Contains(a, "black") || strings.Contains(a, "night") || strings.Contains(a, "dark"):
-					r = r * 2 / 3
-					g = g * 2 / 3
-					bl = bl * 2 / 3
-				case strings.Contains(a, "snow") || strings.Contains(a, "white"):
-					r = min(65535, r+8000)
-					g = min(65535, g+8000)
-					bl = min(65535, bl+8000)
-				}
+			rgb := wolfPixel(n*32+x, v.Row*32+y, p.f.Palette, a)
+			if rgb.A == 0 {
+				rgb.R, rgb.G, rgb.B = 255, 0, 255
+			}
+			if rgb.A != 0 && rgb.R == 255 && rgb.G == 0 && rgb.B == 255 {
+				rgb.B = 254
 			}
 			i := (y*32 + x) * 4
-			b[i] = byte(bl >> 8)
-			b[i+1] = byte(g >> 8)
-			b[i+2] = byte(r >> 8)
+			b[i], b[i+1], b[i+2] = rgb.B, rgb.G, rgb.R
 		}
 	}
 	if len(d.pelts) > 768 {

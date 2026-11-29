@@ -31,3 +31,7 @@ startup.log
 
 network.json
 host.pre-v020.json
+
+deleted-backups/
+update-staging/
+update-preferences.json

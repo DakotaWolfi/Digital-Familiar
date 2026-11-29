@@ -443,6 +443,11 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 				v, e = h.Do(ctx, c)
 			}
 		}
+	case "deleted":
+		var marker Deletion
+		if e = json.Unmarshal(b, &marker); e == nil {
+			e = h.learnDeletions([]Deletion{marker})
+		}
 	case "admit":
 		var c Command
 		if e = json.Unmarshal(b, &c); e == nil {

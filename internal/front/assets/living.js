@@ -4,6 +4,7 @@ let inspected, targetObject, selectedPet, pointMode, spriteMeta, lastFrame=0, fr
 const motions=new Map();
 let cursorPoint=null;
 const atlas=new Image();atlas.src='/wolves.png';
+window.spriteMetaReady=()=>spriteMeta;
 fetch('/animations.json').then(r=>r.json()).then(data=>{spriteMeta=data;});
 const verbs=[['Pet','pet'],['Play','play'],['Give attention','attention'],['Invite to follow','follow'],['What are you doing?','activity'],['How do you feel?','mood'],['Recall a memory','recall'],['Rest','rest'],['Sleep','sleep']];
 async function engage(value,extra={}){
@@ -34,7 +35,8 @@ window.updateLiving=async function(f,source){
 };
 function showVitals(v,source){
  const f=v.Familiar;
- const life=v.Life;$('activitycaption').textContent=f.Name+' · '+f.Schedule.Activity+' · '+f.Emotion;
+ const life=v.Life;$('petname').textContent=f.Name;
+ $('activitycaption').textContent=f.Name+' · '+f.Schedule.Activity+' · '+f.Emotion;
  $('vitals').replaceChildren();
  detailLine('Residence',(source?.Host.ID===local.Host.ID?'On this device · ':'Remote · ')+v.Residence.Name);
  detailLine('Home',name(f.Home));detailLine('Personality',f.Personality);detailLine('Mood',f.Emotion);
@@ -102,8 +104,8 @@ function drawHabitat(ts){
    c.save();c.translate(m.x*w,m.y*h);c.scale(m.right?1:-1,1);
    c.imageSmoothingEnabled=false;
    const mix=Math.max(0,Math.min(1,(t-m.since)/.18)),prev=spriteMeta.states[m.previous];
-   if(prev&&mix<1){c.globalAlpha=1-mix;c.drawImage(atlas,m.previousFrame*32,prev.row*32,32,32,-43,-76,86,86);c.globalAlpha=mix}
-   c.drawImage(atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();m.frame=n;
+   if(prev&&mix<1){c.globalAlpha=1-mix;c.drawImage(window.spriteFor?.(r)||atlas,m.previousFrame*32,prev.row*32,32,32,-43,-76,86,86);c.globalAlpha=mix}
+   c.drawImage(window.spriteFor?.(r)||atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();m.frame=n;
  }
 }
 function drawToy(c,toy,w,h){

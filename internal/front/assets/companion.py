@@ -1,4 +1,5 @@
 """Optional X11 desktop companions. The owner dashboard also works on Wayland."""
+import base64
 import ctypes as C
 import ctypes.util
 import json
@@ -13,6 +14,7 @@ import random
 import tkinter as tk
 from tkinter import ttk
 import urllib.request
+import urllib.parse
 import webbrowser
 import threading
 import queue
@@ -50,12 +52,30 @@ asset_dir=Path(sys.argv[2]).parent
 sheet=tk.PhotoImage(file=str(asset_dir/"wolves.png"))
 metadata=json.loads((asset_dir/"animations.json").read_text())
 frames={}
-def pose_frame(state,n):
-    key=(state,n)
+custom_sheets={}
+loading=set()
+def palette_id(f):
+    colors=tuple(f.get("Palette") or ())
+    if len(colors)==7 and all(re.fullmatch(r"#[a-fA-F0-9]{6}",c) for c in colors):return colors
+    a=f.get("Appearance","").lower()
+    return (a,) if a and a!="silver wolf" else ()
+def load_palette(key):
+    if not key or key in custom_sheets or key in loading:return
+    loading.add(key)
+    def fetch():
+        try:
+            args=[("rgb",v[1:]) for v in key] if len(key)==7 else [("appearance",key[0])]
+            with urllib.request.urlopen(endpoint["URL"]+"/palette.png?"+urllib.parse.urlencode(args),timeout=3) as r:
+                responses.put(("palette",(key,base64.b64encode(r.read()).decode())))
+        except OSError:responses.put(("palette",(key,None)))
+    threading.Thread(target=fetch,daemon=True).start()
+def pose_frame(state,n,palette):
+    key=(state,n,palette)
+    if len(frames)>420:frames.clear()
     if key in frames:return frames[key]
     source=metadata["states"][state];sx=n*32;sy=source["row"]*32
     image=tk.PhotoImage(width=64,height=64)
-    root.tk.call(str(image),"copy",str(sheet),"-from",sx,sy,sx+32,sy+32,"-zoom",2,2)
+    root.tk.call(str(image),"copy",str(custom_sheets.get(palette,sheet)),"-from",sx,sy,sx+32,sy+32,"-zoom",2,2)
     runs=[]
     for y in range(64):
         start=None
@@ -120,8 +140,10 @@ def animate():
             dist=max(0,min(width,p[4]))-p[1];p[1]+=math.copysign(min(abs(dist),42/fps),dist)
             if abs(dist)<3 and pose in ("walking","exploring","running"):pose="looking around"
         desc=metadata["states"][pose];n=int(now*1000/desc["ms"])%desc["frames"]
-        if (pose,n)!=p[6]:
-            img,regions=pose_frame(pose,n);p[2].configure(image=img);shape_window(p[0],regions);p[6]=(pose,n)
+        palette=palette_id(f);load_palette(palette)
+        key=palette if palette in custom_sheets else ()
+        if (pose,n,key)!=p[6]:
+            img,regions=pose_frame(pose,n,key);p[2].configure(image=img);shape_window(p[0],regions);p[6]=(pose,n,key)
         p[0].geometry(f"+{int(p[1])}+{root.winfo_screenheight()-88}")
     root.after(max(16,1000//fps),animate)
 
@@ -135,6 +157,12 @@ def consume():
     while not responses.empty():
         kind,data=responses.get_nowait()
         if kind=="message":status.set(data);continue
+        if kind=="palette":
+            key,png=data;loading.discard(key)
+            if png:
+                if len(custom_sheets)>32:custom_sheets.pop(next(iter(custom_sheets)))
+                custom_sheets[key]=tk.PhotoImage(data=png)
+            continue
         local,fleet=data;prev=selected();residents=local["Residents"]
         rows=[(f["ID"],f["Name"]+" — "+s["Host"]["Name"]) for s in fleet["Online"] for f in s["Residents"]]
         combo["values"]=[v for _,v in rows]

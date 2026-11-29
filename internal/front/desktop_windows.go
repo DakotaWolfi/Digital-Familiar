@@ -168,7 +168,8 @@ func (d *desk) configureMain() {
 	d.button("Evacuation", 105, 18, 132, 140)
 	d.button("Shut down PC…", 106, 166, 132, 155)
 	d.button("Companion options", 107, 329, 132, 249)
-	d.status = d.control("STATIC", "Finding residents…", 0, 18, 185, 558, 70, 0)
+	d.button("About", 229, 18, 225, 100)
+	d.status = d.control("STATIC", "Finding residents…", 0, 18, 175, 558, 45, 0)
 }
 func (d *desk) post(r result) {
 	select {
@@ -209,10 +210,19 @@ func (d *desk) selected() *choice {
 	}
 	return &d.menu[n]
 }
-func (d *desk) web(id string) {
+func (d *desk) web(id string) { d.webPage(id, "") }
+func (d *desk) webPage(id, page string) {
 	addr := d.ep.URL + "/"
 	if id != "" {
 		addr += "?id=" + url.QueryEscape(id)
+	}
+	if page != "" {
+		if id == "" {
+			addr += "?"
+		} else {
+			addr += "&"
+		}
+		addr += page
 	}
 	addr += "#key=" + url.QueryEscape(d.ep.Token)
 	api(shell, "ShellExecuteW", d.main, ptr(u("open")), ptr(u(addr)), 0, 0, 1)
@@ -248,6 +258,9 @@ func (d *desk) action(id int) {
 		d.settings.TextMode = []string{"always", "changes", "hover", "speech", "hidden"}[id-220]
 	case 225, 226, 227:
 		d.settings.Movement = []float64{.55, 1, 1.6}[id-225]
+	case 229:
+		d.webPage("", "about=1")
+		return
 	case 228:
 		d.web("")
 		return
@@ -347,6 +360,7 @@ func (d *desk) popup(tray bool) {
 	for i, v := range []string{"Gentle movement", "Balanced movement", "Lively movement"} {
 		add(225+i, v, p.Movement == []float64{.55, 1, 1.6}[i])
 	}
+	add(229, "About Digital Familiar…", false)
 	add(228, "Network diagnostics and host controls…", false)
 	add(201, "Desktop companions", p.Companions)
 	add(202, "Click through", p.ClickThrough)
@@ -499,6 +513,9 @@ func (d *desk) syncPets() {
 		found := false
 		for _, r := range d.local.Residents {
 			if r.ID == p.f.ID {
+				if p.f.Name != r.Name {
+					setText(p.win, r.Name)
+				}
 				p.f = r
 				p.leaving = time.Time{}
 				found = true
@@ -619,7 +636,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 		if hwnd == d.main && hwnd != 0 {
 			switch m {
 			case 0x111:
-				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 228)) {
+				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 229)) {
 					d.action(int(w & 0xffff))
 				}
 				return 0

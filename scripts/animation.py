@@ -26,8 +26,9 @@ aliases={'resting':'lying down','sleep':'sleeping','play':'playing','explore':'e
          'observing hardware':'looking around','seeking attention':'curious','recalling a discovery':'recalling a memory'}
 def frame(state,n):
     pixels=[[(0,0,0,0) for _ in range(32)] for _ in range(32)]
-    def put(x,y,c):
-        if 0<=x<32 and 0<=y<32:pixels[y][x]=c
+    mask=[[(0,0,0,255) for _ in range(32)] for _ in range(32)]
+    def put(x,y,c,region=0):
+        if 0<=x<32 and 0<=y<32:pixels[y][x]=c;mask[y][x]=(region,0,0,255)
     low=state in ('sleeping','lying down','stretching')
     sit=state in ('sitting','thinking','recalling a memory','being petted')
     active=state in ('walking','running','playing','exploring','excited','happy')
@@ -54,19 +55,26 @@ def frame(state,n):
             if state in ('standing','sitting') and y<13:yy+=n//3
             if state=='migrating':xx+=beat
             if state=='arriving':yy-=max(0,3-n)
-            put(xx,yy,colors[ch])
+            region={'g':1,'d':2,'h':3,'w':3,'t':4}.get(ch,0)
+            if y>=18 and x<19 and ch in 'gd':region=5
+            if x>=19 and y>=14 and ch in 'gd':region=6
+            if y==10 and ch=='k' and x in (7,12):region=7
+            put(xx,yy,colors[ch],region)
     if low:
         for dx in range(4):put(10+dx,21,ink);put(18+dx,21,ink)
     icon=marks.get(state,[])
     for y,ln in enumerate(icon):
         for x,ch in enumerate(ln):
             if ch=='1':put(24+x,1+y+(n//2), (219,129,144,255) if state in ('happy','being petted') else (94,171,170,255))
-    return pixels
-sheet=[];meta={}
+    return pixels, mask
+sheet=[];masks=[];meta={}
 for row,(state,timing) in enumerate(states.items()):
     frames=[frame(state,n) for n in range(4)]
     meta[state]={'row':row,'frames':4,'ms':timing,'fallback':'standing'}
-    for y in range(32):sheet.append(b'\0'+b''.join(bytes(p) for f in frames for p in f[y]))
+    for y in range(32):
+        sheet.append(b'\0'+b''.join(bytes(p) for f,_ in frames for p in f[y]))
+        masks.append(b'\0'+b''.join(bytes(p) for _,f in frames for p in f[y]))
 raw=b''.join(sheet);w,h=128,len(sheet)
 (root/'wolves.png').write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw,9))+chunk(b'IEND',b''))
+(root/'regions.png').write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(masks),9))+chunk(b'IEND',b''))
 (root/'animations.json').write_text(json.dumps(dict(size=32,states=meta,aliases=aliases),indent=2)+'\n')

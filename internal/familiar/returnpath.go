@@ -160,6 +160,9 @@ func (h *Host) maintainRoutes() {
 				var s Summary
 				_, e := h.direct(ctx, p, "status", nil, &s)
 				stop()
+				if e == nil && s.Host.ID == p.ID && s.Protocol == Protocol {
+					_ = h.learnDeletions(s.Deletions)
+				}
 				if e != nil || !s.ReturnPath || s.Host.ID != p.ID {
 					return
 				}
