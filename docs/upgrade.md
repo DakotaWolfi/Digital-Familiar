@@ -4,7 +4,7 @@
 
 Use **About → Check for updates** or replace the binary while retaining the same private runtime directory. Install on the host where the familiars reside, then upgrade other paired hosts before enabling autonomous expeditions. Manual authenticated migration uses protocol version 1 and remains available with v0.4.4 peers. Automatic trips require v0.4.5 at both ends. Existing objects keep their UUIDs and placement. Legacy interior improvements start with 75% build quality and their recorded condition, or 100% condition where no wear had been recorded. The upgrade adds optional fields to the existing private store. Keep the checkpoint taken by the updater or stop the runtime and copy the private directory before a manual replacement.
 
-For Android, compare the public certificate recorded in the release with your installed signer. If they differ, migrate all residents to a verified paired host before replacing the empty application and pairing it again. [Android signing and safe replacement](android-signing.md)
+The public Android v0.4.5 APK has a different signing certificate from the public v0.4.4 APK. Before replacing a v0.4.4 public Android installation, migrate all residents to a verified paired host, settle every transfer, and verify the old app is empty. Pair the replacement app before bringing residents back. [Android signing and safe replacement](android-signing.md)
 
 ## v0.4.4
 

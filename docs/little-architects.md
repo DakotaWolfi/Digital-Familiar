@@ -26,7 +26,7 @@ The workspace also offers manual blueprints for a playground, café and gallery.
 
 Travel is initially disabled. Pair the hosts through the ordinary local-network workflow and finish any in-flight migrations before upgrading. Upgrade both hosts to v0.4.5.
 
-1. In **Household travel and habitats**, select the destination, enable visitor admission, and apply the **Electronics** virtual resource preset. On a PT35 with no battery sensor, explicitly allow visitors with unavailable readings if the device has a reliable power supply.
+1. In **Household travel and habitats**, select the destination, enable visitor admission, and apply the **Electronics** virtual resource preset. Configure PT35 as a portable host. If it has a reliable power supply and no battery sensor, explicitly allow visitors with unavailable readings.
 2. Select the origin, enable autonomous departures and resource expeditions, and choose the allowed destination if desired. Keep at least two residents on the origin.
 3. Open the intended familiar, then **Familiar travel permissions**. Enable autonomous travel and resource expeditions. Give the familiar a technical or engineering personality.
 4. On the origin, use the **Computing** profile. Provide a sound house, a local crystal, a basic workshop area and a free portable inventory slot. Leave the lighting feature unbuilt. The familiar can choose lighting independently and seek an LED at the destination.
