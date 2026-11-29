@@ -8,7 +8,7 @@
 
 ## Hosted and simulated coverage
 
-- The browser regression exercises one cropped portrait per resident, customised species/colour/collar pixels, German status, dark and light rendering, selection persistence, and multiple project invitations at 1000 × 680, 640 × 480, and 390 × 810 at device scale factors 1, 1.25 and 2.
+- The browser regression exercises one cropped portrait per resident, customised species/colour/collar pixels, German status, dark and light rendering, selection persistence, and multiple project invitations at 1000 × 680, 640 × 480, and 390 × 810 at device scale factors 1, 1.25 and 2. A separate PT35-sized browser scenario changes a paired host’s visitor policy, applies an electronics resource profile, pauses travel on both online hosts and saves a familiar’s destination list.
 - The accelerated household test begins three houses at 50% and an installed bench at 48%. It checks real material search and progress, restoration of all components above 90%, preservation of the bench’s build quality, and ordinary rest, play or social activity.
 - The combined offline demonstration runs the production scheduler on two paired loopback hosts. Three occupied houses and one vacant house are repaired, a house expands, several builders contribute to a shared building, a real LED comes home in transferable inventory and is used by the original lighting project, and both host stores are reopened to verify persistence.
 - Additional transport tests cover denied visitors, low battery, a permission change after prepare, interrupted release recovery, an unreachable origin, and manual recall. Existing migration, home reservation, Windows/Android interoperability and rendering tests remain in the release workflow.

@@ -9,6 +9,41 @@ from playwright.sync_api import expect, sync_playwright
 from demo import Device
 
 
+
+def exercises_travel(browser, desk, peer, familiar):
+    page = browser.new_page(viewport={"width": 640, "height": 480})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    home = desk.ep["URL"]
+    token = desk.ep["Token"]
+    page.goto(home + "/#key=" + token)
+    expect(page.locator("#cards .card")).to_have_count(3, timeout=15000)
+    page.locator("#travel-panel summary").first.click()
+    page.locator("#travel-host").select_option(peer.id)
+    expect(page.locator("#travel-return")).to_be_checked(timeout=15000)
+    page.locator("#travel-accept").check()
+    page.locator("#travel-save").click()
+    expect(page.locator("#travel-hosts")).to_contain_text("Accepts autonomous visitors")
+    page.locator("#travel-panel summary").last.click()
+    page.locator("#travel-preset").select_option("electronics")
+    page.locator("#travel-profile-preset").click()
+    expect(page.locator("#travel-hosts")).to_contain_text("LED")
+    page.locator("#travel-pause-all").click()
+    expect(page.locator("#travel-error")).to_contain_text("paused on connected hosts")
+    assert peer.api("travel-host")["Settings"]["Paused"]
+    assert desk.api("travel-host")["Settings"]["Paused"]
+    page.goto(home + "/?id=" + familiar["ID"] + "#key=" + token)
+    page.locator("#personal-travel summary").click()
+    expect(page.locator("#personal-travel-allowed option")).to_have_count(1)
+    page.locator("#personal-travel-enabled").check()
+    page.locator("#personal-travel-resources").check()
+    page.locator("#personal-travel-allowed").select_option(peer.id)
+    page.locator("#personal-travel-save").click()
+    expect(page.locator("#personal-travel-save")).to_be_enabled()
+    assert desk.api("world", ID=familiar["ID"], Value="travel")["Personal"]["Allowed"] == [peer.id]
+    assert not errors, errors
+    page.close()
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True)
@@ -78,10 +113,17 @@ def main():
             expect(choices.locator("input:disabled")).to_have_count(2)
             project = next(x for x in host.api("world", Value="list")["Projects"] if x["ID"] == p["ID"])
             assert set(project["Helpers"]) == {helper["ID"], extra["ID"]}
+            host.api("interface-language", Value="en")
+            peer = Device(Path(tmp), "PT35 lab", "portable", [str(Path(args.binary).resolve())])
+            try:
+                peer.api("join", Invitation=host.api("invite"))
+                exercises_travel(browser, host, peer, builder)
+            finally:
+                peer.close()
             browser.close()
         finally:
             host.close()
-    print("Overview crop, customised pixels and collar, German status, themes and refresh; two local helper portraits, stable selection and persisted invitations.")
+    print("Overview crop, customised pixels and collar, German status, themes and refresh; two local helper portraits, stable selection and persisted invitations. PT35-sized peer visitor policies, resource profiles, household pause, and individual destination grants.")
 
 
 if __name__ == "__main__":

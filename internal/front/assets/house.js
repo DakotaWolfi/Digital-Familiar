@@ -114,8 +114,9 @@ function conditionBar(label,value,kind='meter'){
  bar.max=100;bar.value=value;bar.setAttribute('aria-label',tr(label));
  row.append(bar,node('span',value+'%'));return row;
 }
+function materialName(kind){return tr(kind==='led chip'?'LED':kind)}
 function materialsSummary(materials){
- return Object.entries(materials||{}).filter(([,n])=>n>0).map(([name,n])=>n+' × '+tr(name)).join(', ')||tr('None');
+ return Object.entries(materials||{}).filter(([,n])=>n>0).map(([name,n])=>n+' × '+materialName(name)).join(', ')||tr('None');
 }
 function maintenanceSummary(v){
  const box=node('div',undefined,'maintenance-summary');
@@ -300,7 +301,7 @@ wire('house-store-visit',()=>houseAction('house-visit-store',{ID:workspaceChoice
 wire('bench-allow',()=>houseAction('house-workshop-access',{Target:workspaceChoice('house-visitor'),Reserve:true}));
 wire('bench-revoke',()=>houseAction('house-workshop-access',{Target:workspaceChoice('house-visitor')}));
 wire('bench-build',()=>hostWorld('build',{ID:workspaceChoice('house-visitor'),Name:workspaceChoice('bench-recipe'),Target:houseID}).then(()=>updateHouse()));
-wire('house-store',()=>houseAction('house-store',{Target:workspaceChoice('house-loose')}));
+wire('house-store',()=>houseAction('house-store',{Target:workspaceChoice('house-loose'),ID:$('house-visitor').value}));
 wire('house-take',()=>houseAction('house-take',{Target:workspaceChoice('house-items')}));
 wire('house-improve',()=>houseAction('house-improve',{Name:workspaceChoice('house-plan')}));
 wire('house-help',()=>houseAction('house-help',{Hosts:selectedHelpers($('house-helper-choices'))}));
@@ -525,7 +526,7 @@ async function travelOverview(fill=false){
  const hosts=(fleet.Online||[]).map(s=>{
   const row=node('li');row.append(node('strong',s.Host.Name));
   if(s.Travel)row.append(node('small',tr(s.Travel.Accept?'Accepts autonomous visitors':'Closed to autonomous visitors')+' · '+s.Travel.Visitors+'/'+s.Travel.Maximum));
-  if(s.HabitatResources?.length)row.append(node('small',s.HabitatResources.map(r=>tr(r.Kind)+' '+r.Available).join(' · ')));
+  if(s.HabitatResources?.length)row.append(node('small',s.HabitatResources.map(r=>materialName(r.Kind)+' '+r.Available).join(' · ')));
   return row;
  });
  for(const off of fleet.Offline||[])hosts.push(node('li',off.Name+' · '+tr('offline')));
@@ -584,7 +585,7 @@ async function familiarTravel(){
  $('personal-travel-resources').checked=v.Personal.Resources;
  const host=fleet.Online.find(s=>s.Residents?.some(f=>f.ID===focus))?.Host.ID;
  setAllowed('personal-travel-allowed',pairedChoices(true).filter(([id])=>id!==host),v.Personal.Allowed);
- $('host-knowledge').replaceChildren(...(v.Knowledge||[]).map(p=>node('li',p.Name+' · '+(p.Resources||[]).map(tr).join(', '))));
+ $('host-knowledge').replaceChildren(...(v.Knowledge||[]).map(p=>node('li',p.Name+' · '+(p.Resources||[]).map(materialName).join(', '))));
 }
 $('personal-travel').ontoggle=()=>{if($('personal-travel').open)familiarTravel().catch(e=>$('notice').textContent=tr(e.message));};
 wire('personal-travel-save',async()=>{

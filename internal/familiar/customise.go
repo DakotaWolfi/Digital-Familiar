@@ -118,6 +118,7 @@ func forget(d *Durable, m Deletion) {
 	delete(d.HouseExits, m.ID)
 	delete(d.Residents, m.ID)
 	delete(d.Reservations, m.ID)
+	delete(d.Trips, m.ID)
 	delete(d.Config.ResidentLimits, m.ID)
 	if d.Config.Desktop != nil {
 		delete(d.Config.Desktop.Residents, m.ID)

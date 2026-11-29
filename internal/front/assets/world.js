@@ -98,7 +98,8 @@ function setBuildInfo(){
  const collection=100*delivered/Math.max(1,total);
  const work=(100*p.Stage+0.7*collection+15*(p.Work||0))/recipe.Stages.length;
  panel.append(node('span','Materials collected'),conditionBar('Materials collected',Math.floor(collection),'progress'),node('span','Project progress'),conditionBar('Project progress',Math.floor(work),'progress'));
- panel.append(node('small',tr(p.Paused?'paused':delivered<total?'Gathering materials':'Building')),node('small',tr('Project owner')+' · '+petName(p.Owner)));
+ const missing=Object.fromEntries(Object.entries(stage?.Materials||{}).map(([kind,n])=>[kind,Math.max(0,n-(used[kind]||0))]));
+ panel.append(node('small',tr(p.Paused?'paused':delivered<total?'Gathering materials':'Building')),node('small',tr('Required materials')+' · '+materialsSummary(stage?.Materials)),node('small',tr('Missing materials')+' · '+materialsSummary(missing)),node('small',tr('Project owner')+' · '+petName(p.Owner)));
  if(p.Helpers?.length)panel.append(node('small',tr('Construction helpers')+' · '+p.Helpers.map(petName).join(', ')));
  if(p.Contributors?.length)panel.append(node('small',tr('Contributions')+' · '+p.Contributors.map(id=>petName(id)+(p.Contributions?.[id]?' '+p.Contributions[id]:'')).join(', ')));
 

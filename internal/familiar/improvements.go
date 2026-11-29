@@ -383,6 +383,10 @@ type maintenanceCandidate struct {
 
 func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string, auto bool) bool {
 	a := p.Improvement
+	if !repairTargetPresent(d, p, a) {
+		_, _ = improvementCommand(d, p, Command{Value: "house-cancel-improvement"})
+		return false
+	}
 	lead := a.Lead
 	if lead == "" {
 		lead = p.Owner
@@ -472,6 +476,10 @@ func hasImprovementMaterials(d *Durable, p Project, f string, need map[string]in
 
 func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 	p := d.Projects[w.Project]
+	if p.Improvement != nil && !repairTargetPresent(d, p, p.Improvement) {
+		_, _ = improvementCommand(d, p, Command{Value: "house-cancel-improvement"})
+		return
+	}
 	if p.Improvement == nil || !improvementAccess(p, f.ID) || p.Hidden {
 		interruptWork(d, f.ID)
 		return
@@ -499,10 +507,7 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 			}
 		}
 		a := p.Improvement
-		if item, ok := repairObject(a.Goal); ok && (d.Objects[item].House != p.ID || !maintainable(d.Objects[item])) {
-			_, _ = improvementCommand(d, p, Command{Value: "house-cancel-improvement"})
-			return
-		}
+
 		a.Work++
 		if a.Work < 3 {
 			d.Projects[p.ID] = p

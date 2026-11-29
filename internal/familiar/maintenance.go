@@ -47,6 +47,15 @@ func repairObjectGoal(goal string) bool {
 	return ok
 }
 
+func repairTargetPresent(d *Durable, p Project, a *HouseImprovement) bool {
+	id, item := repairObject(a.Goal)
+	if !item {
+		return true
+	}
+	t := d.Objects[id]
+	return t.House == p.ID && maintainable(t)
+}
+
 func repairLabel(d *Durable, goal string) string {
 	if id, ok := repairObject(goal); ok {
 		return d.Objects[id].Name
