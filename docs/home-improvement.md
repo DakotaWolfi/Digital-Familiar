@@ -18,7 +18,7 @@ In **Maintenance and improvements**, review the condition of each part and its r
 
 Familiars carry actual materials to the project. Deposited objects are reserved until the work finishes. A cancelled project releases the objects for retrieval. Supplies must be accessible to the familiar. A house can have one ongoing improvement at a time.
 
-A house can grow from level 1 to level 4. Expansions increase storage and occupancy capacity and improve durability. Furnishing improvements add shelves, bedding, a workshop area or lighting and may create a usable item when storage is available. The house keeps its existing UUID, ownership, furniture, occupants and history. The existing placement action can be used to hang approved image fragments in the gallery.
+A house can grow from level 1 to level 4. Expansions increase storage and occupancy capacity and improve durability. Furnishing improvements add shelves, bedding, a workshop area or lighting and may create a usable item when storage is available. An installed workshop or level 3 residence can use existing electronics blueprints. The house keeps its existing UUID, ownership, furniture, occupants and history. The existing placement action can be used to hang approved image fragments in the gallery.
 
 ## Theme
 

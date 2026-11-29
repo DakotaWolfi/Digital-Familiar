@@ -152,10 +152,14 @@ func residentHouse(d *Durable, visitor, recipient string) Project {
 	return Project{}
 }
 
+func hasWorkshop(p Project) bool {
+	return isHouse(p) && (p.Kind == "workbench" || condition(p).Level >= 3 || contains(condition(p).Features, "workshop area"))
+}
+
 func benchFor(d *Durable, f Familiar, wanted string) Project {
 	var best Project
 	for _, b := range d.Projects {
-		if b.Kind == "workbench" && !b.Hidden && houseAccess(b, f.ID) && (wanted == "" || b.ID == wanted) && (best.ID == "" || b.ID < best.ID) {
+		if hasWorkshop(b) && !b.Hidden && houseAccess(b, f.ID) && (wanted == "" || b.ID == wanted) && (best.ID == "" || b.ID < best.ID) {
 			best = b
 		}
 	}

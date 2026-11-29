@@ -17,6 +17,7 @@ type HouseEvent struct {
 	At                          int64
 }
 type HouseView struct {
+	Workshop          bool
 	Condition         HouseCondition
 	Overall, Comfort  int
 	Wear              WearSettings
@@ -112,6 +113,7 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 		}
 		p.OwnerLabel = ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter")
 		v.Condition = copyState(condition(p))
+		v.Workshop = hasWorkshop(p)
 		v.Overall = conditionPercent(v.Condition)
 		v.Comfort = v.Condition.Parts["floor"]/2 + 6*v.Condition.Level
 		v.Wear = wearSettings(d)
@@ -217,7 +219,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 	case "house-visit-store":
 		return nil, storeVisitItem(d, c, p)
 	case "house-workshop-access":
-		if p.Kind != "workbench" || p.Owner == "" || c.Target == p.Owner || d.Residents[c.Target].ID == "" {
+		if !hasWorkshop(p) || p.Owner == "" || c.Target == p.Owner || d.Residents[c.Target].ID == "" {
 			return nil, errors.New("choose another local familiar for this workshop")
 		}
 		if c.Reserve {

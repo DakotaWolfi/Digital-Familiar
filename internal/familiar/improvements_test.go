@@ -112,6 +112,28 @@ func TestHomeImprovementDemonstration(t *testing.T) {
 	})
 }
 
+func TestInstalledWorkshopUsesExistingCrafting(t *testing.T) {
+	h := machine(t, "House workshop", "desktop")
+	f := born(t, h, "Rook")
+	p := completeHouse(t, h, f, "den", 410, 730)
+	for _, kind := range []string{"wood", "metal"} {
+		supply(t, h, kind, 440, 730)
+	}
+	perform(t, h, Command{Value: "house-improve", Other: p.ID, Name: "workshop area"})
+	for range 24 {
+		runWorldStep(t, h, f.ID)
+	}
+	v, e := h.houseView(p.ID)
+	require(t, e)
+	if !v.Workshop || v.Condition.Parts["equipment"] != 100 {
+		t.Fatal(v)
+	}
+	r := perform(t, h, Command{Value: "build", ID: f.ID, Name: "led", Target: p.ID}).(Project)
+	if r.Workshop != p.ID {
+		t.Fatal(r)
+	}
+}
+
 func TestActiveWearAndHouseOrganisation(t *testing.T) {
 	h := machine(t, "House wear", "desktop")
 	f := born(t, h, "Rook")

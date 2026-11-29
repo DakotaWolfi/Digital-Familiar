@@ -40,7 +40,7 @@ function putInterior(el,at){el.style.left=placementX(at.X);el.style.top=Math.max
 function selectedItem(){return itemsInside().find(t=>t.ID===lastInspection)}
 function paintInterior(h){
  const rooms={};
- const front=h.Structure.Kind==='workbench'?['workshop','storage']:h.Structure.Kind==='shelter'?['playroom','bedroom']:['bedroom','playroom'];
+ const front=h.Workshop?['workshop','storage']:h.Structure.Kind==='shelter'?['playroom','bedroom']:['bedroom','playroom'];
  for(const name of [...front,...Object.keys(roomNames).filter(n=>!front.includes(n))])rooms[name]=layoutRoom(name,h);
  for(const [id,el] of itemNodes){if(!itemsInside().some(t=>t.ID===id)){el.remove();itemNodes.delete(id)}}
  const counts={},roomTotals={};
@@ -80,9 +80,15 @@ function paintInterior(h){
    el=node('div',undefined,'house-activity');el.dataset.resident=f.ID;
    const cv=node('canvas');cv.width=cv.height=48;el.append(cv,node('span'));occupantNodes.set(f.ID,el);
   }
+  const floor=rooms[at.Room]||rooms.playroom,roomChanged=el.parentNode&&el.parentNode!==floor;
+  const from=roomChanged?el.getBoundingClientRect():null;
   el.lastChild.textContent=f.Name;el.title=f.Name+' · '+tr(f.Activity);putInterior(el,at);
-  const floor=rooms[at.Room]||rooms.playroom;
   if(el.parentNode!==floor)floor.append(el);
+  if(from&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   const to=el.getBoundingClientRect();
+   el.walkUntil=performance.now()+750;
+   el.animate([{translate:(from.x-to.x)+'px '+(from.y-to.y)+'px'},{translate:'0px 0px'}],{duration:750,easing:'ease-in-out'});
+  }
  }
  animateInterior();
 }
@@ -93,7 +99,7 @@ function animateInterior(){
   const el=occupantNodes.get(f.ID),image=spriteFor(f);
   if(!el||!image||!sprites)continue;
   const state=({organising:'walking',collecting:'walking',carrying:'carrying object',building:'playing','inspecting object':'thinking'})[f.Activity]||sprites.aliases[f.Activity]||f.Activity;
-  const def=sprites.states[state]||sprites.states.sitting,n=Math.floor(performance.now()/def.ms)%def.frames;
+  const def=sprites.states[el.walkUntil>performance.now()?'walking':state]||sprites.states.sitting,n=Math.floor(performance.now()/def.ms)%def.frames;
   const c=el.firstChild.getContext('2d');c.clearRect(0,0,48,48);c.imageSmoothingEnabled=false;
   c.drawImage(image,n*32,def.row*32,32,32,0,0,48,48);
   if(f.Scene?.Carry)window.drawWorldObject(c,{...f.Scene.Carry,State:'available'},39,31,performance.now());
@@ -231,7 +237,7 @@ async function loadHouse(fill=false){
   const b=node('button','Call outside');b.onclick=async()=>{await houseAction('house-outside',{ID:f.ID})};
   li.append(a,document.createTextNode(' '),b);return li;
  }));
- $('workshop-access').hidden=p.Kind!=='workbench';
+ $('workshop-access').hidden=!h.Workshop;
  chooseOptions($('bench-recipe'),Object.entries(houseRecipes).filter(([,r])=>r.Workshop).map(([id,r])=>[id,r.Name]));
  if(!lastInspection||!itemsInside().some(t=>t.ID===lastInspection))lastInspection=$('house-items').value;
  showHouseItem(lastInspection);
