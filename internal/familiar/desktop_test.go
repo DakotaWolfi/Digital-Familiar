@@ -80,3 +80,20 @@ func TestMovedProjectDoesNotConsumeResourcesFromOldSite(t *testing.T) {
 		}
 	})
 }
+
+func TestBuildAtRelocatedWorkbenchUsesItsDisplay(t *testing.T) {
+	a := machine(t, "Home", "desktop")
+	f := born(t, a, "Resident")
+	bench := perform(t, a, Command{Value: "build", ID: f.ID, Name: "workbench", X: 100, Y: 100}).(Project)
+	require(t, a.DB.update(func(d *Durable) error {
+		bench.Stage = len(recipe(d, bench.Kind).Stages)
+		bench.Finished = now()
+		d.Projects[bench.ID] = bench
+		return nil
+	}))
+	perform(t, a, Command{Value: "desktop-move", Other: bench.ID, Name: "DISPLAY2", X: 410, Y: 380})
+	w := perform(t, a, Command{Value: "build", ID: f.ID, Name: "circuit", X: 100, Y: 100}).(Project)
+	if w.Display != "DISPLAY2" || w.X != 410 || w.Y != 380 {
+		t.Fatal("invention was placed away from its workshop", w)
+	}
+}

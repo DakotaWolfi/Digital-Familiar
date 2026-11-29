@@ -288,11 +288,13 @@ func (h *Host) world(c Command) (any, error) {
 			if len(r.Stages) == 0 {
 				return errors.New("choose a known project")
 			}
+			var display string
 			if r.Workshop {
 				found := false
 				for _, bench := range d.Projects {
 					if bench.Kind == "workbench" && bench.Finished != 0 {
 						c.X, c.Y = bench.X, bench.Y
+						display = bench.Display
 						found = true
 						break
 					}
@@ -301,7 +303,7 @@ func (h *Host) world(c Command) (any, error) {
 					return errors.New("a completed workbench is needed")
 				}
 			}
-			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, X: c.X, Y: c.Y, Started: now(), Used: map[string]int{}}
+			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, X: c.X, Y: c.Y, Display: display, Started: now(), Used: map[string]int{}}
 			d.Projects[p.ID] = p
 			if k == "den" || k == "bed" {
 				f.Preferences["den-project/"+h.ID] = []string{p.ID}
