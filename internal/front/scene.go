@@ -42,6 +42,9 @@ func init() {
 	}
 }
 func poseOf(act, mood string) string {
+	if (act == "standing" || act == "idle") && (mood == "happy" || mood == "excited" || mood == "curious" || mood == "confused") {
+		return mood
+	}
 	if v := poses.Aliases[act]; v != "" {
 		return v
 	}
@@ -161,7 +164,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 				m.Next = now + 300
 			}
 			offset := .18
-			if f.Scene.Location == "right" || f.Scene.Location == "corner" {
+			if f.Scene.Location == "right" || f.Scene.Location == "corner" || f.Scene.Goal == "reach my sleeping spot" && f.Scene.Location == "home" {
 				offset = .85
 			}
 			m.Target = spot{a.Left + (a.Right-a.Left-size)*offset, a.Bottom - size}

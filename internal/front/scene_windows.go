@@ -149,6 +149,10 @@ func (d *desk) animate() {
 	api(user, "GetCursorPos", ptr(&pt))
 	cursor := spot{float64(pt.X), float64(pt.Y)}
 	for _, p := range d.pets {
+		if !p.leaving.IsZero() && now.After(p.leaving) {
+			d.removePet(p)
+			continue
+		}
 		s := scalePet(p.win)
 		p.size = s
 		w := world{Screens: screens, Others: others, Cursor: &cursor, Toys: d.local.Objects, Size: float64(s), Rate: d.settings.Movement}

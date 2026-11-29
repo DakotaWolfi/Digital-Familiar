@@ -95,7 +95,7 @@ type companion struct {
 	label, lastActivity                 string
 	layoutWidth, fontSize, size, bw, bh int
 	lines                               []string
-	changed                             time.Time
+	changed, leaving                    time.Time
 	f                                   familiar.Resident
 	win                                 uintptr
 	x, y, screen                        int
@@ -118,6 +118,7 @@ type result struct {
 	refresh     bool
 }
 type desk struct {
+	toys                          map[uintptr]familiar.Toy
 	bubbles                       map[uintptr]*companion
 	lastFrame                     time.Time
 	pelts                         map[string][]byte
@@ -492,14 +493,30 @@ var monitorCB = syscall.NewCallback(func(mon, dc, rc, data uintptr) uintptr {
 })
 
 func (d *desk) syncPets() {
+	d.syncToys()
 	have := map[string]bool{}
 	for _, p := range d.pets {
 		found := false
 		for _, r := range d.local.Residents {
 			if r.ID == p.f.ID {
 				p.f = r
+				p.leaving = time.Time{}
 				found = true
 				break
+			}
+		}
+		if !found && d.settings.Companions && !d.settings.Quiet && p.leaving.IsZero() {
+			seen := d.local.Outgoing[p.f.ID] != ""
+			for _, e := range d.local.Stages {
+				if e.Familiar == p.f.ID && e.Source == d.local.Host.ID && e.Stage == "Transferring ownership" && time.Now().UnixMilli()-e.At < 6000 {
+					seen = true
+				}
+			}
+			if seen {
+				p.leaving = time.Now().Add(900 * time.Millisecond)
+				p.f.Activity = "migrating"
+				p.f.Scene = familiar.Scene{}
+				continue
 			}
 		}
 		if !found || !d.settings.Companions || d.settings.Quiet {
@@ -543,6 +560,17 @@ func (d *desk) syncPets() {
 var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 	d := app
 	if d != nil {
+		if t, ok := d.toys[hwnd]; ok {
+			switch m {
+			case 0xf:
+				paintToy(hwnd, t.Kind)
+				return 0
+			case 0x84:
+				return ^uintptr(0)
+			case 0x21:
+				return 3
+			}
+		}
 		if p := d.bubbles[hwnd]; p != nil {
 			switch m {
 			case 0xf:
@@ -567,22 +595,22 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 				p := d.pets[hwnd]
 				pt := point{int32(int16(l & 65535)), int32(int16((l >> 16) & 65535))}
 				api(user, "ScreenToClient", hwnd, ptr(&pt))
-				if d.settings.ClickThrough || !hit(p.motion.Pose, p.motion.Frame, int(pt.X), int(pt.Y), p.size, p.motion.FaceRight) {
+				if !p.leaving.IsZero() || d.settings.ClickThrough || !hit(p.motion.Pose, p.motion.Frame, int(pt.X), int(pt.Y), p.size, p.motion.FaceRight) {
 					return ^uintptr(0)
 				}
 				return 1
 			case 0x201:
-				if !d.settings.ClickThrough {
+				if d.pets[hwnd].leaving.IsZero() && !d.settings.ClickThrough {
 					d.petAction(d.pets[hwnd], "pet")
 				}
 				return 0
 			case 0x203:
-				if !d.settings.ClickThrough {
+				if d.pets[hwnd].leaving.IsZero() && !d.settings.ClickThrough {
 					d.web(d.pets[hwnd].f.ID)
 				}
 				return 0
 			case 0x205:
-				if !d.settings.ClickThrough {
+				if d.pets[hwnd].leaving.IsZero() && !d.settings.ClickThrough {
 					d.petMenu(d.pets[hwnd])
 				}
 				return 0
@@ -646,7 +674,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	d := &desk{dir: dir, exe: exe, ep: ep, pets: map[uintptr]*companion{}, ch: make(chan result, 16), done: make(chan struct{}), bubbles: map[uintptr]*companion{}, pelts: map[string][]byte{}, settings: prefs{Companions: true, ClickThrough: false, Top: true, TextMode: "changes", Movement: 1}}
+	d := &desk{toys: map[uintptr]familiar.Toy{}, dir: dir, exe: exe, ep: ep, pets: map[uintptr]*companion{}, ch: make(chan result, 16), done: make(chan struct{}), bubbles: map[uintptr]*companion{}, pelts: map[string][]byte{}, settings: prefs{Companions: true, ClickThrough: false, Top: true, TextMode: "changes", Movement: 1}}
 	app = d
 	defer close(d.done)
 	b, _ := os.ReadFile(filepath.Join(dir, "desktop.json"))
@@ -658,7 +686,7 @@ func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 	}
 	d.instance = api(kernel, "GetModuleHandleW", 0)
 	d.screens()
-	for _, name := range []string{"Familiar.Main", "Familiar.Pet", "Familiar.Bubble"} {
+	for _, name := range []string{"Familiar.Main", "Familiar.Pet", "Familiar.Bubble", "Familiar.Object"} {
 		cl := wc{Style: 8, Proc: windowCB, Instance: d.instance, Cursor: api(user, "LoadCursorW", 0, 32512), Icon: api(user, "LoadIconW", 0, 32512), Background: 6, Name: u(name)}
 		cl.Size = uint32(unsafe.Sizeof(cl))
 		if api(user, "RegisterClassExW", ptr(&cl)) == 0 {

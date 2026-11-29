@@ -8,7 +8,7 @@ function node(tag,text,cl){const el=document.createElement(tag);if(text!==undefi
 function option(sel,val,label){const o=node('option',label);o.value=val;sel.append(o)}
 async function call(Action,more={}){const r=await fetch('/local',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({Action,...more})});if(!r.headers.get('content-type')?.includes('json'))throw Error('Open the dashboard from the local application.');const v=await r.json();if(v.Error)throw Error(v.Error);return v.Data}
 function name(id){return fleet?.Online.find(s=>s.Host.ID===id)?.Host.Name||id?.slice(0,12)||'unassigned'}
-function showReport(rep){$('activity').hidden=false;const box=$('progress');box.replaceChildren();for(const p of rep.Items||[]){const row=node('p',petName(p.ID)+' · '+p.Phase+' · '+name(p.Source)+' → '+name(p.Destination));if(p.Detail)row.append(node('small',p.Detail));if(p.Ready&&p.Source!==p.Destination)row.append(node('small','Destination activated. Previous host released ownership.'));if(!p.Ready&&p.Alternatives?.length)row.append(node('small','Available destinations: '+p.Alternatives.map(h=>h.Name).join(', ')));box.append(row)}box.append(node('strong',rep.SafeShutdown?'Safe to shut down':rep.Ready?'Ready to leave':'Awaiting completion'))}
+function showReport(rep,op){$('activity').hidden=false;const box=$('progress');box.replaceChildren();for(const p of rep.Items||[]){const row=node('p',petName(p.ID)+' · '+p.Phase+' · '+name(p.Source)+' → '+name(p.Destination));if(p.Detail)row.append(node('small',p.Detail));if(p.Ready&&p.Source!==p.Destination)row.append(node('small','Destination activated. Previous host released ownership.'));if(!p.Ready&&p.Alternatives?.length)row.append(node('small','Available destinations: '+p.Alternatives.map(h=>h.Name).join(', ')));box.append(row)}box.append(node('strong',rep.SafeShutdown?'Safe to shut down':rep.Ready?(op==='prepare-to-leave'?'Ready to leave':'Completed'):'Awaiting completion'))}
 function petName(id){for(const s of fleet?.Online||[])for(const f of s.Residents||[])if(f.ID===id)return f.Name;return id?.slice(0,8)||''}
 function wire(id,fn){$(id).onclick=async()=>{const b=$(id);b.disabled=true;$('notice').textContent='';try{await fn()}catch(e){$('notice').textContent=e.message}finally{b.disabled=false}}}
 async function refresh(){[local,fleet]=await Promise.all([call('status'),call('fleet')]);$('host').textContent=local.Host.Name+' · '+local.Current+' local resident'+(local.Current===1?'':'s')+' · '+(local.Draining?'arrivals paused':local.Available+' slots available');const cards=$('cards');cards.replaceChildren();const devices=$('devices');devices.replaceChildren();
@@ -27,8 +27,26 @@ function pelt(appearance){const a=(appearance||'').toLowerCase();if(/red|copper|
 wire('persona',async()=>{await call('persona',{ID:focus,Name:$('editname').value,Value:$('pelt').value,Text:$('personality').value});await refresh()});
 wire('remember',async()=>{await call('remember',{ID:focus,Text:$('discovery').value,Value:$('visibility').value});$('discovery').value='';await refresh()});
 wire('summarise',async()=>{await call('summarise',{ID:focus});await refresh()});
-async function workflow(op,payload){const activeIDs=new Set(payload.Jobs?.map(x=>x.ID)||[payload.ID]);const since=Date.now()-1000;const history=new Map();const collect=async()=>{const f=await call("fleet");for(const s of f.Online)for(const e of s.Stages||[])if(e.At>=since&&(activeIDs.has(e.Familiar)||op==="evacuate"))history.set(e.At+e.Familiar+e.Stage,e);const list=[...history.values()].sort((a,b)=>a.At-b.At);$("trail").replaceChildren(...list.map(e=>node("li",petName(e.Familiar)+" · "+e.Stage)))};$("trail").replaceChildren();$('activity').hidden=false;$('progress').textContent='Checking hosts and ownership…';let active=true;let pending=false;const timer=setInterval(async()=>{if(pending)return;pending=true;try{const f=await call('fleet');const tx=f.Online.flatMap(s=>(s.Transfers||[]).map(t=>petName(t.Familiar)+' · '+t.Phase+' · '+name(t.From)+' → '+name(t.To)));if(active&&tx.length)$('progress').textContent=tx.join(' / ');if(active)await collect()}catch{}finally{pending=false}},600);try{const r=await call(op,payload);showReport(r);await collect();await refresh()}finally{active=false;clearInterval(timer)}}
-wire('home',async()=>{const ids=selected();const items=[];for(const ID of ids)items.push(...(await call('return-home',{ID})).Items);showReport({Items:items,Ready:items.every(i=>i.Ready)});await refresh()});
+async function workflow(op,payload){
+ const ids=new Set(payload.Jobs?.map(j=>j.ID)||[payload.ID]), before=new Set(), trail=new Map();
+ const key=e=>[e.At,e.Familiar,e.Source,e.Destination,e.Stage].join('/');
+ const selected=e=>ids.has(e.Familiar)||op==='evacuate';
+ for(const host of (await call('fleet')).Online)for(const e of host.Stages||[])before.add(key(e));
+ $('trail').replaceChildren();$('activity').hidden=false;$('progress').textContent='Checking hosts and ownership…';
+ let active=true,pending=false;
+ const collect=async()=>{
+   const f=await call('fleet');
+   for(const host of f.Online)for(const e of host.Stages||[])if(selected(e)&&!before.has(key(e)))trail.set(key(e),e);
+   const order=['Connecting','Authenticating','Checking destination','Preparing familiar','Transferring state','Validating state','Transferring ownership','Activating destination','Completed','Source retained','Recovery required'];
+   const sorted=[...trail.values()].sort((a,b)=>a.Familiar.localeCompare(b.Familiar)||order.indexOf(a.Stage)-order.indexOf(b.Stage)||a.At-b.At);
+   $('trail').replaceChildren(...sorted.map(e=>node('li',petName(e.Familiar)+' · '+e.Stage)));
+   if(active){const tx=f.Online.flatMap(h=>(h.Transfers||[]).filter(t=>selected(t)).map(t=>petName(t.Familiar)+' · '+t.Phase));if(tx.length)$('progress').textContent=tx.join(' / ')}
+ };
+ const timer=setInterval(async()=>{if(pending)return;pending=true;try{await collect()}catch{}finally{pending=false}},750);
+ try{const r=await call(op,payload);active=false;await collect();showReport(r,op);await refresh()}
+ finally{active=false;clearInterval(timer)}
+}
+wire('home',async()=>{await workflow('return-home',{Jobs:selected().map(ID=>({ID}))})});
 wire('leave',()=>workflow('prepare-to-leave',{Jobs:selected().map(ID=>({ID,Destination:chosen.get(ID)||''}))}));
 wire('ihome',()=>workflow('return-home',{ID:focus}));wire('move',()=>workflow('migrate',{ID:focus,Target:$('destination').value}));wire('back',()=>{focus=null;history.replaceState(null,'','/');return refresh()});
 wire('sethome',async()=>{await call('set-home',{ID:focus,Target:$('destination').value,Reserve:true});await refresh()});wire('meet',async()=>{await call('interact',{ID:focus,Other:$('other').value,Value:$('interaction').value});await refresh()});

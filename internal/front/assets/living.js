@@ -1,5 +1,8 @@
 'use strict';
-let inspected, targetObject, selectedPet, pointMode, spriteMeta, lastFrame=0, walkX=.42, frameID;
+let keyboardPoint={x:500,y:650};
+let inspected, targetObject, selectedPet, pointMode, spriteMeta, lastFrame=0, frameID;
+const motions=new Map();
+let cursorPoint=null;
 const atlas=new Image();atlas.src='/wolves.png';
 fetch('/animations.json').then(r=>r.json()).then(data=>{spriteMeta=data;});
 const verbs=[['Pet','pet'],['Play','play'],['Give attention','attention'],['Invite to follow','follow'],['What are you doing?','activity'],['How do you feel?','mood'],['Recall a memory','recall'],['Rest','rest'],['Sleep','sleep']];
@@ -20,6 +23,17 @@ window.updateLiving=async function(f,source){
   $('response').textContent='The v0.1 host supports talk and migration. Move this familiar to an updated host for the new interactions.';return;
  }
  inspected=v;selectedPet=f.ID;
+ showVitals(v,source); $('spot').value=life.Location||'home';
+ const toys=$('objects'),oldToy=toys.value;toys.replaceChildren();for(const toy of v.Objects||[])option(toys,toy.ID,toy.Kind);
+ if([...toys.options].some(o=>o.value===oldToy))toys.value=oldToy;
+ const dest=$('destination'),old=dest.dataset.choice;const ds=await call('destinations',{ID:f.ID});
+ dest.replaceChildren();for(const d of ds||[]){option(dest,d.Host.ID,d.Host.Name+' · '+d.Detail);dest.lastChild.disabled=!d.Available}
+ if([...dest.options].some(o=>o.value===old&&!o.disabled))dest.value=old;else{const first=[...dest.options].find(o=>!o.disabled);dest.value=first?.value||''}
+ dest.onchange=()=>{dest.dataset.choice=dest.value};$('move').disabled=!dest.value;
+ if(!frameID)frameID=requestAnimationFrame(drawHabitat);
+};
+function showVitals(v,source){
+ const f=v.Familiar;
  const life=v.Life;$('activitycaption').textContent=f.Name+' · '+f.Schedule.Activity+' · '+f.Emotion;
  $('vitals').replaceChildren();
  detailLine('Residence',(source?.Host.ID===local.Host.ID?'On this device · ':'Remote · ')+v.Residence.Name);
@@ -30,15 +44,7 @@ window.updateLiving=async function(f,source){
  $('friends').replaceChildren(node('h3','Relationships'),...(Object.entries(f.Relationships||{}).map(([id,n])=>node('p',petName(id)+' · '+n))));
  $('journeys').replaceChildren(node('h3','Recent journeys'),...(f.History||[]).slice(-5).reverse().map(j=>node('p',name(j.From)+' → '+name(j.To)+' · '+j.Reason)));
  $('variables').textContent=JSON.stringify({epoch:f.Epoch,schedule:f.Schedule,energy:life.Energy,interest:life.Interest,nextChange:new Date(f.Schedule.Next*1000).toLocaleTimeString(),socialSession:life.Session,personality:f.Personality,performance:v.Performance,stateBytes:v.StateBytes},null,2);
- $('spot').value=life.Location||'home';
- const toys=$('objects'),oldToy=toys.value;toys.replaceChildren();for(const toy of v.Objects||[])option(toys,toy.ID,toy.Kind);
- if([...toys.options].some(o=>o.value===oldToy))toys.value=oldToy;
- const dest=$('destination'),old=dest.dataset.choice;const ds=await call('destinations',{ID:f.ID});
- dest.replaceChildren();for(const d of ds||[]){option(dest,d.Host.ID,d.Host.Name+' · '+d.Detail);dest.lastChild.disabled=!d.Available}
- if([...dest.options].some(o=>o.value===old&&!o.disabled))dest.value=old;else{const first=[...dest.options].find(o=>!o.disabled);dest.value=first?.value||''}
- dest.onchange=()=>{dest.dataset.choice=dest.value};$('move').disabled=!dest.value;
- if(!frameID)frameID=requestAnimationFrame(drawHabitat);
-};
+}
 function drawHabitat(ts){
  frameID=undefined;if(!focus||!inspected||document.hidden)return;
  frameID=requestAnimationFrame(drawHabitat);const fps=Math.max(3,Math.min(24,inspected.Performance.FPS||12));
@@ -49,22 +55,75 @@ function drawHabitat(ts){
  for(const [base,ampl,color] of [[109,18,'#a6c6b9'],[138,12,'#83a99b'],[166,5,'#587e70']]){
   c.fillStyle=color;c.beginPath();c.moveTo(0,h);for(let x=0;x<=w+8;x+=8)c.lineTo(x,base+Math.sin(x/79+base)*ampl+Math.cos(x/44)*ampl*.4);c.lineTo(w,h);c.fill();
  }
- for(const toy of inspected.Objects||[]){const x=6+toy.X/1000*(w-12),y=12+toy.Y/1000*(h-24);c.fillStyle={ball:'#c9744c',component:'#527e66',puzzle:'#906d90',cushion:'#c59e72',treat:'#ab8056'}[toy.Kind];c.fillRect(x-6,y-4,13,9);c.fillStyle='#334d44';if(toy.Kind==='component'){for(let i=-5;i<=6;i+=4){c.fillRect(x+i,y-7,1,3);c.fillRect(x+i,y+5,1,3)}}else c.fillRect(x-3,y-2,4,3)}
+ for(const toy of inspected.Objects||[])drawToy(c,toy,w,h);
+ if(pointMode){c.strokeStyle='#fdfbed';c.lineWidth=2;c.strokeRect(w*keyboardPoint.x/1000-6,h*keyboardPoint.y/1000-6,12,12)}
  if(!spriteMeta||!atlas.complete)return;
- const residents=inspected.LocalResidents||[];const me=residents.find(r=>r.ID===focus);if(!me)return;
- const walking=['walking','running','following','exploring','playing','settling'].includes(me.Activity);
- const target=walking?.43+.2*Math.sin(Math.floor(t/8)*2.23):walkX;walkX+=Math.sign(target-walkX)*Math.min(Math.abs(target-walkX),dt*.13);
- function render(r,x,y){let state=spriteMeta.aliases[r.Activity]||r.Activity;if(!spriteMeta.states[state])state=spriteMeta.states[r.Emotion]?r.Emotion:'standing';const def=spriteMeta.states[state];c.imageSmoothingEnabled=false;const n=Math.floor(ts/def.ms)%def.frames;c.drawImage(atlas,n*32,def.row*32,32,32,x-43,y-82,86,86)}
- render(me,walkX*w,h-9);
- const other=residents.find(r=>r.ID===me.Scene?.Partner&&r.Scene?.Session===me.Scene?.Session);if(other){const offset=me.ID<other.ID?1:-1;render(other,Math.max(48,Math.min(w-48,walkX*w+offset*(87+8*Math.sin(t)))),h-12)}
+ const residents=inspected.LocalResidents||[], me=residents.find(r=>r.ID===focus);if(!me)return;
+ const partner=residents.find(r=>r.ID===me.Scene?.Partner&&r.Scene?.Session===me.Scene?.Session);
+ const visible=partner?[me,partner]:[me];
+ for(const r of visible){
+   if(!motions.has(r.ID))motions.set(r.ID,{x:.2+(parseInt(r.ID.slice(0,3),16)%60)/100,y:.88,right:true,next:0,activity:'',pose:'',since:t});
+ }
+ const previous=new Map(visible.map(r=>[r.ID,{...motions.get(r.ID)}]));
+ for(const r of visible){
+   const m=motions.get(r.ID),scene=r.Scene||{};
+   if(m.activity!==r.Activity){m.activity=r.Activity;m.next=0;m.tx=m.x;m.ty=m.y}
+   let move=false;
+   let state=spriteMeta.aliases[r.Activity]||r.Activity;
+   if((state==='standing'||!spriteMeta.states[state])&&spriteMeta.states[r.Emotion])state=r.Emotion;
+   if(!spriteMeta.states[state])state='standing';
+   const other=previous.get(scene.Partner);
+   if(other&&scene.Session){
+     const side=r.ID<scene.Partner?-1:1;
+     m.tx=other.x+side*.15;m.ty=other.y;move=true;
+     if(['playing','exploring'].includes(r.Activity)&&(side===-1)===(Math.floor(t/5)%2===0)){m.tx=Math.floor(t/5)%2?.77:.23;m.ty=.9}
+   } else if(r.Activity==='following' && cursorPoint){
+     m.tx=cursorPoint.x;m.ty=cursorPoint.y;move=true;
+   } else if(r.Activity==='settling'){
+     m.tx=['right','corner'].includes(scene.Location)||scene.Goal==='reach my sleeping spot'?.87:.15;m.ty=.93;move=true;
+   } else if(['walking','running','exploring','playing'].includes(r.Activity)){
+     const toy=(inspected.Objects||[]).find(o=>o.ID===scene.Toy);
+     if(toy){m.tx=toy.X/1000;m.ty=toy.Y/1000;}
+     else if(t>=m.next){m.tx=.15+Math.random()*.7;m.ty=.77+Math.random()*.16;m.next=t+5+Math.random()*11;}
+     move=true;
+   }
+   if(move){
+     m.tx=Math.max(.08,Math.min(.92,m.tx));m.ty=Math.max(.49,Math.min(.96,m.ty));
+     const dx=(m.tx-m.x)*w,dy=(m.ty-m.y)*h,dist=Math.hypot(dx,dy);
+     if(dist>2){
+       const speed=(['running','playing'].includes(r.Activity)?100:56)*(/quiet|shy|ruhig/i.test(r.Personality)?.72:1);
+       const part=Math.min(1,dt*speed*Math.min(1,.3+dist/40)/dist);
+       m.x+=dx/w*part;m.y+=dy/h*part;if(Math.abs(dx)>2)m.right=dx>0;
+       if(['lying down','sitting'].includes(state)||['settling','following'].includes(r.Activity))state='walking';
+     }else if(['walking','running','exploring'].includes(state))state='looking around';
+   }
+   if(m.pose!==state){m.pose=state;m.since=t}
+   const def=spriteMeta.states[state],n=Math.floor((t-m.since)*1000/def.ms)%def.frames;
+   c.save();c.translate(m.x*w,m.y*h);c.scale(m.right?1:-1,1);
+   c.imageSmoothingEnabled=false;c.drawImage(atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();
+ }
+}
+function drawToy(c,toy,w,h){
+ const x=7+toy.X/1000*(w-14),y=9+toy.Y/1000*(h-18);
+ c.save();c.translate(x,y);
+ c.fillStyle={ball:'#c9744c',component:'#527e66',puzzle:'#906d90',cushion:'#c59e72',treat:'#ab8056'}[toy.Kind]||'#6e8677';
+ switch(toy.Kind){
+ case 'ball':c.beginPath();c.arc(0,0,7,0,2*Math.PI);c.fill();c.fillStyle='#fae5b7';c.fillRect(-3,-4,4,2);break;
+ case 'component':c.fillRect(-7,-4,14,8);c.fillStyle='#384f42';c.fillRect(-3,-2,6,4);for(let i=-5;i<=6;i+=4){c.fillRect(i,-7,1,3);c.fillRect(i,4,1,3)}break;
+ case 'cushion':c.beginPath();c.ellipse(0,1,10,5,0,0,Math.PI*2);c.fill();break;
+ case 'puzzle':c.fillRect(-6,-4,10,10);c.fillRect(-3,-7,4,5);c.fillRect(4,0,3,4);break;
+ case 'treat':c.fillRect(-5,-2,10,4);for(let i of [-6,4]){c.fillRect(i,-4,3,3);c.fillRect(i,1,3,3)}break;
+ }
+ c.restore();
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!frameID)frameID=requestAnimationFrame(drawHabitat)});
 async function trackTouch(event){
- if(!focus)return;const r=$('habitat').getBoundingClientRect();const x=event?.clientX!=null?Math.round(1000*(event.clientX-r.left)/r.width):500;const y=event?.clientY!=null?Math.round(1000*(event.clientY-r.top)/r.height):650;
+ if(!focus)return;const r=$('habitat').getBoundingClientRect();const x=event?.clientX!=null?Math.round(1000*(event.clientX-r.left)/r.width):keyboardPoint.x;const y=event?.clientY!=null?Math.round(1000*(event.clientY-r.top)/r.height):keyboardPoint.y;
  try{if(pointMode){const value=pointMode;pointMode=null;await call('object',{ID:focus,Value:value,Name:$('kind').value,Other:targetObject,X:Math.max(0,Math.min(1000,x)),Y:Math.max(0,Math.min(1000,y))});await refresh()}else await engage('pet')}catch(e){$('response').textContent=e.message}
 }
-$('habitat').onclick=trackTouch;$('habitat').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();trackTouch()}}
-for(const [id,verb] of [['place','place'],['relocate','move']])wire(id,()=>{targetObject=$('objects').value;if(verb==='move'&&!targetObject)throw Error('Choose a placed toy first.');pointMode=verb;$('response').textContent='Tap the habitat to position the toy, or press Enter there for the centre.';$('habitat').focus()});
+$('habitat').onpointermove=e=>{const r=$('habitat').getBoundingClientRect();cursorPoint={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
+$('habitat').onclick=trackTouch;$('habitat').onkeydown=e=>{if(pointMode&&e.key.startsWith('Arrow')){e.preventDefault();const step=e.shiftKey?10:50;keyboardPoint.x=Math.max(0,Math.min(1000,keyboardPoint.x+({'ArrowLeft':-step,'ArrowRight':step}[e.key]||0)));keyboardPoint.y=Math.max(0,Math.min(1000,keyboardPoint.y+({'ArrowUp':-step,'ArrowDown':step}[e.key]||0)));$('response').textContent='Position '+keyboardPoint.x/10+'%, '+keyboardPoint.y/10+'%. Press Enter to place.';return}if(['Enter',' '].includes(e.key)){e.preventDefault();trackTouch()}}
+for(const [id,verb] of [['place','place'],['relocate','move']])wire(id,()=>{targetObject=$('objects').value;if(verb==='move'&&!targetObject)throw Error('Choose a placed toy first.');pointMode=verb;keyboardPoint={x:500,y:650};$('response').textContent='Tap the habitat to position the toy, or use the arrow keys and press Enter.';$('habitat').focus()});
 wire('offer',()=>engage('toy',{Other:$('objects').value}));wire('removeobj',async()=>{await call('object',{ID:focus,Value:'remove',Other:$('objects').value});await refresh()});
 wire('savespot',()=>engage('location',{Text:$('spot').value}));
 async function diagnostics(){
@@ -76,4 +135,4 @@ wire('netrefresh',diagnostics);wire('testpeer',async()=>{await call('test-connec
 wire('copydiag',async()=>{const r=await call('diagnostic-export'),text=JSON.stringify(r,null,2);$('exported').hidden=false;$('exported').value=text;try{await navigator.clipboard.writeText(text);$('notice').textContent='Redacted report copied.'}catch{$('exported').select();$('notice').textContent='The redacted report is selected for copying.'}});
 wire('recover',async()=>{await call('recover');await diagnostics();await refresh()});
 wire('pausehost',async()=>{const r=await call('evacuate',{Value:'persist'});showReport(r);await refresh()});wire('receivehost',async()=>{await call('resume');await refresh()});
-setInterval(async()=>{if(!focus||!inspected||pointMode||document.hidden||document.activeElement?.matches('input, select, textarea'))return;try{const v=await call('inspect',{ID:focus});inspected=v;$('activitycaption').textContent=v.Familiar.Name+' · '+v.Familiar.Schedule.Activity+' · '+v.Familiar.Emotion}catch{}},4500);
+setInterval(async()=>{if(!focus||!inspected||pointMode||document.hidden||document.activeElement?.matches('input, select, textarea'))return;try{const v=await call('inspect',{ID:focus});inspected=v;showVitals(v,{Host:v.Residence})}catch{}},4500);
