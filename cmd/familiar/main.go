@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const usage = "familiar [--dir PATH] serve|gui|version|status|fleet|create|rename|delete|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
+const usage = "familiar [--dir PATH] serve|gui|companion|version|status|fleet|create|rename|delete|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
 
 func run(args []string) error {
 	if len(args) == 2 && args[0] == "update-handoff" {
@@ -80,15 +80,15 @@ func run(args []string) error {
 			}
 			return cmd.Process.Release()
 		}
+		if op == "companion" {
+			return front.StartCompanion(dir, exe, args)
+		}
 		ep, e := front.Ensure(dir, exe)
 		if e != nil {
 			return e
 		}
 		if op == "start" {
 			return nil
-		}
-		if op == "companion" {
-			return front.Companion(dir, exe, ep)
 		}
 		return front.Launch(dir, exe, ep)
 	}

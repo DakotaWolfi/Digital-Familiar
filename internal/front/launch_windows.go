@@ -5,6 +5,7 @@ import (
 	"collar.pet/familiar/internal/familiar"
 	"collar.pet/familiar/internal/update"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,4 +64,15 @@ func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error {
 	}
 	_ = cmd.Process.Release()
 	return errors.New("the state-preserving upgrade helper is running")
+}
+
+func StartCompanion(dir, exe string, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("use Windows companion preferences in the tray")
+	}
+	ep, e := Ensure(dir, exe)
+	if e != nil {
+		return e
+	}
+	return Companion(dir, exe, ep)
 }

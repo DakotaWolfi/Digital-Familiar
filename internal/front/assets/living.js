@@ -45,7 +45,9 @@ function showVitals(v,source){
  detailLine('Home',name(f.Home));detailLine('Personality',f.Personality);detailLine('Mood',f.Emotion);
  detailLine('Energy / curiosity / affection',life.Energy+' / '+life.Interest+' / '+life.Affection);
  detailLine('Appetite',life.Appetite||0);
- detailLine('Current goal',life.Goal||'Settle in');detailLine('Why',life.Reason||'Getting to know this host.');
+ detailLine('Current goal',tr(life.Goal||'Settle in'));detailLine('Why',tr(life.Reason||'Getting to know this host.'));
+ if(life.Personal)detailLine('Personal project',tr(life.Personal.Kind));
+ if(life.SocialStatus)detailLine('Social opportunities',tr(life.SocialStatus));
  detailLine('Resources','Tier '+v.Performance.Tier+' · '+Math.ceil(v.StateBytes/1024)+' KiB saved · '+v.Budget.RAMMiB+' MiB RAM budget');
  $('friends').replaceChildren(node('h3','Relationships'),...(Object.entries(f.Relationships||{}).map(([id,n])=>node('p',petName(id)+' · '+n))));
  $('journeys').replaceChildren(node('h3','Recent journeys'),...(f.History||[]).slice(-5).reverse().map(j=>node('p',name(j.From)+' → '+name(j.To)+' · '+j.Reason)));
@@ -84,7 +86,7 @@ function drawHabitat(ts){
    const other=previous.get(scene.Partner);
    if(scene.HasTarget){
      m.tx=.08+.84*scene.X/1000;m.ty=.49+(scene.Y/1000)*.46;
-     move=['collecting','carrying','settling','exploring','approaching'].includes(r.Activity);
+     move=['collecting','carrying','settling','exploring','approaching','following'].includes(r.Activity);
    } else if(other&&scene.Session&&!['sleeping','resting','sitting','recalling a memory'].includes(r.Activity)){ if(r.Activity==='approaching')state='walking';
      const side=r.ID<scene.Partner?-1:1;
      m.tx=other.x+side*.15;m.ty=other.y;move=true;

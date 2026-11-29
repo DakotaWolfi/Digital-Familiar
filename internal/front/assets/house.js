@@ -412,7 +412,7 @@ async function refreshDesktopHabitat(){
  const summary=local||await call('status');
  chooseOptions($('desktop-resident'),[['','None'],...(summary.Residents||[]).map(f=>[f.ID,f.Name])]);
  checkFamiliarDisplays();
- $('desktop-topology').textContent=d.length?tr('Disconnected choices fall back to an available monitor.'):tr('Start the Windows desktop interface to detect monitors.');
+ $('desktop-topology').textContent=d.length?tr('Disconnected choices fall back to an available monitor.'):tr('Start the desktop companion interface to detect monitors.');
 }
 $('desktop-resident').onchange=checkFamiliarDisplays;
 $('desktop-habitat').ontoggle=()=>{if($('desktop-habitat').open)refreshDesktopHabitat().catch(e=>$('notice').textContent=tr(e.message))};

@@ -3920,6 +3920,454 @@
           ]
         }
       ]
+    },
+    "yawning": {
+      "row": 35,
+      "frames": 4,
+      "ms": 225,
+      "fallback": "standing",
+      "anchors": [
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        }
+      ]
+    },
+    "play bow": {
+      "row": 36,
+      "frames": 4,
+      "ms": 175,
+      "fallback": "standing",
+      "anchors": [
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            23
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            24
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            23
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            24
+          ]
+        }
+      ]
+    },
+    "ear twitch": {
+      "row": 37,
+      "frames": 4,
+      "ms": 145,
+      "fallback": "standing",
+      "anchors": [
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        }
+      ]
+    },
+    "tail wag": {
+      "row": 38,
+      "frames": 4,
+      "ms": 135,
+      "fallback": "standing",
+      "anchors": [
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        },
+        {
+          "mouth": [
+            17,
+            21
+          ],
+          "paws": [
+            17,
+            28
+          ],
+          "back": [
+            13,
+            16
+          ],
+          "tail": [
+            25,
+            26
+          ],
+          "speech": [
+            22,
+            10
+          ],
+          "neck": [
+            14,
+            21
+          ]
+        }
+      ]
     }
   },
   "aliases": {
@@ -3932,6 +4380,9 @@
     "saying goodbye": "greeting",
     "socialising": "greeting",
     "observing": "looking around",
+    "organising": "thinking",
+    "receiving gift": "tail wag",
+    "building": "thinking",
     "observing hardware": "looking around",
     "seeking attention": "curious",
     "recalling a discovery": "recalling a memory"

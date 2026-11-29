@@ -15,6 +15,7 @@ states = {
     'confused': 330, 'stretching': 290, 'waking up': 370, 'migrating': 200,
     'arriving': 215, 'held': 155, 'held cautious': 185, 'held sleepy': 215, 'landing': 210, 'digging': 160, 'eating': 245,
     'slow walking': 215, 'trotting': 115, 'carrying object': 158, 'turning': 90, 'starting': 125, 'stopping': 160, 'pouncing': 95, 'gathering pixels': 185,
+    'yawning': 225, 'play bow': 175, 'ear twitch': 145, 'tail wag': 135,
 }
 ink=colors['k']
 marks={'sleeping':['111','..1','.1.','111'], 'thinking':['1.1.1'],
@@ -24,13 +25,13 @@ marks={'sleeping':['111','..1','.1.','111'], 'thinking':['1.1.1'],
        'arriving':['.1.','111','.1.'],'gathering pixels':['.1...','111.1','.1.11','...11'],'curious':['.1.','.1.','...','.1.']}
 aliases={'resting':'lying down','sleep':'sleeping','play':'playing','explore':'exploring','following':'walking',
          'settling':'walking','saying goodbye':'greeting','socialising':'greeting','observing':'looking around',
-         'observing hardware':'looking around','seeking attention':'curious','recalling a discovery':'recalling a memory'}
+         'organising':'thinking','receiving gift':'tail wag','building':'thinking','observing hardware':'looking around','seeking attention':'curious','recalling a discovery':'recalling a memory'}
 def frame(state,n):
     pixels=[[(0,0,0,0) for _ in range(32)] for _ in range(32)]
     mask=[[(0,0,0,255) for _ in range(32)] for _ in range(32)]
     def put(x,y,c,region=0):
         if 0<=x<32 and 0<=y<32:pixels[y][x]=c;mask[y][x]=(region,0,0,255)
-    low=state in ('sleeping','lying down','stretching')
+    low=state in ('sleeping','lying down','stretching','play bow')
     sit=state in ('sitting','thinking','recalling a memory','being petted')
     active=state in ('walking','running','playing','exploring','excited','happy')
     beat=(0,1,0,-1)[n]
@@ -38,7 +39,9 @@ def frame(state,n):
         for x,ch in enumerate(line.replace(' ','h')):
             if ch=='.':continue
             xx,yy=x+4,y+8
-            if low:
+            if state=='play bow':
+                yy=13+int(y*.66)+(2 if x<18 else 0)+n%2
+            elif low:
                 # Fold hind legs and stretch the muzzle over the front paws.
                 xx=3+x+(2 if y<13 else 0)
                 yy=16+int(y*(.51 if state=='sleeping' else .58))
@@ -52,6 +55,8 @@ def frame(state,n):
                 if state=='exploring' and y<12:xx+=abs(beat)
             if state in ('greeting','being petted','curious','looking around','confused') and y<14:xx+=beat
             if state=='greeting' and x>18:yy+=beat*2
+            if state=='ear twitch' and y<8:xx+=(-1 if x<10 else 1)*beat;yy+=abs(beat)
+            if state in ('tail wag','greeting','being petted','happy') and x>=19 and y>=13:yy+=beat*2
             if state=='waking up':yy+=int((24-y)*(3-n)/9)
             if state in ('standing','sitting') and y<13:yy+=n//3
             if state=='migrating':xx+=beat
@@ -86,7 +91,7 @@ def frame(state,n):
             if x>=19 and y>=14 and ch in 'gd':region=6
             if y==10 and ch=='k' and x in (7,12):region=7
             put(xx,yy,colors[ch],region)
-    if low:
+    if low and state!='play bow':
         for dx in range(4):put(10+dx,21,ink);put(18+dx,21,ink)
     icon=marks.get(state,[])
     for y,ln in enumerate(icon):
@@ -95,6 +100,13 @@ def frame(state,n):
     if state=='gathering pixels':
         for x,y in ((9,27-n%2),(10,26+n%2),(11,27-n%2)):
             put(x,y,colors['k'])
+    if state in ('standing','sitting','ear twitch') and n==3:
+        for x in (11,12,16,17):put(x,18,ink,7)
+    if state=='yawning':
+        for x in range(12,17):
+            for y in range(19,20+(0,2,3,1)[n]):put(x,y,ink)
+        if n==2:
+            for x in range(13,16):put(x,21,(228,140,141,255))
     if state=='eating':
         for x,y in ((6,19),(7,18),(8,19)):
             put(x,y,(182,126,72,255))
@@ -225,6 +237,7 @@ def neck(state,n):
     if state in profiles:return [21,19+stride_height(state,n)]
     if state in ('sleeping','lying down'):return [13,23]
     if state=='stretching':return [13+n//2,22]
+    if state=='play bow':return [14,23+n%2]
     if state.startswith('held'):return [14,18]
     if state=='waking up':return [14,21+(3-n)]
     if state=='arriving':return [14,21-max(0,3-n)]

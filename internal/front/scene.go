@@ -271,7 +271,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		dest = w.display(f.Scene.TargetDisplay)
 		target = w.Screens[dest].point(f.Scene.X, f.Scene.Y, size)
 		speed = max(speed, math.Max(a.Right-a.Left, a.Bottom-a.Top)*.045)
-		moving = activity == "collecting" || activity == "carrying" || activity == "settling" || activity == "exploring" || activity == "approaching"
+		moving = activity == "collecting" || activity == "carrying" || activity == "settling" || activity == "exploring" || activity == "approaching" || activity == "following"
 	} else if other, ok := w.Others[f.Scene.Partner]; ok && f.Scene.Session != "" && activity != "sleeping" && activity != "resting" && activity != "sitting" && activity != "recalling a memory" {
 		side := 1.0
 		if f.ID < f.Scene.Partner {

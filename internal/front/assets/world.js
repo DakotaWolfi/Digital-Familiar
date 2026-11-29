@@ -45,6 +45,7 @@ async function workspace(fill=false){
   $('maxcarry').value=Settings.Carry;
   $('discoveryrate').value=Settings.Discovery;
   $('autonomous').checked=Settings.Autonomous;
+  $('world-rhythm').value=Settings.Rhythm||'balanced';
  }
  return worldData;
 }
@@ -125,7 +126,7 @@ wire('clearworld',async()=>{
  if(confirm('Store all loose, unlocked virtual objects?'))await worldAction('clear',{Text:'clear virtual workspace'});
 });
 wire('worldsave',()=>worldAction('settings',{Text:JSON.stringify({
- Discovery:Number($('discoveryrate').value), Limit:Number($('maxobjects').value), Storage:Number($('maxinventory').value), Carry:Number($('maxcarry').value), Autonomous:$('autonomous').checked, Paused:!!worldData?.Settings.Paused
+ Discovery:Number($('discoveryrate').value), Limit:Number($('maxobjects').value), Storage:Number($('maxinventory').value), Carry:Number($('maxcarry').value), Autonomous:$('autonomous').checked,Rhythm:$('world-rhythm').value, Paused:!!worldData?.Settings.Paused
 })}));
 wire('loadrecipe',()=>{
  const k=workspaceChoice('recipe');
