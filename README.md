@@ -8,11 +8,13 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 [Neighbours & Accessories in v0.4.2](docs/neighbours.md) covers monitor habitats, house visits, workshops, pixel diagnostics and collars.
 
-## Download v0.4.2
+[Home Improvement in v0.4.3](docs/home-improvement.md) covers the interior editor, home repairs and upgrades, and the dashboard theme.
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.2/Digital-Familiar-0.4.2-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.2/Digital-Familiar-0.4.2-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.2/Digital-Familiar-0.4.2-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.2/SHA256SUMS)
+## Download v0.4.3
 
-**Android v0.4.1 users.** The public v0.4.2 APK has a different signer. Move all residents to a trusted paired host, verify their arrival and settle pending transfers before replacing the empty phone app. Pair the new installation before migrating residents back. [Safe Android upgrade](docs/android-signing.md)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.3/Digital-Familiar-0.4.3-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.3/Digital-Familiar-0.4.3-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.3/Digital-Familiar-0.4.3-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.3/SHA256SUMS)
+
+**Android Living users.** Verify the signing certificate before installing a replacement APK. Move all residents to a trusted paired host, verify their arrival and settle pending transfers before replacing the empty phone app. Pair the new installation before migrating residents back. [Safe Android upgrade](docs/android-signing.md)
 
 **Upgrading an existing installation?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living can coexist with the original v0.1 app. If upgrading an existing Living installation with a different signer, move its residents to another trusted host first. [Upgrade and return a phone-born familiar](docs/upgrade.md)
 

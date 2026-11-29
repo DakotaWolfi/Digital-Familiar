@@ -96,7 +96,15 @@ def main():
         gateway="10.0.2.2:"+str(pc.port)
         invite = pc.api("invite")
         invite["Host"]["Address"] = "192.0.2.100:1"
-        phone.api("join", Invitation=invite, Target=gateway)
+        def join_when_ready():
+            try:
+                phone.api("join", Invitation=invite, Target=gateway)
+                return True
+            except RuntimeError as e:
+                if "network is unreachable" not in str(e):
+                    raise AssertionError("Authenticated Android pairing failed") from e
+                return False
+        until("Android NAT ready for authenticated pairing",join_when_ready,30)
         assert phone.api("test-connection",ID=pc.id,Target=gateway)["Host"]["ID"]==pc.id
         linux.api("join", Invitation=pc.api("invite"))
         # Direct enrollment is required only once. Hosting is independent of residents.

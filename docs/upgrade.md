@@ -1,5 +1,11 @@
 # Upgrade an inhabited household
 
+## v0.4.3
+
+Use **About → Check for updates** on the v0.4.2 host or replace the executable while keeping the same private runtime directory. Finish pending migrations before upgrading and keep the updater’s private checkpoint. Existing houses begin at level 1 in good condition. Existing installed objects keep their coordinates, and other stored possessions can be placed in the new interior editor. Structural condition and interior coordinates are host-local. The migration protocol remains unchanged.
+
+Android uses the same package identity. Compare the release certificate with the one installed on your phone. Follow [Android signing and safe replacement](android-signing.md) if they differ.
+
 ## v0.4.2
 
 Open **About → Check for updates** on the v0.4.1 authoritative host before configuring the new features. Let existing ownership transfers settle, keep the same private state directory, and retain the verified updater’s private backup. Additive fields preserve existing familiar IDs, memories, houses, inventories and ownership records. Existing installations keep all-monitor roaming until you save a new Desktop Habitat. New installations start on the primary monitor. The peer protocol stays at version 1.
