@@ -29,10 +29,14 @@ def main():
             expect(page.locator("#activitycaption")).to_contain_text("resting",timeout=16000)
             assert host.api("get",ID=f)["Schedule"]["Activity"]=="resting"
             page.get_by_text("Virtual toys and favourite spot",exact=True).click()
+            prior={o["ID"] for o in (host.api("world",Value="list")["Objects"] or [])}
             page.locator("#kind").select_option("puzzle")
             page.locator("#place").click()
             page.locator("#habitat").click(position={"x":80,"y":45})
-            page.wait_for_selector("#objects option",state="attached")
+            expect(page.locator("#objects option",has_text="puzzle")).to_have_count(
+                1+sum(o["Kind"]=="puzzle" for o in (host.api("world",Value="list")["Objects"] or []) if o["ID"] in prior))
+            puzzle=next(o for o in (host.api("world",Value="list")["Objects"] or []) if o["Kind"]=="puzzle" and o["ID"] not in prior)
+            expect(page.locator("#objects")).to_have_value(puzzle["ID"],timeout=12000)
             page.locator("#offer").click()
             expect(page.locator("#activitycaption")).to_contain_text("thinking",timeout=16000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

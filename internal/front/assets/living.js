@@ -136,7 +136,13 @@ function drawToy(c,toy,w,h){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!frameID)frameID=requestAnimationFrame(drawHabitat)});
 async function trackTouch(event){
  if(!focus)return;const r=$('habitat').getBoundingClientRect();const x=event?.clientX!=null?Math.round(1000*(event.clientX-r.left)/r.width):keyboardPoint.x;const y=event?.clientY!=null?Math.round(1000*(event.clientY-r.top)/r.height):keyboardPoint.y;
- try{if(pointMode){const value=pointMode;pointMode=null;await call('object',{ID:focus,Value:value,Name:$('kind').value,Other:targetObject,X:Math.max(0,Math.min(1000,x)),Y:Math.max(0,Math.min(1000,y))});await refresh()}else await engage('pet')}catch(e){$('response').textContent=e.message}
+ try{
+  if(!pointMode){await engage('pet');return;}
+  const Value=pointMode;pointMode=null;
+  const placed=await call('object',{ID:focus,Value,Name:$('kind').value,Other:targetObject,X:Math.max(0,Math.min(1000,x)),Y:Math.max(0,Math.min(1000,y))});
+  await refresh();
+  if(placed?.ID)$('objects').value=placed.ID;
+ }catch(e){$('response').textContent=tr(e.message)}
 }
 $('habitat').onpointermove=e=>{const r=$('habitat').getBoundingClientRect();cursorPoint={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
 $('habitat').onclick=trackTouch;$('habitat').onkeydown=e=>{if(pointMode&&e.key.startsWith('Arrow')){e.preventDefault();const step=e.shiftKey?10:50;keyboardPoint.x=Math.max(0,Math.min(1000,keyboardPoint.x+({'ArrowLeft':-step,'ArrowRight':step}[e.key]||0)));keyboardPoint.y=Math.max(0,Math.min(1000,keyboardPoint.y+({'ArrowUp':-step,'ArrowDown':step}[e.key]||0)));$('response').textContent='Position '+keyboardPoint.x/10+'%, '+keyboardPoint.y/10+'%. Press Enter to place.';return}if(['Enter',' '].includes(e.key)){e.preventDefault();trackTouch()}}
