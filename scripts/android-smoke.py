@@ -10,7 +10,6 @@ import time
 from demo import Device, port
 
 APP = "ch.collarpet.familiar.living"
-ACTIVITY = APP + "/ch.collarpet.familiar.MainActivity"
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], stderr=subprocess.STDOUT, text=True).strip()
@@ -31,10 +30,11 @@ def until(label, test, seconds=45):
 class Phone:
     api = Device.api
     name = "Android"
-    def __init__(self, apk):
+    def __init__(self, apk, app=APP):
+        self.app=app
         self.control = port()
         adb("install", "-r", apk)
-        adb("shell","pm","grant",APP,"android.permission.POST_NOTIFICATIONS")
+        adb("shell","pm","grant",self.app,"android.permission.POST_NOTIFICATIONS")
         self.start()
         cfg = self.api("config")
         cfg.update(ReserveRAMMiB=128, AutoCapacity=False, MaxResidents=4, Discover=False)
@@ -45,11 +45,11 @@ class Phone:
         adb("shell","input","keyevent","KEYCODE_WAKEUP")
         adb("shell","wm","dismiss-keyguard")
         # Explicitly launch as the current owner through the normal launcher intent.
-        result=adb("shell","am","start","-W","--user","current","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-f","0x10200000","-n",ACTIVITY)
+        result=adb("shell","am","start","-W","--user","current","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-f","0x10200000","-n",self.app+"/ch.collarpet.familiar.MainActivity")
         print("Android launcher:",result,flush=True)
         if "Error" in result: raise RuntimeError("Launcher failed: "+result)
         def ready():
-            ep = json.loads(adb("shell", "run-as", APP, "cat", "files/host/control.json"))
+            ep = json.loads(adb("shell", "run-as", self.app, "cat", "files/host/control.json"))
             guest = ep["URL"].rsplit(":",1)[1]
             adb("forward", "tcp:"+str(self.control), "tcp:"+guest)
             self.ep = dict(ep, URL="http://127.0.0.1:"+str(self.control))
@@ -59,27 +59,35 @@ class Phone:
         except RuntimeError:
             # Report only lifecycle symptoms. The endpoint file contains a credential.
             logs=adb("logcat","-d","-b","main","-b","system","-b","crash","-s","AndroidRuntime:E","DigitalFamiliar:W","ActivityManager:I","ActivityTaskManager:I")
-            logs="\n".join(l for l in logs.splitlines() if APP in l or "Exception" in l or "DigitalFamiliar" in l)
+            logs="\n".join(l for l in logs.splitlines() if self.app in l or "Exception" in l or "DigitalFamiliar" in l)
             print("Activity/service log:", logs[-4000:], flush=True)
-            print("Service running:", "HostService" in adb("shell","dumpsys","activity","services",APP))
+            print("Service running:", "HostService" in adb("shell","dumpsys","activity","services",self.app))
             try:
-                msg=adb("shell","run-as",APP,"tail","-n","2","files/host/startup.log")
+                msg=adb("shell","run-as",self.app,"tail","-n","2","files/host/startup.log")
                 print("Runtime startup:", "listening" if "listening" in msg else msg[:240])
             except subprocess.CalledProcessError: pass
             raise
-        assert "HostService" in adb("shell", "dumpsys", "activity", "services", APP)
+        assert "HostService" in adb("shell", "dumpsys", "activity", "services", self.app)
 
     def close(self):
         adb("forward", "--remove", "tcp:"+str(self.control))
-        adb("shell", "am", "force-stop", APP)
+        adb("shell", "am", "force-stop", self.app)
 
 def main():
-    apk, binary, pe, wine = sys.argv[1:]
+    apk, binary, pe, wine, old_apk = sys.argv[1:]
     with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
         pc = Device(Path(tmp),"Windows","desktop",[wine,str(Path(pe).resolve())])
         cleanup.callback(pc.close)
         linux = Device(Path(tmp),"Linux","general",[str(Path(binary).resolve())])
         cleanup.callback(linux.close)
+        # A separate, differently signed v0.1 installation already owns a resident.
+        # Keep its real app-private data through installation and use of Living.
+        old = Phone(old_apk, "ch.collarpet.familiar")
+        cleanup.callback(old.close)
+        old_f=old.api("create",Name="Original resident")["ID"]
+        old.api("remember",ID=old_f,Text="Original sandbox marker",Value="private")
+        original=old.api("get",ID=old_f)
+        adb("shell","am","force-stop","--user","current",old.app)
         phone = Phone(apk)
         cleanup.callback(phone.close)
         assert pc.api("status")["Hardware"]["OS"] == "windows"
@@ -101,7 +109,7 @@ def main():
             return next((p for p in pc.api("diagnostics")["Peers"] if p["ID"]==phone.id and p["ReturnPath"]>0 and p["Compatible"]), None)
         until("authenticated Android callback",phone_up)
         net = phone.api("diagnostics")
-        assert net["Addresses"] and "47440" in net["Listener"] and net["Available"]>0,net["Listener"]
+        assert net["Addresses"] and "47442" in net["Listener"] and net["Available"]>0,net["Listener"]
         for i in range(3):
             report=phone.api("migrate", ID=f, Target=pc.id)
             assert report["Ready"],report
@@ -140,6 +148,14 @@ def main():
         recovered=phone.api("get",ID=f)
         assert recovered["Epoch"]==7 and recovered["Home"]==phone.id
         phone.api("engage",ID=f,Value="pet")
+        old.start()
+        preserved=old.api("get",ID=old_f)
+        assert old.api("status")["Host"]["ID"]==old.id!=phone.id
+        for key in ("ID","Home","Epoch","Owner","Personality","Relationships","History"):
+            assert preserved[key]==original[key],key
+        assert preserved["Memories"][:len(original["Memories"])]==original["Memories"]
+        assert old.api("status")["Current"]==1 and phone.api("status")["Current"]==1
+        print("Separately signed original and Living installations coexist on distinct ports and retain their own resident, home, epoch and memories.",flush=True)
         pc.stop()
         assert phone.api("chat",ID=f,Text="What are you doing?")["Residence"]==phone.id
         print("Three Android → Windows → empty Android round trips passed with a single authority, two permanent PC residents, NAT callback, Wi-Fi toggle, lock, background, rotation, process restart and offline interaction.")

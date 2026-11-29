@@ -130,13 +130,27 @@ jobs:
           go build -o dist/familiar ./cmd/familiar
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/familiar-cli.exe ./cmd/familiar
           OUT="$PWD/dist/debug" FAMILIAR_TEST_APK=1 scripts/build-android.sh
+      - name: Build the unmodified original Android package for a co-install test
+        run: |
+          legacy="$RUNNER_TEMP/familiar-original-source"
+          key="$RUNNER_TEMP/familiar-original-test.jks"
+          mkdir -p "$legacy" "$PWD/dist/legacy"
+          git fetch --depth=1 --no-tags origin fc7e8ba86f9bd4269fdcf0dfd65d0b26a5994aac
+          git archive fc7e8ba86f9bd4269fdcf0dfd65d0b26a5994aac | tar -x -C "$legacy"
+          keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Disposable co-install fixture"
+          FAMILIAR_KEYSTORE="$key" OUT="$PWD/dist/legacy" FAMILIAR_TEST_APK=1 "$legacy/scripts/build-android.sh"
+          rm -f "$key"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          original=$("$signer" verify --print-certs dist/legacy/Familiar-android.apk | awk '/certificate SHA-256 digest/{print $NF; exit}')
+          living=$("$signer" verify --print-certs dist/debug/Familiar-android.apk | awk '/certificate SHA-256 digest/{print $NF; exit}')
+          test -n "$original" && test -n "$living" && test "$original" != "$living"
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           arch: x86_64
-          script: xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine
+          script: xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
 
   release:
     needs: [runtime, arm64, android]

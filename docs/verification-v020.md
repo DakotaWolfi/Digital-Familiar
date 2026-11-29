@@ -20,6 +20,8 @@ The old host selected the first Go-enumerated IPv4 adapter and could advertise l
 
 All four feature-branch platform jobs passed together. [Complete platform run](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46247568241)
 
+The Android release gate also builds the unmodified v0.1 Android source with a separate disposable test signer. It creates a resident before installing Living, checks the two listeners and verifies the original host, home, epoch and private memories after Living completes its three round trips.
+
 The main workflow attaches binaries and creates a release only after the runtime, ARM64 and Android jobs pass. Each release ZIP includes this report, its license inventory and the upgrade procedure. [Workflow and release gates](https://github.com/DakotaWolfi/Digital-Familiar/actions/workflows/verify.yml)
 
 ## Reproduce
