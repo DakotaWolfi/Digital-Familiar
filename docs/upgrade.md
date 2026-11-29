@@ -1,5 +1,9 @@
 # Upgrade an inhabited household
 
+## v0.4.1
+
+Open **About → Check for updates** from v0.4.0 and keep the existing private runtime directory. Existing completed dens, shelters, nests, workshops and sleeping corners can open an interior immediately. Additive settings and house data require no format conversion. Use the existing verified updater for its private checkpoint, and keep a private data backup before manual replacement. A world over the new category limits keeps its existing objects. Review **Virtual workspace → Desktop cleanup** and adjust limits or confirm cleanup. The Android package ID remains the same. Compare APK signing fingerprints before replacing a populated Android installation.
+
 ## v0.4.0
 
 Open **About → Check for updates** from v0.3.1. Keep the same private runtime directory. New minds use existing portable preferences, and there is no irreversible database conversion. For a household with mixed versions, upgrade the authoritative host before configuring a new feature. The previous runtime can preserve opaque familiar preferences through migration, but it cannot use new world features. Android users should compare the release APK certificates before attempting an in-place upgrade.

@@ -4,9 +4,11 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 [Minds & Personalities in v0.4.0](docs/minds.md) covers inference setup, species, feeding, fetch, digging and image fragments.
 
-## Download v0.4.0
+[A Living Little World in v0.4.1](docs/living-world.md) covers bounded desktop clutter, house interiors, gifts, German inference and autonomous colour collection.
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.0/Digital-Familiar-0.4.0-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.0/Digital-Familiar-0.4.0-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.0/Digital-Familiar-0.4.0-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.0/SHA256SUMS)
+## Download v0.4.1
+
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.1/Digital-Familiar-0.4.1-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.1/Digital-Familiar-0.4.1-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.1/Digital-Familiar-0.4.1-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.1/SHA256SUMS)
 
 **Upgrading an existing installation?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living can coexist with the original v0.1 app. If upgrading an existing Living installation with a different signer, move its residents to another trusted host first. [Upgrade and return a phone-born familiar](docs/upgrade.md)
 

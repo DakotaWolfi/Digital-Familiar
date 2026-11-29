@@ -2,6 +2,8 @@
 """Owner interaction regression at the PT35 layout and a phone viewport."""
 import argparse
 import contextlib
+import json
+import time
 import os
 from pathlib import Path
 import tempfile
@@ -58,7 +60,7 @@ def main():
             expect(page.locator("#notice")).to_have_text("Appearance saved.",timeout=12000)
             assert host.api("get",ID=f)["Preferences"]["digital-familiar/palette/1"][0]=="#10df40"
             page.locator("#about summary").click()
-            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.4.0",timeout=12000)
+            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.4.1",timeout=12000)
             assert page.get_by_role("link",name="GitHub repository").get_attribute("href")=="https://github.com/DakotaWolfi/Digital-Familiar"
             page.locator("#worldview > summary").click()
             expect(page.locator("#worldsummary")).to_contain_text("Simulation paused",timeout=12000)
@@ -106,6 +108,37 @@ def main():
             assert not errors,errors
             page.close()
         f=host.api("create",Name="Wölfchen",Value="fox")["ID"]
+        den=host.api("world",Value="build",ID=f,Name="den",X=620,Y=740)
+        assert host.api("evacuate",Value="persist")["SafeShutdown"]
+        # Prime a completed structure in the disposable store. Construction
+        # progress is exercised separately by the runtime fixtures.
+        host.stop()
+        path=host.path/"host.json"
+        data=json.loads(path.read_text(encoding="utf-8"))
+        data["Projects"][den["ID"]].update(Finished=int(time.time()),Stage=2)
+        path.write_text(json.dumps(data),encoding="utf-8")
+        host.start()
+        ball=host.api("world",Value="place",Name="ball",X=600,Y=740)
+        page=browser.new_page(viewport={"width":640,"height":480})
+        page.goto(host.ep["URL"]+"/?house="+den["ID"]+"#key="+host.ep["Token"])
+        expect(page.locator("#house-title")).to_have_text("Personal den")
+        expect(page.locator("#house-usage")).to_contain_text("0/40")
+        page.locator("#house-loose").select_option(ball["ID"])
+        page.locator("#house-store").click()
+        expect(page.locator("#house-usage")).to_contain_text("1/40")
+        expect(page.locator("#house-items")).to_have_value(ball["ID"])
+        assert all(o["ID"]!=ball["ID"] for o in host.api("status")["Objects"])
+        page.locator("#house-visitor").select_option(f)
+        page.locator("#house-enter").click()
+        expect(page.locator("#house-occupants")).to_contain_text("Wölfchen")
+        expect(page.locator("#house-history")).to_contain_text("Stored")
+        page.get_by_role("button",name="Call outside").click()
+        expect(page.locator("#house-occupants").locator("li")).to_have_count(0)
+        page.locator("#house-take").click()
+        expect(page.locator("#house-usage")).to_contain_text("0/40")
+        assert any(o["ID"]==ball["ID"] for o in host.api("status")["Objects"])
+        page.close()
+        print("House dashboard persisted one ball, hid its exterior sprite, admitted its owner and retrieved the same object.")
         page=browser.new_page(viewport={"width":640,"height":480})
         errors=[];page.on("pageerror",lambda error:errors.append(str(error)))
         page.goto(host.ep["URL"]+"/?id="+f+"#key="+host.ep["Token"])

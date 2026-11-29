@@ -1,10 +1,9 @@
-# Digital Familiar v0.4.0 · Minds & Personalities
+# Digital Familiar v0.4.1 · A Living Little World
 
-- Configure Ollama, llama.cpp, LM Studio or another OpenAI-compatible endpoint. A familiar can use a trusted peer's model and keep its own conversation context.
-- Choose English or German speech independently of the interface. Chat runs in the background, falls back to offline dialogue, and supports optional conversation history.
-- Create wolves, cats, foxes and small dragons with original colourable pixel artwork.
-- Dig for real virtual food, toys and materials. Bury possessions in persistent stashes, or invite another resident to help search.
-- Feed familiars, play fetch with up to four residents, and build pillows, nests, blankets and other resting places.
-- Generate textures or import a small fragment from a selected image to build a mosaic. Automatic live-screen sampling is unavailable. Imported fragments are local by default.
+- Default loose-object and category limits keep discoveries from filling the desktop. Review cleanup previews, store useful objects, or enable age-based cleanup.
+- Double-click a house on Windows to see its actual inventory, occupants and activity history. Familiars can carry possessions inside and retrieve them later.
+- Familiars can carry gifts to another resident and play fetch with the same reserved ball. An eligible image fragment has an approach, inspection and carry activity.
+- The four species have head-first side-profile movement and mirrored attachments. The previous sitting style and editable colours are retained.
+- German speech sends an explicit system instruction to the model. Run a language test and review privacy-safe inference diagnostics from the familiar window.
 
-[User guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.0/docs/minds.md) · [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.0/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v040.md)
+[User guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.1/docs/living-world.md) · [Upgrade](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.1/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v041.md)

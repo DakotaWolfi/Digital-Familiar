@@ -1,7 +1,7 @@
 name: Verify and package Familiar
 on:
   push:
-    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040]
+    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -35,11 +35,13 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./world-base.exe ./familiar-demo.exe same
       - run: python scripts/legacy-fixture.py pickup-base.exe 0.3.1
       - run: python scripts/upgrade-smoke.py ./pickup-base.exe ./familiar-demo.exe same
+      - run: python scripts/legacy-fixture.py minds-base.exe 0.4.0
+      - run: python scripts/upgrade-smoke.py ./minds-base.exe ./familiar-demo.exe same
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery
         run: |
-          go build -ldflags="-X collar.pet/familiar.version=0.4.1" -o familiar-next.exe ./cmd/familiar
+          go build -ldflags="-X collar.pet/familiar.version=0.4.2" -o familiar-next.exe ./cmd/familiar
           python scripts/update-handoff-smoke.py ./familiar-demo.exe ./familiar-next.exe
       - if: runner.os == 'Windows'
         shell: pwsh
@@ -53,7 +55,7 @@ jobs:
           $env:FAMILIAR_GUI_TEST_EXE = (Resolve-Path dist/Familiar.exe).Path
           go test -v -count=1 -run TestNativeDesktop ./internal/front
       - if: runner.os == 'Windows'
-        run: python scripts/windows-upgrade-smoke.py ./pickup-base.exe dist
+        run: python scripts/windows-upgrade-smoke.py ./minds-base.exe dist
       - if: runner.os == 'Linux'
         name: Check touch and owner controls at PT35 and phone sizes
         run: |
