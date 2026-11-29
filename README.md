@@ -10,11 +10,13 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 [Home Improvement in v0.4.3](docs/home-improvement.md) covers the interior editor, home repairs and upgrades, and the dashboard theme.
 
-## Download v0.4.3
+[Life & Companionship in v0.4.4](docs/companionship.md) introduces native Wayland companions and more varied offline routines.
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.3/Digital-Familiar-0.4.3-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.3/Digital-Familiar-0.4.3-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.3/Digital-Familiar-0.4.3-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.3/SHA256SUMS)
+## Download v0.4.4
 
-**Android Living users.** The public v0.4.3 APK uses a different signer from v0.4.2. Move all residents to a trusted paired host, verify their arrival and settle pending transfers before replacing the empty phone app. Pair the new installation before migrating residents back. [Safe Android upgrade](docs/android-signing.md)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.4/Digital-Familiar-0.4.4-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.4/Digital-Familiar-0.4.4-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.4/Digital-Familiar-0.4.4-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.4/SHA256SUMS)
+
+**Android Living users.** Compare the public APK signer against the installed version. Move all residents to a trusted paired host, verify their arrival and settle pending transfers before replacing the empty phone app. Pair the new installation before migrating residents back. [Safe Android upgrade](docs/android-signing.md)
 
 **Upgrading an existing installation?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living can coexist with the original v0.1 app. If upgrading an existing Living installation with a different signer, move its residents to another trusted host first. [Upgrade and return a phone-born familiar](docs/upgrade.md)
 
@@ -24,7 +26,7 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 | --- | --- | --- |
 | Windows 10/11 x64 | Double-click **Familiar.exe**. The first launch starts a background process under your account. | Use the native window or tray icon. **Dashboard** opens the complete owner controls. |
 | Orange Pi Zero 3W or PT35 | Copy the Linux ARM64 binary, name it `familiar`, make it executable and run `familiar serve --role collar --name "Collar Pet"` or `familiar serve --role portable --name PT35`. | `familiar gui` opens the local dashboard. Use the CLI over SSH on a headless collar. |
-| Linux desktop or server | Run the matching Linux binary with `familiar serve`. A sanctuary uses `--role sanctuary`. | `familiar gui` opens the dashboard. `familiar companion` adds optional X11 desktop pets with Python 3, Tk and X Shape installed. |
+| Linux desktop or server | Run the matching Linux binary with `familiar serve`. A sanctuary uses `--role sanctuary`. | `familiar gui` opens the dashboard. `familiar companion` opens native Wayland pets on Sway, or optional X11 pets with Python 3, Tk and X Shape. |
 | Android ARM64, API 26+ | Install the downloaded **Android ARM64 APK** and open **Digital Familiar Living**. The app starts a foreground host service. | Open the app or tap its ongoing notification. |
 
 Windows runs without a separate installation of Go, Python or an AI engine. The standalone GUI and the console executable share the same per-user host. Closing the native window folds it into the tray. **Close desktop interface** leaves the resident runtime running. **Companion options** controls input passthrough, monitor-aware animation, frame rate, topmost mode, distraction-free mode and current-user startup.

@@ -1,5 +1,9 @@
 # Upgrade an inhabited household
 
+## v0.4.4
+
+Use **About → Check for updates** or replace the binary while retaining the same private runtime directory. New learned preferences use the existing per-familiar state and leave its identity and possessions intact. On Sway, run `familiar companion --show --backend wayland` from the desktop session. On Android confirm the published certificate against your installed copy before attempting the update.
+
 ## v0.4.3
 
 Use **About → Check for updates** on the v0.4.2 host or replace the executable while keeping the same private runtime directory. Finish pending migrations before upgrading and keep the updater’s private checkpoint. Existing houses begin at level 1 in good condition. Existing installed objects keep their coordinates, and other stored possessions can be placed in the new interior editor. Structural condition and interior coordinates are host-local. The migration protocol remains unchanged.
