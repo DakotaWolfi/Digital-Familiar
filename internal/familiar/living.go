@@ -13,6 +13,10 @@ import (
 const lifePreference = "digital-familiar/living/2"
 
 type Life struct {
+	Habits                                                map[string]int `json:",omitempty"`
+	Personal                                              *PersonalGoal  `json:",omitempty"`
+	SocialStatus                                          string         `json:",omitempty"`
+	Call                                                  *ExteriorExit  `json:",omitempty"`
 	Appetite                                              int            `json:",omitempty"`
 	FoodLikes                                             map[string]int `json:",omitempty"`
 	AfterApproach                                         string         `json:",omitempty"`
@@ -28,6 +32,7 @@ type Toy struct {
 	Condition          map[string]int     `json:",omitempty"`
 	FoundBy, CraftedBy string             `json:",omitempty"`
 
+	HomeProject                               bool   `json:",omitempty"`
 	IsHouse                                   bool   `json:",omitempty"`
 	House                                     string `json:",omitempty"`
 	Discovered, Touched, Moved                int64  `json:",omitempty"`
@@ -94,6 +99,7 @@ func (f *Familiar) setLife(l Life) {
 func chooseActivity(f *Familiar, l *Life, act, goal, reason string, duration int64) {
 	f.Schedule.Activity = act
 	l.AfterApproach = ""
+	l.Call = nil
 	l.Since = now()
 	l.Until = l.Since + duration
 	f.Schedule.Next = l.Until
@@ -144,7 +150,39 @@ func planActivity(f *Familiar, l *Life, perf Performance, peers int, toys []Toy)
 		choices = append(choices, "playing", "running", "playing", "exploring")
 	}
 	n := seedOf(f.ID, f.Schedule.Steps)
-	act := choices[int(n%uint32(len(choices)))]
+	toy := toyChoice(*f, *l, toys)
+	last := f.Schedule.Activity
+	weighted := make([]string, 0, len(choices)*2)
+	for _, c := range choices {
+		if c == last || c == "playing" && toy.ID == "" {
+			continue
+		}
+		count := 1
+		switch c {
+		case "exploring":
+			count += taste(*f, "explore")/5 + l.Habits["explore"]/8
+		case "socialising":
+			count += taste(*f, "social")/5 + l.Habits["social"]/8
+		case "resting":
+			count += taste(*f, "rest")/5 + (100-l.Energy)/30
+		case "playing":
+			count += taste(*f, "toy/"+toy.Kind) / 7
+		case "seeking attention":
+			if l.Affection > 36 || now()-l.Cooldown["attention request"] < 600 {
+				continue
+			}
+		}
+		for range count {
+			weighted = append(weighted, c)
+		}
+	}
+	act := weighted[int(n%uint32(len(weighted)))]
+	if act == "seeking attention" {
+		l.Cooldown["attention request"] = now()
+	}
+	if act == "exploring" {
+		learn(l, "explore", 1)
+	}
 	if f.Schedule.Activity == "settling" && l.Goal == "reach my sleeping spot" {
 		act = "sleeping"
 	} else if l.Energy < 27 || perf.Tier == 0 && l.Energy < 43 {
@@ -156,23 +194,36 @@ func planActivity(f *Familiar, l *Life, perf Performance, peers int, toys []Toy)
 	} else if f.Schedule.Activity == "sleeping" {
 		act = "waking up"
 	} else if f.Schedule.Activity == "waking up" {
+		act = "yawning"
+	} else if f.Schedule.Activity == "yawning" {
 		act = "stretching"
+	} else if f.Schedule.Activity == "play bow" && toy.ID != "" {
+		act = "playing"
+	} else if act == "playing" && l.Energy > 45 && n%3 == 0 {
+		act = "play bow"
+	} else if act == "looking around" && n%3 == 0 {
+		act = "ear twitch"
 	}
 	goals := map[string]string{"standing": "watch quietly", "sitting": "enjoy a quiet spot", "looking around": "notice my surroundings", "running": "take a brisk run", "settling": "reach my sleeping spot", "sleeping": "restore energy", "resting": "take a quiet break", "exploring": "visit a new spot", "observing hardware": "listen to this host", "thinking": "consider a discovery", "playing": "spend some energy", "recalling a memory": "revisit a remembered moment", "socialising": "look for a companion", "seeking attention": "spend time with the owner", "waking up": "get ready to move", "stretching": "loosen up"}
 	dur := int64(max(25, perf.TickSeconds)) + int64(n%40)
+	if act == "yawning" || act == "ear twitch" || act == "play bow" {
+		dur = 4
+	}
 	if act == "sleeping" {
 		dur = max(100, dur*2)
 	} else if act == "waking up" || act == "stretching" {
 		dur = 6
 	}
+	goals["yawning"], goals["ear twitch"], goals["play bow"] = "wake up fully", "listen for a moment", "invite play"
 	reason := fmt.Sprintf("My %s personality, energy %d and the things around me led me here.", f.Personality, l.Energy)
 	if act == "sleeping" {
 		reason = "I used energy and chose to sleep."
 	}
 	chooseActivity(f, l, act, goals[act], reason, dur)
-	if act == "playing" && len(toys) > 0 {
-		l.Toy = toys[int(n)%len(toys)].ID
-		l.Goal = "play with " + toys[int(n)%len(toys)].Kind
+	if act == "playing" && toy.ID != "" {
+		l.Toy = toy.ID
+		l.Goal = "play with " + toy.Kind
+		learn(l, "toy/"+toy.Kind, 1)
 	}
 }
 func availableForPair(f Familiar, kind string) bool {
@@ -290,7 +341,7 @@ func (h *Host) engage(c Command) (string, error) {
 			goal = "enjoy attention"
 			l.Affection = boundNeed(l.Affection + 6)
 			f.Emotion = "happy"
-			reply = "That spot behind my ears!"
+			reply = []string{"That spot behind my ears!", "My ears were waiting for that!", "I'll stay close a little longer."}[l.Turns%3]
 			if verb == "attention" {
 				act = "greeting"
 				reply = "I like having you here."
@@ -309,6 +360,7 @@ func (h *Host) engage(c Command) (string, error) {
 			act = "playing"
 			goal = "investigate the " + t.Kind
 			l.Interest = boundNeed(l.Interest + 7)
+			learn(&l, "toy/"+t.Kind, 3)
 			f.Emotion = "curious"
 			reply = "Let's try the " + t.Kind + "."
 			if t.Kind == "cushion" {
@@ -321,6 +373,14 @@ func (h *Host) engage(c Command) (string, error) {
 			if t.Kind == "treat" {
 				act = "happy"
 				f.Emotion = "happy"
+			}
+		case "call":
+			if !posValid(c.X, c.Y) || len(c.Name) > 64 {
+				return errors.New("choose a valid call location")
+			}
+			act, goal, reply = "following", "walk to the owner", "Coming over!"
+			if d.HouseOccupants[f.ID] != "" {
+				leaveHouse(d, f.ID)
 			}
 		case "follow":
 			act = "following"
@@ -362,6 +422,9 @@ func (h *Host) engage(c Command) (string, error) {
 				releasePartner(d, f.ID, l.Partner, l.Session)
 			}
 			chooseActivity(&f, &l, act, goal, reason, 35)
+			if verb == "call" {
+				l.Call = &ExteriorExit{X: c.X, Y: c.Y, Display: c.Name}
+			}
 			if verb == "toy" {
 				l.Toy = c.Other
 			}
@@ -426,6 +489,9 @@ func (h *Host) offline(f Familiar, msg string) string {
 	}
 	l := f.life()
 	q := strings.ToLower(msg)
+	if answer := h.offlineWorld(f, q, false); answer != "" {
+		return answer
+	}
 	has := func(words ...string) bool {
 		for _, w := range words {
 			if strings.Contains(q, w) {

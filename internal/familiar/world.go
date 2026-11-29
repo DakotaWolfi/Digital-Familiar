@@ -11,6 +11,7 @@ import (
 const inventoryPreference = "digital-familiar/inventory/1"
 
 type WorldSettings struct {
+	Rhythm                           string `json:",omitempty"`
 	Limit, Discovery, Carry, Storage int
 	Autonomous, Paused               bool
 }
@@ -223,7 +224,7 @@ func displayObjects(d *Durable, host string) []Toy {
 		if p.Condition != nil {
 			wear = copyState(p.Condition.Parts)
 		}
-		out = append(out, Toy{Condition: wear, ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Texture: tileTexture(p), OwnerLabel: ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter"), Shared: p.Shared || p.Kind == "shelter",
+		out = append(out, Toy{Condition: wear, HomeProject: p.Improvement != nil, ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Texture: tileTexture(p), OwnerLabel: ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter"), Shared: p.Shared || p.Kind == "shelter",
 			X: p.X, Y: p.Y, State: "incorporated", Hidden: p.Hidden, Locked: p.Locked, Structure: true, IsHouse: isHouse(p), Progress: progress, Created: p.Started})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -319,7 +320,7 @@ func (h *Host) world(c Command) (any, error) {
 			return e
 		case "settings":
 			cfg := worldSettings(d)
-			if json.Unmarshal([]byte(c.Text), &cfg) != nil || cfg.Limit < 1 || cfg.Limit > 128 || cfg.Discovery < 0 || cfg.Discovery > 100 || (cfg.Carry < 0 || cfg.Carry > 1) || cfg.Storage < 1 || cfg.Storage > 48 {
+			if json.Unmarshal([]byte(c.Text), &cfg) != nil || !contains([]string{"", "balanced", "relaxed", "lively"}, cfg.Rhythm) || cfg.Limit < 1 || cfg.Limit > 128 || cfg.Discovery < 0 || cfg.Discovery > 100 || (cfg.Carry < 0 || cfg.Carry > 1) || cfg.Storage < 1 || cfg.Storage > 48 {
 				return errors.New("invalid world limits; 0–1 carried objects and up to 48 stored possessions")
 			}
 			d.WorldSettings = &cfg
@@ -385,6 +386,20 @@ func (h *Host) world(c Command) (any, error) {
 		p, project := d.Projects[c.Other]
 		var err error
 		switch c.Value {
+		case "offer-toy":
+			if d.Work[f.ID].Kind != "" || l.Session != "" {
+				return errors.New("the familiar is busy")
+			}
+			if !canCreateObject(d, "ball") {
+				return errors.New("there is no room for another toy")
+			}
+			at := d.Positions[f.ID]
+			worldInit(d)
+			t := Toy{ID: id(), Kind: "ball", Owner: f.ID, X: min(995, at[0]+24), Y: at[1], Created: now()}.normal(h.ID)
+			d.Objects[t.ID] = t
+			chooseActivity(&f, &l, "playing", "play with my new ball", "The owner offered me a toy.", 30)
+			l.Toy = t.ID
+			result = t
 		case "eat", "feed", "share-food", "dig", "bury", "retrieve":
 			result, err = ownerHabitat(d, &f, &l, c, h.ID)
 		case "pixel-request":

@@ -11,6 +11,9 @@ func german(key string) string { return locale.Text("de", key) }
 
 func (h *Host) offlineGerman(f Familiar, msg string) string {
 	l, q := f.life(), strings.ToLower(msg)
+	if answer := h.offlineWorld(f, q, true); answer != "" {
+		return answer
+	}
 	has := func(words ...string) bool {
 		for _, w := range words {
 			if strings.Contains(q, w) {
@@ -61,6 +64,10 @@ func germanInteraction(verb string, f Familiar, l Life, prior string) string {
 		return fmt.Sprintf("Ich bin %s und habe %d von 100 Energiepunkten.", german(f.Emotion), l.Energy)
 	case "recall":
 		return "Das fällt mir dazu ein: " + prior
+	case "pet":
+		return []string{"Genau da, hinter den Ohren!", "Meine Ohren haben sich schon darauf gefreut!", "Ich bleibe noch einen Moment bei dir."}[l.Turns%3]
+	case "call":
+		return "Ich komme zu dir!"
 	case "toy":
 		return "Das probiere ich gern aus!"
 	}

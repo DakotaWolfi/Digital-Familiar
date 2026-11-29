@@ -144,6 +144,16 @@ func startPixelWork(d *Durable, f *Familiar, l *Life) bool {
 }
 func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 	cfg := pixelCollection(d)
+	if cfg.Colour == "" {
+		keys := []string{"c96259", "d1ad55", "60a77e", "629bbd", "9876bd"}
+		best := -1
+		for _, key := range keys {
+			score := l.Habits["colour/"+key]*3 + int(seedOf(f.ID+key, 0)%6)
+			if score > best {
+				best, cfg.Colour = score, key
+			}
+		}
+	}
 	fail := func(reason string) error {
 		d.PixelStatus.Reason = reason
 		return errors.New(reason)
@@ -260,6 +270,13 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		return
 	}
 	t.Discovered, t.FoundBy = now(), f.Name
+	learn(l, "collect", 1)
+	if t.Pixels != "" {
+		palette := []string{"c96259", "d1ad55", "60a77e", "629bbd", "9876bd"}
+		patch := ImagePatch{RGB: t.Pixels, Size: t.PixelSize}
+		sort.SliceStable(palette, func(i, j int) bool { return patchScore(patch, palette[i]) > patchScore(patch, palette[j]) })
+		learn(l, "colour/"+palette[0], 2)
+	}
 	d.PixelStatus.LastSuccess = t.Discovered
 	d.PixelStatus.Reason = "A fragment was collected."
 	if c.Value == "pixel-import" {

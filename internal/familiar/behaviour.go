@@ -109,67 +109,85 @@ func (h *Host) tick() {
 			return nil
 		}
 
-		perf := resources(d.Config, hw)
-		ids := make([]string, 0, len(d.Residents))
-		for k := range d.Residents {
-			ids = append(ids, k)
-		}
-		sort.Strings(ids)
-		toys := make([]Toy, 0, len(d.Objects))
-		for _, v := range d.Objects {
-			if t := v.normal(h.ID); t.State == "available" && !t.Hidden {
-				toys = append(toys, t)
-			}
-		}
-		sort.Slice(toys, func(i, j int) bool { return toys[i].ID < toys[j].ID })
-		for i, k := range ids {
-			f := d.Residents[k]
-			if f.Schedule.Next > now() || h.residentHeld(k) {
-				continue
-			}
-			l := f.life()
-			if worldTick(d, &f, &l, h.ID) {
-				if d.Config.Model.Background && l.SpokenAt > 0 && l.SpokenAt != d.Residents[k].life().SpokenAt {
-					observations = append(observations, copyState(f))
-				}
-				f.setLife(l)
-				if stateFits(d.Config, f) {
-					d.Residents[k] = f
-				} else {
-					// A resident's quota also caps new construction memories.
-					original := d.Residents[k]
-					f.Memories = original.Memories
-					if stateFits(d.Config, f) {
-						d.Residents[k] = f
-					}
-				}
-				continue
-			}
-			if finishApproach(d, f, l) {
-				continue
-			}
-			if l.Partner != "" {
-				releasePartner(d, k, l.Partner, l.Session)
-			}
-			planActivity(&f, &l, perf, len(ids), toys)
-			f.setLife(l)
-			if !stateFits(d.Config, f) {
-				continue
-			}
-			d.Residents[k] = f
-			if len(ids) > 1 && (f.Schedule.Activity == "socialising" || f.Schedule.Steps%5 == 0) {
-				mate := ids[(i+1)%len(ids)]
-				kind := []string{"greet", "play", "explore", "sit", "sleep"}[(f.Schedule.Steps/5)%5]
-				if availableForPair(f, kind) && availableForPair(d.Residents[mate], kind) {
-					_ = eventPair(d, k, mate, kind, "")
-				}
-			}
-		}
+		observations = h.advanceResidents(d, hw)
+
 		return nil
 	})
 	for _, f := range observations {
 		h.backgroundObservation(f.ID)
 	}
+}
+func (h *Host) advanceResidents(d *Durable, hw Hardware) []Familiar {
+	var observations []Familiar
+	perf := resources(d.Config, hw)
+	ids := make([]string, 0, len(d.Residents))
+	for k := range d.Residents {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	toys := make([]Toy, 0, len(d.Objects))
+	for _, v := range d.Objects {
+		if t := v.normal(h.ID); t.State == "available" && !t.Hidden {
+			toys = append(toys, t)
+		}
+	}
+	sort.Slice(toys, func(i, j int) bool { return toys[i].ID < toys[j].ID })
+	for _, k := range ids {
+		f := d.Residents[k]
+		if f.Schedule.Next > now() || h.residentHeld(k) {
+			continue
+		}
+		l := f.life()
+		if worldTick(d, &f, &l, h.ID) {
+			if d.Config.Model.Background && l.SpokenAt > 0 && l.SpokenAt != d.Residents[k].life().SpokenAt {
+				observations = append(observations, copyState(f))
+			}
+			f.setLife(l)
+			if stateFits(d.Config, f) {
+				d.Residents[k] = f
+			} else {
+				// A resident's quota also caps new construction memories.
+				original := d.Residents[k]
+				f.Memories = original.Memories
+				if stateFits(d.Config, f) {
+					d.Residents[k] = f
+				}
+			}
+			continue
+		}
+		if finishApproach(d, f, l) {
+			continue
+		}
+		if l.Partner != "" {
+			releasePartner(d, k, l.Partner, l.Session)
+		}
+		rhythm := worldSettings(d).Rhythm
+		localPerf := perf
+		if rhythm == "relaxed" {
+			localPerf.TickSeconds = max(localPerf.TickSeconds, 65)
+		}
+		planActivity(&f, &l, localPerf, len(ids), toys)
+		if rhythm == "lively" && f.Schedule.Activity != "sleeping" {
+			f.Schedule.Next = now() + max(8, (f.Schedule.Next-now())*3/4)
+			l.Until = f.Schedule.Next
+		}
+		f.setLife(l)
+		if !stateFits(d.Config, f) {
+			continue
+		}
+		d.Residents[k] = f
+		if len(ids) > 1 && worldSettings(d).Autonomous && f.Schedule.Activity == "socialising" {
+			mate := preferredFriend(d, f, func(g Familiar) bool { return d.Work[g.ID].Kind == "" && availableForPair(g, "sit") })
+			if mate.ID != "" {
+				kind := []string{"greet", "sit", "explore", "sleep"}[seedOf(f.ID, f.Schedule.Steps)%4]
+				if l.Energy < 55 {
+					kind = "sleep"
+				}
+				_ = eventPair(d, k, mate.ID, kind, "")
+			}
+		}
+	}
+	return observations
 }
 func (h *Host) maintenance() {
 	temperatures := time.NewTicker(45 * time.Second)

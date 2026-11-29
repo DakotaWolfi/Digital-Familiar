@@ -53,12 +53,17 @@ func preferredRest(d *Durable, f Familiar) (Project, bool) {
 		if len(pref) > 0 && pref[0] == p.ID {
 			return p, true
 		}
-		if result.ID == "" || p.ID < result.ID {
+		priority := func(v Project) int {
+			return 5*condition(v).Level + min(6, livingRestUse(f, v)) + int(seedOf(f.ID+v.ID, 0)%5)
+		}
+		if result.ID == "" || priority(p) > priority(result) || priority(p) == priority(result) && p.ID < result.ID {
 			result = p
 		}
 	}
 	return result, result.ID != ""
 }
+func livingRestUse(f Familiar, p Project) int { return f.life().Habits["rest/"+p.Kind] }
+
 func noticeRestMoved(d *Durable, p Project, removed bool) {
 	if !restingPlace(p.Kind) {
 		return
@@ -314,15 +319,16 @@ func workDig(d *Durable, f *Familiar, l *Life, w Work, host string) {
 
 func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 	cfg := habitatSettings(d)
-	if cfg.Feeding {
+	if cfg.Feeding && !contains([]string{"sleeping", "resting"}, f.Schedule.Activity) {
 		l.Appetite = boundNeed(l.Appetite + 3)
 		if l.Appetite >= 45 {
 			var best Toy
+			foodScore := func(k string) int { return l.FoodLikes[k]*4 + int(seedOf(f.ID+"/food/"+k, 0)%6) }
 			for _, t := range d.Objects {
 				if !food(t.Kind) || t.Hidden || t.Locked || (t.State != "available" && !(t.State == "stored" && t.House == d.HouseOccupants[f.ID] && houseAccess(d.Projects[t.House], f.ID))) || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
 					continue
 				}
-				if best.ID == "" || l.FoodLikes[t.Kind] > l.FoodLikes[best.Kind] || l.FoodLikes[t.Kind] == l.FoodLikes[best.Kind] && t.ID < best.ID {
+				if best.ID == "" || foodScore(t.Kind) > foodScore(best.Kind) || foodScore(t.Kind) == foodScore(best.Kind) && t.ID < best.ID {
 					best = t
 				}
 			}
@@ -337,6 +343,7 @@ func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 				logHouse(d, p.ID, f.ID, "rested", "")
 			}
 			d.Positions[f.ID] = [2]int{p.X, p.Y}
+			learn(l, "rest/"+p.Kind, 1)
 			chooseActivity(f, l, "sleeping", "sleep on "+p.Name, "I settled into a comfortable spot.", 80)
 			l.Toy = p.ID
 			return true

@@ -20,7 +20,10 @@ func id() string {
 	return hex.EncodeToString(b[:])
 }
 func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
-func now() int64             { return time.Now().UTC().Unix() }
+
+var simulationClock = time.Now
+
+func now() int64 { return simulationClock().Unix() }
 
 var errAbsent = errors.New("familiar is not active here")
 

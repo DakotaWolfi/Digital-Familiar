@@ -64,7 +64,7 @@ func (h *Host) desktopCommand(c Command) (any, error) {
 		h.displayLock.Lock()
 		defer h.displayLock.Unlock()
 		if len(h.displays) == 0 {
-			return nil, errors.New("Start the Windows desktop interface to detect monitors.")
+			return nil, errors.New("Start the desktop companion interface to detect monitors.")
 		}
 		h.identifyDisplays = time.Now().UnixMilli()
 		return nil, nil

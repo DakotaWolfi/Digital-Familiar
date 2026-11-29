@@ -41,6 +41,11 @@ func worldScene(d *Durable, f Familiar, host string) Scene {
 		}
 		return s
 	}
+	if f.Schedule.Activity == "following" {
+		if point := f.life().Call; point != nil {
+			s.X, s.Y, s.TargetDisplay, s.HasTarget = point.X, point.Y, point.Display, true
+		}
+	}
 	if f.Schedule.Activity == "settling" && s.Goal == "reach my sleeping spot" {
 		if p, ok := d.Projects[s.Toy]; ok && canRest(p, f.ID) {
 			s.X, s.Y, s.HasTarget, s.TargetDisplay = p.X, p.Y, true, p.Display
@@ -499,7 +504,13 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	}
 	cfg := worldSettings(d)
 	if f.Schedule.Activity == "exploring" {
-		discovered := discover(d, f, host, d.Config.Role, nil)
+		var prefer []string
+		if taste(*f, "engineering") >= 14 {
+			prefer = []string{"component", "board", "metal"}
+		} else if taste(*f, "collect") >= 14 {
+			prefer = []string{"crystal", "decoration", "unknown"}
+		}
+		discovered := discover(d, f, host, d.Config.Role, prefer)
 		if discovered && cfg.Autonomous && l.Energy > 38 {
 			best := Toy{}
 			for _, t := range d.Objects {
@@ -512,18 +523,5 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 			}
 		}
 	}
-	if cfg.Autonomous && f.Schedule.Steps > 5 && f.Schedule.Steps%13 == 0 && l.Energy > 54 && fitsObject(d) {
-		for _, p := range d.Projects {
-			if p.Owner == f.ID {
-				return false
-			}
-		}
-		x := 220 + int(seedOf(f.ID, 0)%560)
-		p := Project{ID: id(), Kind: "den", Name: recipe(d, "den").Name, Host: host, Owner: f.ID, X: x, Y: 735, Started: now(), Used: map[string]int{}}
-		d.Projects[p.ID] = p
-		f.Preferences["den-project/"+host] = []string{p.ID}
-		taskActivity(f, l, "exploring", "build my own den", "I chose a spot for my den and will look for wood.")
-		return true
-	}
-	return false
+	return planPersonal(d, f, l, host)
 }

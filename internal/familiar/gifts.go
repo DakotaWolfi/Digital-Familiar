@@ -38,6 +38,18 @@ func tickGift(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		return
 	}
 	if w.Phase == "offered" {
+		// Manual offers remain available for the owner to accept. An autonomous
+		// visitor may accept after a visible greeting and a brief pause.
+		if w.Source == "autonomous" && w.Expires-now() <= 24 && d.Work[g.ID].Kind == "" {
+			f.setLife(*l)
+			d.Residents[f.ID] = *f
+			if respondGift(d, Command{ID: g.ID, Target: f.ID, Other: t.ID, Reserve: true}) == nil {
+				*f = d.Residents[f.ID]
+				*l = f.life()
+				taskActivity(f, l, "happy", "finish the gift visit", "They liked the gift.")
+				return
+			}
+		}
 		f.Schedule.Next = now() + 3
 		return
 	}
@@ -113,6 +125,10 @@ func respondGift(d *Durable, c Command) error {
 	}
 	d.Objects[t.ID] = t
 	l := g.life()
+	learn(&l, "collect", 1)
+	if d.Work[g.ID].Kind == "" && l.Session == "" && !contains([]string{"sleeping", "resting"}, g.Schedule.Activity) {
+		chooseActivity(&g, &l, "receiving gift", "admire my gift", "A friend brought me a gift.", 12)
+	}
 	sayEvent(&g, &l, "Thank you for the gift!", "Danke für das Geschenk!", true)
 	g.setLife(l)
 	f.Relationships[g.ID] = min(100, f.Relationships[g.ID]+2)
@@ -138,32 +154,39 @@ func listGifts(d *Durable) []GiftOffer {
 	return v
 }
 func socialInitiative(d *Durable, f *Familiar, l *Life, host string) bool {
-	if !worldSettings(d).Autonomous || l.Energy < 42 || l.Session != "" || l.Partner != "" || l.Cooldown["initiative"] > now() || f.Schedule.Steps < 4 {
+	l.SocialStatus = "Waiting for a social opportunity."
+	if !worldSettings(d).Autonomous || clutter(d).SocialMinutes == 0 {
+		l.SocialStatus = "Autonomous social activities are disabled."
+		return false
+	}
+	if l.Energy < 42 || l.Session != "" || l.Partner != "" || contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) {
+		l.SocialStatus = "The familiar is busy or resting."
+		return false
+	}
+	if l.Cooldown["initiative"] > now() || f.Schedule.Steps < 4 {
 		return false
 	}
 	c := clutter(d)
-	if c.SocialMinutes == 0 {
-		return false
+	delay := int64(c.SocialMinutes) * 60
+	rhythm := worldSettings(d).Rhythm
+	if rhythm == "relaxed" {
+		delay *= 2
+	} else if rhythm == "lively" {
+		delay = max(60, delay*3/4)
 	}
-	l.Cooldown["initiative"] = now() + int64(c.SocialMinutes)*60
-	var other Familiar
-	for _, g := range d.Residents {
-		if g.ID == f.ID || g.life().Energy < 32 || !availableForPair(g, "play") {
-			continue
-		}
-		if _, busy := d.Work[g.ID]; busy {
-			continue
-		}
-		if other.ID == "" || f.Relationships[g.ID] > f.Relationships[other.ID] || f.Relationships[g.ID] == f.Relationships[other.ID] && g.ID < other.ID {
-			other = g
-		}
-	}
+	other := preferredFriend(d, *f, func(g Familiar) bool {
+		return g.life().Energy >= 32 && availableForPair(g, "play") && d.Work[g.ID].Kind == ""
+	})
 	if other.ID == "" {
+		l.SocialStatus = "No available local friend."
+		l.Cooldown["initiative"] = now() + min(45, delay)
 		return false
 	}
+	l.Cooldown["initiative"] = now() + delay
+	l.SocialStatus = "Looking for a gift, an open home or a ball."
 	var ball, gift Toy
 	for _, t := range d.Objects {
-		if t.Locked || t.Favourite || t.Hidden || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || !contains([]string{"stored", "available"}, t.State) {
+		if t.ReservedFor != "" || t.Locked || t.Favourite || t.Hidden || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || !contains([]string{"stored", "available"}, t.State) {
 			continue
 		}
 		if t.Kind == "ball" && (ball.ID == "" || t.ID < ball.ID) {
@@ -173,34 +196,47 @@ func socialInitiative(d *Durable, f *Familiar, l *Life, host string) bool {
 			gift = t
 		}
 	}
-	if gift.ID != "" && seedOf(f.ID, f.Schedule.Steps)%3 == 0 {
+	decision := seedOf(f.ID, f.Schedule.Steps)
+	if gift.ID != "" && (decision%3 == 0 || ball.ID == "") {
 		if _, e := offerGift(d, f, l, Command{Other: gift.ID, Target: other.ID}, host); e == nil {
+			w := d.Work[f.ID]
+			w.Source = "autonomous"
+			d.Work[f.ID] = w
+			l.SocialStatus = "Taking a gift to a friend."
 			return true
 		}
 	}
-	if pid := d.HouseOccupants[other.ID]; pid != "" && seedOf(f.ID, f.Schedule.Steps)%2 == 0 {
+	if pid := d.HouseOccupants[other.ID]; pid != "" && (decision%2 == 0 || ball.ID == "") {
 		if startVisit(d, f, l, d.Projects[pid], "") == nil {
+			l.SocialStatus = "Visiting a friend at home."
 			return true
 		}
 	}
 	if ball.ID == "" || !looseRoom(d, "ball", ball.ID) && ball.House != "" {
 		return false
 	}
+	stored := ball
 	if ball.House != "" {
 		p := d.Projects[ball.House]
 		if !houseAccess(p, f.ID) {
 			return false
 		}
-		logHouse(d, p.ID, f.ID, "retrieved", ball.Name)
 		ball.State, ball.House, ball.X, ball.Y = "available", "", p.X, p.Y
 		d.Objects[ball.ID] = ball
 	}
 	f.setLife(*l)
 	d.Residents[f.ID] = *f
 	if _, e := startFetch(d, Command{ID: f.ID, Other: ball.ID, Hosts: []string{other.ID}}, host); e != nil {
+		d.Objects[stored.ID] = stored
 		return false
+	}
+	if stored.House != "" {
+		logHouse(d, stored.House, f.ID, "retrieved", stored.Name)
 	}
 	*f = d.Residents[f.ID]
 	*l = f.life()
+	l.SocialStatus = "Playing fetch with a friend."
+	learn(l, "social", 2)
+	learn(l, "toy/ball", 2)
 	return true
 }
