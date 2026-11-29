@@ -115,14 +115,20 @@ func planActivity(f *Familiar, l *Life, perf Performance, peers int, toys []Toy)
 	}
 	n := seedOf(f.ID, f.Schedule.Steps)
 	act := choices[int(n%uint32(len(choices)))]
-	if l.Energy < 27 || perf.Tier == 0 && l.Energy < 43 {
+	if f.Schedule.Activity == "settling" && l.Goal == "reach my sleeping spot" {
 		act = "sleeping"
+	} else if l.Energy < 27 || perf.Tier == 0 && l.Energy < 43 {
+		if f.Schedule.Activity == "sleeping" {
+			act = "sleeping"
+		} else {
+			act = "settling"
+		}
 	} else if f.Schedule.Activity == "sleeping" {
 		act = "waking up"
 	} else if f.Schedule.Activity == "waking up" {
 		act = "stretching"
 	}
-	goals := map[string]string{"sleeping": "restore energy", "resting": "take a quiet break", "exploring": "visit a new spot", "observing hardware": "listen to this host", "thinking": "consider a discovery", "playing": "spend some energy", "recalling a memory": "revisit a remembered moment", "socialising": "look for a companion", "seeking attention": "spend time with the owner", "waking up": "get ready to move", "stretching": "loosen up"}
+	goals := map[string]string{"standing": "watch quietly", "sitting": "enjoy a quiet spot", "looking around": "notice my surroundings", "running": "take a brisk run", "settling": "reach my sleeping spot", "sleeping": "restore energy", "resting": "take a quiet break", "exploring": "visit a new spot", "observing hardware": "listen to this host", "thinking": "consider a discovery", "playing": "spend some energy", "recalling a memory": "revisit a remembered moment", "socialising": "look for a companion", "seeking attention": "spend time with the owner", "waking up": "get ready to move", "stretching": "loosen up"}
 	dur := int64(max(25, perf.TickSeconds)) + int64(n%40)
 	if act == "sleeping" {
 		dur = max(100, dur*2)

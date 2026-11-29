@@ -186,7 +186,12 @@ func (h *Host) one(ctx context.Context, j Job, reason string) (p Progress) {
 		if !p.Ready {
 			h.failed(p.Detail)
 			if p.Phase == "migration" || p.Phase == "verify" {
-				h.recordStage(j.ID, p.Source, p.Destination, "Recovery required")
+				stage := "Recovery required"
+				var current Familiar
+				if src, e := h.peer(p.Source); e == nil && h.ownerAt(ctx, src, Command{Action: "get", ID: j.ID}, &current) == nil && current.ID == j.ID {
+					stage = "Source retained"
+				}
+				h.recordStage(j.ID, p.Source, p.Destination, stage)
 			}
 			p.Detail = strings.TrimSpace(p.Detail + " " + help(p.Detail))
 		}
@@ -619,7 +624,11 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 	case "create":
 		return h.create(c.Name, c.Value)
 	case "return-home":
-		return h.travel(ctx, []Job{{ID: c.ID}}, "return-home"), nil
+		jobs := c.Jobs
+		if len(jobs) == 0 {
+			jobs = []Job{{ID: c.ID}}
+		}
+		return h.travel(ctx, jobs, "return-home"), nil
 	case "prepare-to-leave":
 		if len(c.Jobs) == 0 && c.ID != "" {
 			c.Jobs = []Job{{c.ID, c.Target}}

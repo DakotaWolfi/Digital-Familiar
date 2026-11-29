@@ -164,6 +164,7 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 	h.goRun(func() { _ = h.local.Serve(a) })
 	h.goRun(h.maintenance)
 	h.goRun(h.discovery)
+	h.goRun(h.mdns)
 	h.goRun(h.maintainRoutes)
 	h.goRun(h.Probe.accelerators)
 	ok = true

@@ -75,16 +75,6 @@ func (h *Host) listenBeacons() {
 		if json.Unmarshal(buf[:n], &v) != nil || v.Peer.ID == h.ID || v.At < now()-45 || v.At > now()+45 || validAddress(v.Peer.Address) != nil {
 			continue
 		}
-		proof := v.Proof
-		v.Proof = ""
-		b, _ := json.Marshal(v)
-		if !secureEqual(signature(key, "discover", v.Peer.ID, "group", b), proof) {
-			continue
-		}
-		_, port, _ := net.SplitHostPort(v.Peer.Address)
-		h.routes.change(v.Peer.ID, func(c *peerContact) { c.Beacon = now(); c.Observed = net.JoinHostPort(src.IP.String(), port) })
-		if _, e := h.peer(v.Peer.ID); e != nil {
-			_ = h.rememberPeer(v.Peer)
-		}
+		h.acceptBeacon(v, src.IP)
 	}
 }

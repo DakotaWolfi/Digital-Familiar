@@ -321,7 +321,6 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 		if !ok || o.Phase != "offering" {
 			return errors.New("source phase changed")
 		}
-		h.recordStage(fid, h.ID, to, "Transferring ownership")
 		o.Phase = "released"
 		d.Out[t.ID] = o
 		for k, other := range d.Residents {
@@ -339,6 +338,7 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 	}); e != nil {
 		return e
 	}
+	h.recordStage(fid, h.ID, to, "Transferring ownership")
 	if e = h.checkFault("after-release", t.ID); e != nil {
 		return e
 	}

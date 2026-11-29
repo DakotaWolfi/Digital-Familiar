@@ -99,6 +99,7 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
+	LastFailure                 string         `json:",omitempty"`
 	Edition                     int            `json:",omitempty"`
 	Objects                     map[string]Toy `json:",omitempty"`
 	Version                     int

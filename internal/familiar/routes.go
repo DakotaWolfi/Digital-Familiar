@@ -21,6 +21,7 @@ type peerContact struct {
 	Observed, Verified, Transport, Problem string
 }
 type routeBook struct {
+	mdnsSockets              int
 	mu                       sync.Mutex
 	peers                    map[string]peerContact
 	waiters                  map[string]chan *returnCall
@@ -29,7 +30,6 @@ type routeBook struct {
 	listener, discoveryIssue string
 	discoveryAt              int64
 	events                   []StageEvent
-	failure                  string
 }
 type StageEvent struct {
 	Familiar, Source, Destination, Stage string
@@ -66,9 +66,12 @@ func (h *Host) stages() []StageEvent {
 	return append([]StageEvent(nil), h.routes.events...)
 }
 func (h *Host) failed(detail string) {
-	h.routes.mu.Lock()
-	defer h.routes.mu.Unlock()
-	h.routes.failure = help(detail)
+	advice := help(detail)
+	var previous string
+	h.DB.view(func(d *Durable) { previous = d.LastFailure })
+	if previous != advice {
+		_ = h.DB.update(func(d *Durable) error { d.LastFailure = advice; return nil })
+	}
 }
 func help(s string) string {
 	switch {
@@ -106,11 +109,19 @@ func (h *Host) observe(from, remote, listen string) {
 	if validAddress(addr) != nil {
 		return
 	}
+	// The caller has presented its device key and a valid household proof.
+	// Treat its observed address as a candidate until pinned status succeeds.
+	if len(from) == 64 {
+		if _, e := h.peer(from); e != nil {
+			_ = h.rememberPeer(Peer{ID: from, Name: "Paired host " + from[:8], Address: addr, Role: "general"})
+		}
+	}
 	h.routes.change(from, func(c *peerContact) { c.Incoming = now(); c.Observed = addr })
 }
 
 type networkSample struct {
 	Addresses []string
+	Multicast *bool
 	Interface string
 	At        int64
 }
@@ -203,6 +214,7 @@ type PeerDiagnostic struct {
 	ID, Name, Address, Transport, Advice          string
 	Incoming, Outgoing, Advertisement, ReturnPath int64
 	Paired, Compatible                            bool
+	Authentication, Compatibility                 string
 	Slots                                         int
 }
 type NetworkReport struct {
@@ -211,28 +223,36 @@ type NetworkReport struct {
 	Peers                                                                        []PeerDiagnostic
 	Hosting                                                                      bool
 	Available                                                                    int
+	AdmissionIssue                                                               string
 }
 
 func (h *Host) diagnostics(ctx context.Context, redacted bool) NetworkReport {
 	f := h.Fleet(ctx)
 	s := h.Summary()
 	var cfg Config
-	h.DB.view(func(d *Durable) { cfg = d.Config })
+	var fail string
+	h.DB.view(func(d *Durable) { cfg = d.Config; fail = d.LastFailure })
 	h.routes.mu.Lock()
-	dis, fail := h.routes.discoveryIssue, h.routes.failure
+	dis := h.routes.discoveryIssue
+	mdns := h.routes.mdnsSockets
 	h.routes.mu.Unlock()
 	if !cfg.Discover {
 		dis = "Multicast disabled by owner"
 	} else if dis == "" {
 		dis = "Signed LAN beacons enabled"
 	}
-	r := NetworkReport{HostID: h.ID, Name: s.Host.Name, Runtime: "running", Listener: h.addr, Addresses: h.addresses(), Advertised: s.Host.Address, Discovery: dis, LastMigrationFailure: fail, Available: s.Available, Hosting: !s.Draining && s.AdmissionIssue == "" && s.Available > 0}
+	if cfg.Discover {
+		dis += fmt.Sprintf("; DNS-SD %s, %d multicast sockets", serviceName, mdns)
+	}
+	r := NetworkReport{HostID: h.ID, Name: s.Host.Name, Runtime: "running", Listener: h.addr, Addresses: h.addresses(), Advertised: s.Host.Address, Discovery: dis, LastMigrationFailure: fail, Available: s.Available, AdmissionIssue: s.AdmissionIssue, Hosting: !s.Draining && s.AdmissionIssue == "" && s.Available > 0}
 	for _, p := range h.peers() {
 		c := h.routes.contact(p.ID)
-		pd := PeerDiagnostic{ID: p.ID, Name: p.Name, Address: p.Address, Incoming: c.Incoming, Outgoing: c.Outgoing, Advertisement: c.Beacon, ReturnPath: c.Callback, Transport: c.Transport, Paired: true, Slots: -1}
+		pd := PeerDiagnostic{ID: p.ID, Name: p.Name, Address: p.Address, Incoming: c.Incoming, Outgoing: c.Outgoing, Advertisement: c.Beacon, ReturnPath: c.Callback, Transport: c.Transport, Paired: true, Slots: -1, Authentication: "Paired, awaiting connection", Compatibility: "Unknown"}
 		if v, ok := findHost(f, p.ID); ok {
 			pd.Compatible = v.Protocol == Protocol
 			pd.Slots = v.Available
+			pd.Authentication = "Verified device and household"
+			pd.Compatibility = fmt.Sprintf("Protocol %d", v.Protocol)
 		} else {
 			pd.Advice = help(c.Problem)
 		}
@@ -242,6 +262,11 @@ func (h *Host) diagnostics(ctx context.Context, redacted bool) NetworkReport {
 		r.Warnings = append(r.Warnings, "Check the inbound TCP rule for the actual host executable on the Private profile. LocalSubnet scope is sufficient on a home LAN.")
 	}
 	if runtime.GOOS == "android" {
+		var sample networkSample
+		b, _ := os.ReadFile(filepath.Join(h.Dir, "network.json"))
+		if json.Unmarshal(b, &sample) == nil && sample.Multicast != nil && !*sample.Multicast {
+			r.Warnings = append(r.Warnings, "Android Wi-Fi multicast lock unavailable. Use the direct address or the paired return path.")
+		}
 		r.Warnings = append(r.Warnings, "Keep the host notification enabled and Wi-Fi connected. Guest isolation, a VPN or an OEM battery policy can prevent incoming connections.")
 	}
 	if ip, _, _ := net.SplitHostPort(r.Advertised); net.ParseIP(ip).IsLoopback() {
