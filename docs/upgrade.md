@@ -4,7 +4,7 @@
 
 Use **About → Check for updates** on the v0.4.2 host or replace the executable while keeping the same private runtime directory. Finish pending migrations before upgrading and keep the updater’s private checkpoint. Existing houses begin at level 1 in good condition. Existing installed objects keep their coordinates, and other stored possessions can be placed in the new interior editor. Structural condition and interior coordinates are host-local. The migration protocol remains unchanged.
 
-Android uses the same package identity. Compare the release certificate with the one installed on your phone. Follow [Android signing and safe replacement](android-signing.md) if they differ.
+The public v0.4.3 Android APK uses a different certificate from the public v0.4.2 APK. Keep the existing app until its residents are active on a trusted paired host and all transfers have settled. Replace the empty installation, pair the fresh phone and move the residents back. [Android signing and safe replacement](android-signing.md)
 
 ## v0.4.2
 
