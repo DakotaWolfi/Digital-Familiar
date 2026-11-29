@@ -15,7 +15,7 @@ def main():
         host=Device(root,"Desk","desktop",[str(Path(args.binary).resolve())]);done.callback(host.close)
         phone=Device(root,"Phone","portable",[str(Path(args.binary).resolve())]);done.callback(phone.close)
         phone.api("join",Invitation=host.api("invite"))
-        host.api("world",Value="settings",Text='{"Limit":48,"Discovery":0,"Carry":1,"Storage":16,"Autonomous":false}')
+        host.api("world",Value="settings",Text='{"Limit":48,"Discovery":0,"Carry":1,"Storage":16,"Autonomous":false,"Paused":true}')
         f=host.api("create",Name="Silver")["ID"]
         host.api("create",Name="Rust")
         browser=pw.chromium.launch(executable_path=args.chromium,headless=True,args=["--no-sandbox"]);done.callback(browser.close)
@@ -61,7 +61,7 @@ def main():
             expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.4.0",timeout=12000)
             assert page.get_by_role("link",name="GitHub repository").get_attribute("href")=="https://github.com/DakotaWolfi/Digital-Familiar"
             page.locator("#worldview > summary").click()
-            expect(page.locator("#worldsummary")).to_contain_text("objects",timeout=12000)
+            expect(page.locator("#worldsummary")).to_contain_text("Simulation paused",timeout=12000)
             page.locator("#worldx").fill("850")
             page.locator("#worldy").fill("810")
             page.locator("#supplykind").select_option("wood")
@@ -75,7 +75,12 @@ def main():
             moved=host.api("world",Value="inspect",Other=wood["ID"])
             assert moved["X"]==740
             page.locator("#worlditems").select_option(wood["ID"])
-            page.locator("#giveworld").click()
+            expect(page.locator("#worlditems")).to_have_value(wood["ID"])
+            with page.expect_response(lambda r: r.url.endswith("/local") and r.request.post_data_json.get("Value")=="give") as given:
+                page.locator("#giveworld").click()
+            result=given.value.json()
+            assert not result["Error"],result["Error"]
+            assert host.api("world",Value="list",ID=f)["Inventory"][0]["ID"]==wood["ID"]
             expect(page.locator("#inventory")).to_have_value(wood["ID"],timeout=12000)
             page.locator("#recipe").select_option("den")
             build=page.locator("#worldbuild")

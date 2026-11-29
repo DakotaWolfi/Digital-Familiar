@@ -1,16 +1,24 @@
 'use strict';
 
-let worldData;
+let worldData,worldRevision=0,pendingWorldActions=0;
 const buildNames={pillow:'Pillow','nap cushion':'Nap cushion',nest:'Nest',blanket:'Blanket',corner:'Sleeping corner',mosaic:'Pixel mosaic',den:'Personal den',bed:'Sleeping bed',chest:'Storage chest',workbench:'Electronics workbench',ornament:'Garden ornament',shelter:'Shared shelter',led:'LED decoration',radio:'Toy radio',circuit:'Circuit board',robot:'Robot toy',sign:'Illuminated sign'};
 function pos() {return {X:Number($('worldx').value),Y:Number($('worldy').value)}}
 function chooseOptions(sel,rows){
- const saved=sel.value;
- sel.replaceChildren();
- for(const [id,label] of rows)option(sel,id,label);
- if([...sel.options].some(o=>o.value===saved))sel.value=saved;
+ if(sel.options.length===rows.length&&rows.every(([id,label],i)=>sel.options[i].value===id&&sel.options[i].textContent===tr(label)))return;
+ const selected=new Set([...sel.selectedOptions].map(o=>o.value));
+ const options=rows.map(([id,label])=>{
+  const o=node('option',label);
+  o.value=id;return o;
+ });
+ sel.replaceChildren(...options);
+ if(sel.multiple){for(const o of options)o.selected=selected.has(o.value);}
+ else{const saved=options.find(o=>selected.has(o.value));if(saved)saved.selected=true;}
 }
 async function workspace(fill=false){
- worldData=await call('world',{ID:focus||'',Value:'list'});
+ const key=++worldRevision,ID=focus||'';
+ const data=await call('world',{ID,Value:'list'});
+ if(key!==worldRevision||ID!==(focus||''))return worldData;
+ worldData=data;
  const {Projects,Objects,Inventory,Recipes,Settings}=worldData;
  const all=[...(Objects||[]),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
  chooseOptions($('worlditems'),all.map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
@@ -60,10 +68,14 @@ $('worlditems').onchange=()=>{
  if(t){$('worldx').value=t.X;$('worldy').value=t.Y;}renderWorldMap();
 };
 async function worldAction(Value,extra={},resident=true){
- const data=await call('world',{ID:resident?focus||'':'',Value,...extra});
- await workspace();
- if(focus)await refresh();
- return data;
+ pendingWorldActions++;
+ worldRevision++;
+ try{
+  const data=await call('world',{ID:resident?focus||'':'',Value,...extra});
+  if(focus)await refresh();
+  await workspace();
+  return data;
+ }finally{pendingWorldActions--}
 }
 function workspaceChoice(id){
  if(!$(id).value)throw Error('Choose an item first.');
@@ -122,7 +134,7 @@ if(new URLSearchParams(location.search).has('world')){
  $('worldview').open=true;setTimeout(()=>$('worldview').scrollIntoView(),150);
 }
 setInterval(()=>{
- if($('worldview').open&&!document.hidden&&!document.activeElement?.matches('input,select,textarea'))workspace().catch(()=>{});
+ if(!pendingWorldActions&&$('worldview').open&&!document.hidden&&!document.activeElement?.matches('input,select,textarea'))workspace().catch(()=>{});
 },3300);
 window.drawWorldObject=function(c,t,x,y,ticks){
  if(t.Hidden||t.State==='stored'||t.State==='carried'||t.State==='buried')return;
