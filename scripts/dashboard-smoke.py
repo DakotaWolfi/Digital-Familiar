@@ -56,11 +56,19 @@ def main():
             expect(page.locator("#petname")).to_have_text("Wölfchen 雪",timeout=12000)
             page.locator("#paletteeditor summary").click()
             page.locator("#hex0").fill("#10df40")
+            page.locator("#collar-style").select_option("cyber")
+            page.locator("#collar-tag").select_option("heart")
+            page.locator("#collar-hex-Primary").fill("#416899")
             page.locator("#savepalette").click()
             expect(page.locator("#notice")).to_have_text("Appearance saved.",timeout=12000)
             assert host.api("get",ID=f)["Preferences"]["digital-familiar/palette/1"][0]=="#10df40"
+            collar=json.loads(host.api("get",ID=f)["Preferences"]["digital-familiar/accessories/collar/1"][0])
+            assert collar["Primary"]=="#416899" and collar["Tag"]=="heart"
+            page.locator("#desktop-habitat > summary").click()
+            expect(page.locator("#desktop-mode")).to_have_value("primary")
+            expect(page.locator("#desktop-topology")).to_contain_text("Windows")
             page.locator("#about summary").click()
-            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.4.1",timeout=12000)
+            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.4.2",timeout=12000)
             assert page.get_by_role("link",name="GitHub repository").get_attribute("href")=="https://github.com/DakotaWolfi/Digital-Familiar"
             page.locator("#worldview > summary").click()
             expect(page.locator("#worldsummary")).to_contain_text("Simulation paused",timeout=12000)
@@ -128,6 +136,12 @@ def main():
         expect(page.locator("#house-usage")).to_contain_text("1/40")
         expect(page.locator("#house-items")).to_have_value(ball["ID"])
         assert all(o["ID"]!=ball["ID"] for o in host.api("status")["Objects"])
+        expect(page.locator("#item-inspection")).to_contain_text("Wölfchen")
+        page.locator("#interior").dispatch_event("pointerdown",page.locator("#interior").evaluate("""el => {
+            const b=el.getBoundingClientRect();
+            return {clientX:b.left+b.width*24/640,clientY:b.top+b.height*205/300,pointerType:"touch"};
+        }"""))
+        expect(page.locator("#item-inspection")).to_contain_text("Ball")
         page.locator("#house-visitor").select_option(f)
         page.locator("#house-enter").click()
         expect(page.locator("#house-occupants")).to_contain_text("Wölfchen")

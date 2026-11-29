@@ -1,9 +1,11 @@
-# Digital Familiar v0.4.1 · A Living Little World
+# Digital Familiar v0.4.2 · Neighbours & Accessories
 
-- Default loose-object and category limits keep discoveries from filling the desktop. Review cleanup previews, store useful objects, or enable age-based cleanup.
-- Double-click a house on Windows to see its actual inventory, occupants and activity history. Familiars can carry possessions inside and retrieve them later.
-- Familiars can carry gifts to another resident and play fetch with the same reserved ball. An eligible image fragment has an approach, inspection and carry activity.
-- The four species have head-first side-profile movement and mirrored attachments. The previous sitting style and editable colours are retained.
-- German speech sends an explicit system instruction to the model. Run a language test and review privacy-safe inference diagnostics from the familiar window.
+- Windows companions use stable monitor assignments and cross permitted shared edges. Choose the primary display, selected displays, all displays or a pen. Limit individual residents and identify monitors from the dashboard.
+- A resident comes out beside its house’s current entrance, including after a move. Inspect stored objects with the mouse, touch or keyboard.
+- Familiars can walk to neighbours, bring real gifts indoors and share food. A shared workbench tracks contributions, consumes its ingredients and stores completed inventions.
+- Pixel collection shows the selected source, availability, limits and recent activity. Request the same gathering behaviour manually for an approved image or wallpaper.
+- The four species can wear editable collars and tags. Each collar travels with its familiar through the existing migration protocol.
 
-[User guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.1/docs/living-world.md) · [Upgrade](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.1/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v041.md)
+Keep your existing runtime directory when upgrading from v0.4.1. Existing installations retain their monitor roaming policy until it is changed. Live application sampling stays disabled. Physical multi-monitor and device checks remain open.
+
+[User guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.2/docs/neighbours.md) · [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.2/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v042.md)

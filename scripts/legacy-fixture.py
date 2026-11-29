@@ -13,6 +13,7 @@ windows=os.name=="nt"
 name="Windows-x64" if windows else "Linux"
 version=sys.argv[2] if len(sys.argv)>2 else "0.1.0"
 hashes={
+ "0.4.1":("627e1d66ebfd2145409fcfb73f052bc9c58ddada4928d6910ed0ed5f09a598d4","d09fe186200c1c3b160cd46f1aecda6919aa4375d32cac200462e081c7a37f50"),
  "0.4.0":("eb277622129b320f9021c88a3d013eaaee35cc44158cef4ed574fbed3344823c","0a29a4aa8c01dd8b0fb849da634239f4937fff2694e6975525740347533e8fa0"),
  "0.3.1":("a900dee18c7eda76d534f8f5b53fd2977c6ca149aa8f72fcaa716d07be09e783","1b2d1092ca82a59361bffa71bae9bf9c33ea0b45648578bfda80aad6014c74f2"),
  "0.3.0":("61a37bc97a5cd4830034e466830c558709ec25c050aeb846b2a777818b9c2f3b","a29a89f21824f657b50927c6d20134de4f121f938a960e17ffd772e6feb331e5"),
@@ -23,7 +24,7 @@ hashes={
 expected=hashes[version][0 if windows else 1]
 url=f"https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v{version}/Digital-Familiar-{version}-{name}.zip"
 with urllib.request.urlopen(url,timeout=90) as response:data=response.read()
-if hashlib.sha256(data).hexdigest()!=expected:raise SystemExit("v0.1 fixture checksum mismatch")
+if hashlib.sha256(data).hexdigest()!=expected:raise SystemExit("released fixture checksum mismatch")
 with ZipFile(io.BytesIO(data)) as archive:
     arch="arm64" if platform.machine().lower() in {"arm64","aarch64"} else "amd64"
     binary=archive.read("familiar-cli.exe" if windows else "familiar-linux-"+arch)

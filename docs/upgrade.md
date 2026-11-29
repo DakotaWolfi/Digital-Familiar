@@ -1,5 +1,9 @@
 # Upgrade an inhabited household
 
+## v0.4.2
+
+Open **About → Check for updates** on the v0.4.1 authoritative host before configuring the new features. Let existing ownership transfers settle, keep the same private state directory, and retain the verified updater’s private backup. Additive fields preserve existing familiar IDs, memories, houses, inventories and ownership records. Existing installations keep all-monitor roaming until you save a new Desktop Habitat. New installations start on the primary monitor. Use the same Android package identity and confirm the APK’s public signer matches your installed build before updating it in place. The peer protocol stays at version 1.
+
 ## v0.4.1
 
 Open **About → Check for updates** from v0.4.0 and keep the existing private runtime directory. Existing completed dens, shelters, nests, workshops and sleeping corners can open an interior immediately. Additive settings and house data require no format conversion. Use the existing verified updater for its private checkpoint, and keep a private data backup before manual replacement. A world over the new category limits keeps its existing objects. Review **Virtual workspace → Desktop cleanup** and adjust limits or confirm cleanup. The Android package ID remains the same. Compare APK signing fingerprints before replacing a populated Android installation.
