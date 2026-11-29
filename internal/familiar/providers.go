@@ -144,6 +144,9 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 	if lang == "" && in.Context != nil {
 		lang = in.Context.Language
 	}
+	if lang != "de" {
+		lang = "en"
+	}
 	instruction := speechInstruction(lang) + " (Speech language: " + map[string]string{"de": "German", "en": "English"}[lang] + ")."
 	if in.Structured {
 		instruction += " Return only the requested JSON schema, using the listed fixed identifiers."

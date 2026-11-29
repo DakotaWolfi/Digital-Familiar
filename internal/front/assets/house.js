@@ -3,7 +3,7 @@ const locationArgs=new URLSearchParams(location.search);
 const houseID=locationArgs.get('house');
 const cleanupOpen=locationArgs.get('cleanup');
 let currentHouse, currentCleanup;
-const houseLabels={stored:'Stored',retrieved:'Retrieved',arranged:'Arranged',entered:'Entered',left:'Left',ate:'Ate',rested:'Rested','received gift':'Received gift'};
+const houseLabels={built:'Built',stored:'Stored',retrieved:'Retrieved',arranged:'Arranged',entered:'Entered',left:'Left',ate:'Ate',rested:'Rested','received gift':'Received gift'};
 const hostWorld=(Value,extra={})=>call('world',{Value,...extra});
 const houseLink=id=>'/?house='+encodeURIComponent(id)+'#key='+encodeURIComponent(key);
 function houseProject(p){return p.Finished&&['den','shelter','nest','workbench','corner'].includes(p.Kind)}
@@ -88,6 +88,7 @@ wire('house-delete',async()=>{
 });
 wire('house-move',()=>hostWorld('move',{Other:houseID,X:Number($('house-x').value),Y:Number($('house-y').value)}).then(()=>updateHouse()));
 if(houseID){
+ $('refresh').onclick=()=>updateHouse(true).catch(e=>$('notice').textContent=tr(e.message));
  $('house-page').hidden=false;
  $('overview').classList.add('house-hidden');
  for(const section of document.querySelectorAll('main > details,main > section:not(#house-page)'))section.classList.add('house-hidden');

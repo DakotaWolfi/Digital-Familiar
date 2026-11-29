@@ -127,18 +127,26 @@ func peerResult(v any) any {
 		for i := range x.Inventory {
 			stripPixel(&x.Inventory[i])
 		}
-		for i := range x.Objects {
-			stripPixel(&x.Objects[i])
+		items := x.Objects[:0]
+		for _, t := range x.Objects {
+			if t.House != "" {
+				continue
+			}
+			stripPixel(&t)
+			items = append(items, t)
 		}
+		x.Objects = items
 		for i := range x.Projects {
 			x.Projects[i].Decoration = nil
 			x.Projects[i].Texture = ""
+			x.Projects[i].House = nil
 		}
 		return x
 	case Toy:
 		stripPixel(&x)
 		return x
 	case Project:
+		x.House = nil
 		x.Decoration = nil
 		x.Texture = ""
 		return x

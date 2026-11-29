@@ -21,7 +21,7 @@ async function workspace(fill=false){
  if(key!==worldRevision||ID!==(focus||''))return worldData;
  worldData=data;
  const {Projects,Objects,Inventory,Recipes,Settings}=worldData;
- const all=[...(Objects||[]),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
+ const all=[...(Objects||[]).filter(o=>!o.House||focus&&o.Owner===focus),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
  chooseOptions($('worlditems'),all.map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
  if(pendingObject&&all.some(t=>t.ID===pendingObject)){ $('worlditems').value=pendingObject;pendingObject=null;$('worlditems').onchange();}
  chooseOptions($('inventory'),(Inventory||[]).map(t=>[t.ID,t.Name]));
