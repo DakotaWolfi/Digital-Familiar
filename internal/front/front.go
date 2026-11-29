@@ -3,6 +3,7 @@ package front
 import (
 	legal "collar.pet/familiar"
 	"collar.pet/familiar/internal/familiar"
+	"collar.pet/familiar/internal/locale"
 	"context"
 	"embed"
 	"fmt"
@@ -27,9 +28,12 @@ func Web() http.Handler {
 		case "/licenses.txt":
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			fmt.Fprint(w, legal.License, "\n", legal.ThirdParty)
+		case "/de.json":
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = w.Write(locale.German())
 		case "/palette.png":
 			paletteImage(w, r)
-		case "/", "/world.js", "/custom.js", "/about.js", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js":
+		case "/", "/world.js", "/custom.js", "/about.js", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js", "/locale.js", "/minds.js", "/habits.js":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)

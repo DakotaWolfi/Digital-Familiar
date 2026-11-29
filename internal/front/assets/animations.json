@@ -150,6 +150,18 @@
       "frames": 4,
       "ms": 210,
       "fallback": "standing"
+    },
+    "digging": {
+      "row": 25,
+      "frames": 4,
+      "ms": 160,
+      "fallback": "standing"
+    },
+    "eating": {
+      "row": 26,
+      "frames": 4,
+      "ms": 245,
+      "fallback": "standing"
     }
   },
   "aliases": {

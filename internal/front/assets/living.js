@@ -25,7 +25,7 @@ window.updateLiving=async function(f,source){
  }
  inspected=v;selectedPet=f.ID;
  showVitals(v,source); $('spot').value=v.Life.Location||'home';
- const toys=$('objects'),oldToy=toys.value;toys.replaceChildren();for(const toy of v.Objects||[])if(!toy.Structure&&!toy.Hidden&&toy.State!=='stored'&&toy.State!=='carried')option(toys,toy.ID,toy.Kind);
+ const toys=$('objects'),oldToy=toys.value;toys.replaceChildren();for(const toy of v.Objects||[])if(!toy.Structure&&!toy.Hidden&&toy.State!=='stored'&&toy.State!=='carried'&&toy.State!=='buried')option(toys,toy.ID,toy.Kind);
  if([...toys.options].some(o=>o.value===oldToy))toys.value=oldToy;
  const dest=$('destination'),old=dest.dataset.choice;const ds=await call('destinations',{ID:f.ID});
  dest.replaceChildren();for(const d of ds||[]){option(dest,d.Host.ID,d.Host.Name+' · '+d.Detail);dest.lastChild.disabled=!d.Available}
@@ -37,11 +37,12 @@ window.updateLiving=async function(f,source){
 function showVitals(v,source){
  const f=v.Familiar;
  const life=v.Life;$('petname').textContent=f.Name;
- $('activitycaption').textContent=f.Name+' · '+f.Schedule.Activity+' · '+f.Emotion;
+ $('activitycaption').textContent=f.Name+' · '+tr(f.Schedule.Activity)+' · '+tr(f.Emotion);
  $('vitals').replaceChildren();
  detailLine('Residence',(source?.Host.ID===local.Host.ID?'On this device · ':'Remote · ')+v.Residence.Name);
  detailLine('Home',name(f.Home));detailLine('Personality',f.Personality);detailLine('Mood',f.Emotion);
  detailLine('Energy / curiosity / affection',life.Energy+' / '+life.Interest+' / '+life.Affection);
+ detailLine('Appetite',life.Appetite||0);
  detailLine('Current goal',life.Goal||'Settle in');detailLine('Why',life.Reason||'Getting to know this host.');
  detailLine('Resources','Tier '+v.Performance.Tier+' · '+Math.ceil(v.StateBytes/1024)+' KiB saved · '+v.Budget.RAMMiB+' MiB RAM budget');
  $('friends').replaceChildren(node('h3','Relationships'),...(Object.entries(f.Relationships||{}).map(([id,n])=>node('p',petName(id)+' · '+n))));
@@ -78,7 +79,7 @@ function drawHabitat(ts){
    const other=previous.get(scene.Partner);
    if(scene.HasTarget){
      m.tx=.08+.84*scene.X/1000;m.ty=.49+(scene.Y/1000)*.46;
-     move=['collecting','carrying','settling'].includes(r.Activity);
+     move=['collecting','carrying','settling','exploring'].includes(r.Activity);
    } else if(other&&scene.Session&&!['sleeping','resting','sitting','recalling a memory'].includes(r.Activity)){ if(r.Activity==='approaching')state='walking';
      const side=r.ID<scene.Partner?-1:1;
      m.tx=other.x+side*.15;m.ty=other.y;move=true;
@@ -110,6 +111,7 @@ function drawHabitat(ts){
    const mix=Math.max(0,Math.min(1,(t-m.since)/.18)),prev=spriteMeta.states[m.previous];
    if(prev&&mix<1){c.globalAlpha=1-mix;c.drawImage(window.spriteFor?.(r)||atlas,m.previousFrame*32,prev.row*32,32,32,-43,-76,86,86);c.globalAlpha=mix}
    c.drawImage(window.spriteFor?.(r)||atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();m.frame=n;
+   if(r.Activity==='digging'&&scene.DirtParticles){c.fillStyle='#966b52';for(let i=0;i<5;i++){const n=(i+t*5)%5;c.fillRect(m.x*w-24+i*4,m.y*h-18-n*2,2,2)}}
    if(scene.Carry)window.drawWorldObject?.(c,{...scene.Carry,State:'available'},m.x*w+(m.right?-21:21),m.y*h-25,ts);
  }
 }

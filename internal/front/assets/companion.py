@@ -56,15 +56,17 @@ custom_sheets={}
 loading=set()
 def palette_id(f):
     colors=tuple(f.get("Palette") or ())
-    if len(colors)==7 and all(re.fullmatch(r"#[a-fA-F0-9]{6}",c) for c in colors):return colors
+    species=f.get("Species") or "wolf"
+    if len(colors)==7 and all(re.fullmatch(r"#[a-fA-F0-9]{6}",c) for c in colors):return (species,*colors)
     a=f.get("Appearance","").lower()
-    return (a,) if a and a!="silver wolf" else ()
+    return (species,a) if species!="wolf" or (a and a!="silver wolf") else ()
 def load_palette(key):
     if not key or key in custom_sheets or key in loading:return
     loading.add(key)
     def fetch():
         try:
-            args=[("rgb",v[1:]) for v in key] if len(key)==7 else [("appearance",key[0])]
+            args=[("species",key[0])]
+            args+= [("rgb",v[1:]) for v in key[1:]] if len(key)==8 else [("appearance",key[1])]
             with urllib.request.urlopen(endpoint["URL"]+"/palette.png?"+urllib.parse.urlencode(args),timeout=3) as r:
                 responses.put(("palette",(key,base64.b64encode(r.read()).decode())))
         except OSError:responses.put(("palette",(key,None)))

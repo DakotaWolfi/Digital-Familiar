@@ -95,12 +95,13 @@ public final class HostService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder n = new Notification.Builder(this, "residence").setSmallIcon(android.R.drawable.ic_menu_myplaces)
             .setContentTitle("Digital Familiar Living").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true);
-        if (status == null) return n.setContentText("Starting the local residence…").build();
+        if (status == null) return n.setContentText(Language.text("Starting the local residence…","Der lokale Aufenthaltsort wird gestartet …")).build();
         boolean paused = status.optBoolean("Draining");
         String action = paused ? "resume" : "pause";
         PendingIntent change = PendingIntent.getService(this, paused ? 2 : 1, new Intent(this,HostService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
         n.addAction(android.R.drawable.ic_menu_manage, paused ? "Resume arrivals" : "Pause arrivals", change);
         if (!availableUpdate.isEmpty()) n.setSubText("Update "+availableUpdate+" available");
+        if(Language.german(status.optString("Language"))) return n.setContentText(status.optInt("Current")+" Gefährten · "+(paused ? "Aufnahme pausiert" : status.optInt("Available")+" freie Plätze")).build();
         return n.setContentText(status.optInt("Current")+" resident(s) · "+(paused ? "arrivals paused" : status.optInt("Available")+" available slot(s)")).build();
     }
     private void samplePower() throws Exception {
@@ -121,7 +122,7 @@ public final class HostService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         NotificationManager n = getSystemService(NotificationManager.class);
-        n.createNotificationChannel(new NotificationChannel("residence", "Familiar residence", NotificationManager.IMPORTANCE_LOW));
+        n.createNotificationChannel(new NotificationChannel("residence", Language.text("Familiar residence","Aufenthaltsort der Gefährten"), NotificationManager.IMPORTANCE_LOW));
         startForeground(31, notification(null));
         WifiManager wifi = (WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
         try {

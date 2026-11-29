@@ -12,6 +12,7 @@ import (
 )
 
 var mask image.Image
+var speciesImages = map[string][2]image.Image{}
 
 func init() {
 	f, e := assets.Open("assets/regions.png")
@@ -23,11 +24,33 @@ func init() {
 	if e != nil {
 		panic(e)
 	}
+	for _, kind := range []string{"cat", "fox", "dragon"} {
+		var pair [2]image.Image
+		for i, name := range []string{kind, kind + "-regions"} {
+			input, err := assets.Open("assets/" + name + ".png")
+			if err != nil {
+				panic(err)
+			}
+			pair[i], err = png.Decode(input)
+			input.Close()
+			if err != nil {
+				panic(err)
+			}
+		}
+		speciesImages[kind] = pair
+	}
 }
 
 func wolfPixel(x, y int, p familiar.Palette, appearance string) color.NRGBA {
-	base := color.NRGBAModel.Convert(sheet.At(x, y)).(color.NRGBA)
-	region, _, _, _ := mask.At(x, y).RGBA()
+	return animalPixel(x, y, p, appearance, "wolf")
+}
+func animalPixel(x, y int, p familiar.Palette, appearance, kind string) color.NRGBA {
+	img, regions := sheet, mask
+	if pair, ok := speciesImages[kind]; ok {
+		img, regions = pair[0], pair[1]
+	}
+	base := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+	region, _, _, _ := regions.At(x, y).RGBA()
 	i := int(region>>8) - 1
 	if i >= 0 && i < len(p) && len(p[i]) == 7 {
 		v, e := hex.DecodeString(p[i][1:])
@@ -55,10 +78,13 @@ func wolfPixel(x, y int, p familiar.Palette, appearance string) color.NRGBA {
 }
 
 func drawWolf(w io.Writer, p familiar.Palette, appearance string) error {
+	return drawAnimal(w, p, appearance, "wolf")
+}
+func drawAnimal(w io.Writer, p familiar.Palette, appearance, kind string) error {
 	out := image.NewNRGBA(sheet.Bounds())
 	for y := 0; y < out.Bounds().Dy(); y++ {
 		for x := 0; x < out.Bounds().Dx(); x++ {
-			out.SetNRGBA(x, y, wolfPixel(x, y, p, appearance))
+			out.SetNRGBA(x, y, animalPixel(x, y, p, appearance, kind))
 		}
 	}
 	return png.Encode(w, out)
@@ -85,5 +111,5 @@ func paletteImage(w http.ResponseWriter, r *http.Request) {
 		p[i] = "#" + s
 	}
 	w.Header().Set("Content-Type", "image/png")
-	_ = drawWolf(w, p, a)
+	_ = drawAnimal(w, p, a, q.Get("species"))
 }

@@ -10,14 +10,14 @@ const palettes={
 const validHex=/^#[0-9a-f]{6}$/i;
 let paletteDraft=[], editingDefault=false,editID,baselinePalette=[];
 const recoloured=new Map();
-function spriteURL(palette,appearance){
- const params=new URLSearchParams();
+function spriteURL(palette,appearance,species){
+ const params=new URLSearchParams();if(species&&species!=='wolf')params.set('species',species);
  if((palette||[]).length===7&&palette.every(v=>validHex.test(v)))for(const v of palette)params.append('rgb',v.slice(1));
  else if(appearance)params.set('appearance',appearance);
  return params.size?'/palette.png?'+params:'/wolves.png';
 }
 function spriteFor(r){
- const path=spriteURL(r.Palette,r.Appearance);
+ const path=spriteURL(r.Palette,r.Appearance,r.Species);
  if(!recoloured.has(path)){
    if(recoloured.size>=40)recoloured.delete(recoloured.keys().next().value);
    const image=new Image();image.src=path;recoloured.set(path,image);
@@ -40,6 +40,7 @@ function loadCustom(f){
  editID=f.ID;$('editname').value=f.Name;
  baselinePalette=f.Preferences?.[paletteKey]||[];
  $('paletteeditor').dataset.appearance=f.Appearance;
+ try{$('paletteeditor').dataset.species=JSON.parse(f.Preferences?.['digital-familiar/mind/1']?.[0]||'{}').Species||'wolf'}catch{}
  if(!$('paletteeditor').open||!paletteDraft.length)cancelPalette();
  $('deletefamiliar').dataset.name=f.Name;
 }
@@ -68,7 +69,7 @@ $('paletteeditor').querySelector('summary').onclick=()=>{if(!$('paletteeditor').
 let previewAt=0,previewTimer=0;
 $('paletteeditor').ontoggle=()=>{clearInterval(previewTimer);if(!$('paletteeditor').open)return;previewTimer=setInterval(()=>{
  if(!window.spriteMetaReady?.())return;
- const cv=$('colourpreview'),img=spriteFor({Palette:editingDefault?[]:paletteDraft,Appearance:$('paletteeditor').dataset.appearance});
+ const cv=$('colourpreview'),img=spriteFor({Palette:editingDefault?[]:paletteDraft,Appearance:$('paletteeditor').dataset.appearance,Species:$('paletteeditor').dataset.species});
  const c=cv.getContext('2d');if(!img)return;
  c.clearRect(0,0,cv.width,cv.height);c.imageSmoothingEnabled=false;
  const r=window.spriteMetaReady().states[previewAt%32<16?'walking':'being petted'];

@@ -25,12 +25,14 @@ public final class MainActivity extends Activity {
     private TextView status;
     private int tries;
     private boolean closed;
+    private ValueCallback<Uri[]> selectedImage;
+    private static final int CHOOSE_IMAGE=42;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         status = new TextView(this);
         status.setPadding(32, 48, 32, 32);
-        status.setText("Starting your familiar host…");
+        status.setText(Language.text("Starting your familiar host…","Der Gefährten-Host wird gestartet …"));
         setContentView(status);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -61,7 +63,16 @@ public final class MainActivity extends Activity {
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams parameters) {
+                if (selectedImage!=null) selectedImage.onReceiveValue(null);
+                selectedImage=cb;
+                Intent document=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                try { startActivityForResult(document,CHOOSE_IMAGE); return true; }
+                catch(RuntimeException failure) { selectedImage=null;cb.onReceiveValue(null);return true; }
+            }
+        });
+        web.getSettings().setAllowContentAccess(true);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return true;
@@ -71,7 +82,7 @@ public final class MainActivity extends Activity {
                     address.equals("https://github.com/DakotaWolfi/Digital-Familiar/releases") ||
                     address.equals("https://github.com/DakotaWolfi/Digital-Familiar/issues")) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW,request.getUrl())); }
-                    catch (android.content.ActivityNotFoundException e) { notice("No browser can open the project page."); }
+                    catch (android.content.ActivityNotFoundException e) { notice(Language.text("No browser can open the project page.","Kein Browser kann die Projektseite öffnen.")); }
                     return true;
                 }
                 return !address.startsWith(origin + "/");
@@ -93,9 +104,9 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void install(JSONObject endpoint) {
         if (!getPackageManager().canRequestPackageInstalls()) {
-            notice("Allow installs from Digital Familiar, then choose Install again.");
+            notice(Language.text("Allow installs from Digital Familiar, then choose Install again.","Erlaube die Installation aus Digital Familiar und wähle erneut Installieren."));
             try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName()))); }
-            catch (android.content.ActivityNotFoundException e) { notice("Installation from this app is restricted."); }
+            catch (android.content.ActivityNotFoundException e) { notice(Language.text("Installation from this app is restricted.","Die Installation aus dieser App ist eingeschränkt.")); }
             return;
         }
         probe.execute(() -> {
@@ -107,7 +118,7 @@ public final class MainActivity extends Activity {
                 PackageInfo current=pm.getPackageInfo(getPackageName(),flags);
                 if (incoming==null || !getPackageName().equals(incoming.packageName) ||
                     !new HashSet<>(Arrays.asList(signers(current))).equals(new HashSet<>(Arrays.asList(signers(incoming))))) {
-                    handler.post(() -> notice("Android certificate differs. Leave this app installed and follow the release migration instructions."));
+                    handler.post(() -> notice(Language.text("Android certificate differs. Leave this app installed and follow the release migration instructions.","Das Android-Zertifikat ist anders. Lass diese App installiert und folge der Migrationsanleitung.")));
                     return;
                 }
                 HostService.request(endpoint,"update-android-prepare","install");
@@ -117,9 +128,9 @@ public final class MainActivity extends Activity {
                     i.setClipData(ClipData.newRawUri("Verified package",uri));
                     i.putExtra(Intent.EXTRA_RETURN_RESULT,true);
                     try { startActivityForResult(i,41); }
-                    catch (RuntimeException e) { cancelInstall(); notice("Android could not open the package installer."); }
+                    catch (RuntimeException e) { cancelInstall(); notice(Language.text("Android could not open the package installer.","Android konnte das Installationsprogramm nicht öffnen.")); }
                 });
-            } catch (Exception e) { handler.post(() -> notice("Install blocked. Check About and settle any pending handovers first.")); }
+            } catch (Exception e) { handler.post(() -> notice(Language.text("Install blocked. Check About and settle any pending handovers first.","Installation blockiert. Prüfe die App-Informationen und schliesse laufende Übertragungen ab."))); }
         });
     }
     private void cancelInstall() {
@@ -131,11 +142,16 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
         if(code==41 && result!=RESULT_OK) cancelInstall();
+        if(code==CHOOSE_IMAGE && selectedImage!=null) {
+            selectedImage.onReceiveValue(result==RESULT_OK && data!=null && data.getData()!=null && "content".equals(data.getData().getScheme()) ?
+                new Uri[]{data.getData()} : null);
+            selectedImage=null;
+        }
     }
     private void retry() {
         if (closed) return;
         if (++tries > 32) {
-            status.setText("Host unavailable. Tap to restart the foreground host and reconnect.");
+            status.setText(Language.text("Host unavailable. Tap to restart the foreground host and reconnect.","Host nicht erreichbar. Tippe hier, um ihn neu zu starten und dich zu verbinden."));
             status.setOnClickListener(v -> {
                 tries=0; status.setOnClickListener(null);
                 startForegroundService(new Intent(this, HostService.class)); connect();
@@ -144,6 +160,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onDestroy() {
         closed=true; handler.removeCallbacksAndMessages(null); probe.shutdownNow();
+        if (selectedImage!=null) {selectedImage.onReceiveValue(null);selectedImage=null;}
         if (web!=null) { setContentView(status); web.destroy(); }
         super.onDestroy();
     }

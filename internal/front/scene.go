@@ -263,7 +263,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		a = w.Screens[m.Monitor]
 		target = a.point(f.Scene.X, f.Scene.Y, size)
 		speed = max(speed, math.Max(a.Right-a.Left, a.Bottom-a.Top)*.045)
-		moving = activity == "collecting" || activity == "carrying" || activity == "settling"
+		moving = activity == "collecting" || activity == "carrying" || activity == "settling" || activity == "exploring"
 	} else if other, ok := w.Others[f.Scene.Partner]; ok && f.Scene.Session != "" && activity != "sleeping" && activity != "resting" && activity != "sitting" && activity != "recalling a memory" {
 		side := 1.0
 		if f.ID < f.Scene.Partner {
@@ -372,7 +372,8 @@ func (m motion) source(x, y int) (pose, int) {
 	}
 	return poses.States[poseOf(m.Pose, "")], m.Frame
 }
-func (m motion) opaque(x, y, size int) bool {
+func (m motion) opaque(x, y, size int) bool { return m.opaqueSpecies(x, y, size, "wolf") }
+func (m motion) opaqueSpecies(x, y, size int, species string) bool {
 	if size < 1 || x < 0 || y < 0 || x >= size || y >= size {
 		return false
 	}
@@ -381,7 +382,7 @@ func (m motion) opaque(x, y, size int) bool {
 		sx = poses.Size - 1 - sx
 	}
 	v, n := m.source(sx, sy)
-	_, _, _, alpha := sheet.At(n*poses.Size+sx, v.Row*poses.Size+sy).RGBA()
+	alpha := animalPixel(n*poses.Size+sx, v.Row*poses.Size+sy, familiar.Palette{}, "", species).A
 	return alpha != 0
 }
 func hit(state string, frame, x, y, size int, right bool) bool {

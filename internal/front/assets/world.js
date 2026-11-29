@@ -1,7 +1,7 @@
 'use strict';
 
 let worldData;
-const buildNames={den:'Personal den',bed:'Sleeping bed',chest:'Storage chest',workbench:'Electronics workbench',ornament:'Garden ornament',shelter:'Shared shelter',led:'LED decoration',radio:'Toy radio',circuit:'Circuit board',robot:'Robot toy',sign:'Illuminated sign'};
+const buildNames={pillow:'Pillow','nap cushion':'Nap cushion',nest:'Nest',blanket:'Blanket',corner:'Sleeping corner',mosaic:'Pixel mosaic',den:'Personal den',bed:'Sleeping bed',chest:'Storage chest',workbench:'Electronics workbench',ornament:'Garden ornament',shelter:'Shared shelter',led:'LED decoration',radio:'Toy radio',circuit:'Circuit board',robot:'Robot toy',sign:'Illuminated sign'};
 function pos() {return {X:Number($('worldx').value),Y:Number($('worldy').value)}}
 function chooseOptions(sel,rows){
  const saved=sel.value;
@@ -13,10 +13,16 @@ async function workspace(fill=false){
  worldData=await call('world',{ID:focus||'',Value:'list'});
  const {Projects,Objects,Inventory,Recipes,Settings}=worldData;
  const all=[...(Objects||[]),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
- chooseOptions($('worlditems'),all.map(t=>[t.ID,t.Name+' · '+t.State+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
+ chooseOptions($('worlditems'),all.map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
  chooseOptions($('inventory'),(Inventory||[]).map(t=>[t.ID,t.Name]));
- chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,p.Name+' · '+(p.Finished?'complete':p.Paused?'paused':p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
+ chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,tr(p.Name)+' · '+(p.Finished?'complete':p.Paused?'paused':p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
  chooseOptions($('recipe'),Object.entries(buildNames).map(([k,n])=>[k,n]));
+ if($('fetchplayers')){
+  const past=new Set([...$('fetchplayers').selectedOptions].map(o=>o.value));
+  const host=fleet?.Online?.find(s=>s.Residents?.some(r=>r.ID===focus));
+  chooseOptions($('fetchplayers'),(host?.Residents||[]).filter(r=>r.ID!==focus).map(r=>[r.ID,r.Name]));
+  for(const o of $('fetchplayers').options)o.selected=past.has(o.value);
+ }
  chooseOptions($('helper'),(fleet?.Online?.flatMap(s=>s.Residents||[])||[]).filter(r=>r.ID!==focus).map(r=>[r.ID,r.Name]));
  $('personalworld').hidden=!focus;
  $('worldsummary').textContent=Settings.Paused?'Simulation paused':(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
@@ -36,12 +42,12 @@ function setBuildInfo(){
  const r=worldData?.Recipes?.[$('recipe').value];
  const recipe=p?worldData.Recipes[p.Kind]:r;
  const lines=[];
- if(p)lines.push(p.Name+' · '+(p.Finished?'complete':p.Paused?'paused':recipe.Stages[p.Stage]?.Name||'finishing')+' · '+p.X+', '+p.Y);
+ if(p)lines.push(tr(p.Name)+' · '+(p.Finished?'complete':p.Paused?'paused':recipe.Stages[p.Stage]?.Name||'finishing')+' · '+p.X+', '+p.Y);
  if(recipe){
   if(recipe.Workshop)lines.push('Requires a completed electronics workbench.');
   recipe.Stages.forEach((stage,i)=>{
    const content=Object.entries(stage.Materials).map(([k,n])=>k+' '+(p?.Stage===i?(p.Used?.[k]||0)+'/':'')+n).join(', ');
-   lines.push(stage.Name+' · '+content);
+   lines.push(tr(stage.Name)+' · '+content);
   });
  }
  $('projectdetail').textContent=lines.join('\n');
@@ -119,7 +125,8 @@ setInterval(()=>{
  if($('worldview').open&&!document.hidden&&!document.activeElement?.matches('input,select,textarea'))workspace().catch(()=>{});
 },3300);
 window.drawWorldObject=function(c,t,x,y,ticks){
- if(t.Hidden||t.State==='stored'||t.State==='carried')return;
+ if(t.Hidden||t.State==='stored'||t.State==='carried'||t.State==='buried')return;
+ if(typeof pixelArt==='function'&&pixelArt(c,t,x,y,t.Structure?32:16))return;
  c.save();c.translate(x,y);
  if(t.Structure){
   const box=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
@@ -150,12 +157,12 @@ window.drawWorldObject=function(c,t,x,y,ticks){
 }
 
 const mapCanvas=$('worldmap');
-let mapDrag;
+let mapDrag,mapHover;
 function worldPoints(){
  return [
   ...(worldData?.Objects||[]),
-  ...(worldData?.Projects||[]).map(p=>({...p,Structure:true,Progress:p.Finished?100:Math.min(99,100*p.Stage/worldData.Recipes[p.Kind].Stages.length)}))
- ].filter(t=>!t.Hidden&&t.State!=='stored'&&t.State!=='carried');
+  ...(worldData?.Projects||[]).map(p=>({...p,Structure:true,Texture:p.Decoration?.[0]?p.Decoration[0].Size+':'+p.Decoration[0].RGB:'',Progress:p.Finished?100:Math.min(99,100*p.Stage/worldData.Recipes[p.Kind].Stages.length)}))
+ ].filter(t=>!t.Hidden&&t.State!=='stored'&&t.State!=='carried'&&t.State!=='buried');
 }
 function mapPoint(ev){
  const r=mapCanvas.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width*mapCanvas.width,y=(ev.clientY-r.top)/r.height*mapCanvas.height;
@@ -171,6 +178,11 @@ function renderWorldMap(){
    c.strokeStyle='#4b6a5a';c.beginPath();c.ellipse(x,y+3,t.Structure?27:14,t.Structure?24:13,0,0,Math.PI*2);c.stroke();
   }
   window.drawWorldObject?.(c,t,x,y,performance.now());
+  const labelMode=$('ownerlabels')?.value;
+  if(t.OwnerLabel&&(labelMode==='always'||labelMode==='selected'&&t.ID===$('worlditems').value||labelMode==='hover'&&t.ID===mapHover)){
+   c.font='12px system-ui';const label=t.OwnerLabel.slice(0,54),lw=Math.min(w-6,c.measureText(label).width+10),lx=Math.max(3,Math.min(w-lw-3,x-lw/2)),ly=Math.max(3,Math.min(h-19,y+14));
+   c.fillStyle='#eff7e9';c.fillRect(lx,ly,lw,16);c.fillStyle='#284339';c.fillText(label,lx+5,ly+12,lw-10);
+  }
  }
 }
 mapCanvas.onpointerdown=e=>{
@@ -183,7 +195,11 @@ mapCanvas.onpointerdown=e=>{
  }else{$('worldx').value=p.X;$('worldy').value=p.Y;}
 };
 mapCanvas.onpointermove=e=>{
- if(mapDrag){Object.assign(mapDrag,mapPoint(e));renderWorldMap();}
+ if(mapDrag){Object.assign(mapDrag,mapPoint(e));renderWorldMap();return;}
+ if($('ownerlabels')?.value==='hover'){
+  const p=mapPoint(e);
+  mapHover=worldPoints().find(o=>Math.hypot(o.X-p.X,o.Y-p.Y)<70)?.ID;renderWorldMap();
+ }
 };
 mapCanvas.onpointerup=async()=>{
  if(!mapDrag)return;

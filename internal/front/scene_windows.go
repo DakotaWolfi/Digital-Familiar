@@ -5,9 +5,11 @@ package front
 import (
 	"collar.pet/familiar/internal/familiar"
 	"fmt"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 func scalePet(win uintptr) int {
@@ -36,7 +38,7 @@ func (d *desk) petMenu(p *companion) {
 	defer api(user, "DestroyMenu", m)
 	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…", "Hide this familiar", "Send to pen"}
 	for i, s := range entries {
-		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(s)))
+		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(d.tr(s))))
 	}
 	var pt point
 	api(user, "GetCursorPos", ptr(&pt))
@@ -70,7 +72,7 @@ func (d *desk) pixelsFor(p *companion) []byte {
 	state := poseOf(p.motion.Pose, p.f.Emotion)
 	v := poses.States[state]
 	frame := p.motion.Frame % v.Frames
-	key := fmt.Sprintf("%s/%d/%s/%v", state, frame, p.f.Appearance, p.f.Palette)
+	key := fmt.Sprintf("%s/%d/%s/%s/%v", state, frame, p.f.Species, p.f.Appearance, p.f.Palette)
 	if p.motion.Previous != "" {
 		key += fmt.Sprintf("/%s/%d/%d", p.motion.Previous, p.motion.PreviousFrame, p.motion.Mix)
 	}
@@ -82,7 +84,7 @@ func (d *desk) pixelsFor(p *companion) []byte {
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 32; x++ {
 			v, n := p.motion.source(x, y)
-			rgb := wolfPixel(n*32+x, v.Row*32+y, p.f.Palette, a)
+			rgb := animalPixel(n*32+x, v.Row*32+y, p.f.Palette, a, p.f.Species)
 			if rgb.A == 0 {
 				rgb.R, rgb.G, rgb.B = 255, 0, 255
 			}
@@ -122,6 +124,12 @@ func (d *desk) paintPet(win uintptr) {
 	}
 	pixels := d.pixelsFor(p)
 	api(gdi, "StretchDIBits", dc, uintptr(x), 0, uintptr(width), uintptr(s), 0, 0, 32, 32, ptr(&pixels[0]), ptr(&info), 0, 0xcc0020)
+	if p.motion.Pose == "digging" && p.f.Scene.DirtParticles {
+		for i := 0; i < 5; i++ {
+			x, y := int32(s*(4+i*3)/32), int32(s*(19+(i+p.motion.Frame)%4)/32)
+			fill(dc, rect{x, y, x + 2, y + 2}, 0x527b96)
+		}
+	}
 	if t := p.f.Scene.Carry; t != nil {
 		paintObject(dc, p.carryRect(), *t)
 	}
@@ -160,7 +168,13 @@ func (d *desk) animate() {
 	var pt point
 	api(user, "GetCursorPos", ptr(&pt))
 	cursor := spot{float64(pt.X), float64(pt.Y)}
+	d.bubbleBoxes = d.bubbleBoxes[:0]
+	ordered := make([]*companion, 0, len(d.pets))
 	for _, p := range d.pets {
+		ordered = append(ordered, p)
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].f.ID < ordered[j].f.ID })
+	for _, p := range ordered {
 		if !p.leaving.IsZero() && now.After(p.leaving) {
 			d.removePet(p)
 			continue
@@ -218,13 +232,16 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	speech := p.words
 	if now.After(p.until) {
 		speech = ""
-		if p.f.Scene.SpokenAt > now.Unix()-8 {
+		if p.f.Scene.SpokenAt > now.Unix()-readingTime(p.f.Scene.Speech) && p.f.SpeechMode != "disabled" {
 			speech = p.f.Scene.Speech
 		}
 	}
 	label := ""
 	if mode == "always" || mode == "changes" && now.Sub(p.changed) < 5*time.Second || mode == "hover" && hover {
-		label = p.f.Name + " · " + activity
+		label = p.f.Name + " · " + d.tr(activity)
+	}
+	if p.f.SpeechMode == "disabled" {
+		speech = ""
 	}
 	if mode == "hidden" {
 		label = ""
@@ -265,7 +282,13 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 		p.lines = wrapText(label, max(1, width-pad*2), measure)
 		lineH := max(15, p.size/4)
 		if len(p.lines)*lineH+2*pad > min(int(work.B-work.T)/2, 8*lineH) {
-			p.lines = []string{p.f.Name, "Open the familiar window", "to read the full memory."}
+			capacity := max(1, min(8, (int(work.B-work.T)/2-2*pad)/lineH))
+			p.lines = p.lines[:min(capacity, len(p.lines))]
+			p.lines[len(p.lines)-1] = p.lines[len(p.lines)-1] + "…"
+			for measure(p.lines[len(p.lines)-1]) > width-pad*2 && len([]rune(p.lines[len(p.lines)-1])) > 1 {
+				r := []rune(p.lines[len(p.lines)-1])
+				p.lines[len(p.lines)-1] = string(r[:len(r)-2]) + "…"
+			}
 		}
 		p.bw = 2 * pad
 		for _, l := range p.lines {
@@ -282,8 +305,23 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	if y < int(work.T) {
 		y = min(int(work.B)-p.bh, p.y+p.size)
 	}
+	candidate := rect{int32(x), int32(y), int32(x + p.bw), int32(y + p.bh)}
+	for _, existing := range d.bubbleBoxes {
+		if candidate.L < existing.R && candidate.R > existing.L && candidate.T < existing.B && candidate.B > existing.T {
+			y = max(int(work.T), int(existing.T)-p.bh-3)
+			candidate.T, candidate.B = int32(y), int32(y+p.bh)
+		}
+	}
+	d.bubbleBoxes = append(d.bubbleBoxes, candidate)
+	alpha := uintptr(245)
+	if speech != "" && p.f.Scene.SpokenAt > 0 {
+		elapsed := now.UnixMilli() - p.f.Scene.SpokenAt*1000
+		alpha = uintptr(max(115, min(245, 115+int(elapsed)*130/300)))
+	}
+	api(user, "SetLayeredWindowAttributes", p.bubble, 0, alpha, 2)
 	api(user, "SetWindowPos", p.bubble, 0, uintptr(x), uintptr(y), uintptr(p.bw), uintptr(p.bh), 0x54)
 }
+func readingTime(s string) int64 { return int64(max(5, min(28, 3+utf8.RuneCountInString(s)/15))) }
 func paintBubble(hwnd uintptr, p *companion) {
 	var ps paint
 	dc := api(user, "BeginPaint", hwnd, ptr(&ps))
@@ -323,7 +361,7 @@ func (p *companion) carryRect() rect {
 	return rect{x, y, x + n, y + n}
 }
 func (p *companion) opaque(x, y int) bool {
-	if p.motion.opaque(x, y, p.size) {
+	if p.motion.opaqueSpecies(x, y, p.size, p.f.Species) {
 		return true
 	}
 	if t := p.f.Scene.Carry; t != nil {

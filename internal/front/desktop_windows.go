@@ -20,6 +20,7 @@ import (
 
 	legal "collar.pet/familiar"
 	"collar.pet/familiar/internal/familiar"
+	"collar.pet/familiar/internal/locale"
 	"collar.pet/familiar/internal/update"
 )
 
@@ -125,6 +126,8 @@ type result struct {
 	refresh     bool
 }
 type desk struct {
+	bubbleBoxes                   []rect
+	language                      string
 	blink                         int64
 	pen                           uintptr
 	drag                          desktopDrag
@@ -164,12 +167,13 @@ const (
 func send(h uintptr, m uint32, w, l uintptr) uintptr {
 	return api(user, "SendMessageW", h, uintptr(m), w, l)
 }
-func setText(h uintptr, s string) { api(user, "SetWindowTextW", h, ptr(u(s))) }
+func setText(h uintptr, s string)    { api(user, "SetWindowTextW", h, ptr(u(s))) }
+func (d *desk) tr(key string) string { return locale.Text(d.language, key) }
 func (d *desk) button(label string, id, x, y, w int) {
 	d.control("BUTTON", label, id, x, y, w, 34, 0x10000)
 }
 func (d *desk) control(class, label string, id, x, y, w, h int, style uintptr) uintptr {
-	win := api(user, "CreateWindowExW", 0, ptr(u(class)), ptr(u(label)), 0x50000000|style, uintptr(x), uintptr(y), uintptr(w), uintptr(h), d.main, uintptr(id), d.instance, 0)
+	win := api(user, "CreateWindowExW", 0, ptr(u(class)), ptr(u(d.tr(label))), 0x50000000|style, uintptr(x), uintptr(y), uintptr(w), uintptr(h), d.main, uintptr(id), d.instance, 0)
 	send(win, 0x30, api(gdi, "GetStockObject", 17), 1)
 	return win
 }
@@ -484,7 +488,7 @@ func (d *desk) update(r result) {
 		for _, p := range d.pets {
 			if p.f.ID == r.pet {
 				p.words = r.speech
-				p.until = time.Now().Add(8 * time.Second)
+				p.until = time.Now().Add(time.Duration(readingTime(r.speech)) * time.Second)
 			}
 		}
 		d.lastPoll = time.Time{}
@@ -535,6 +539,7 @@ func (d *desk) update(r result) {
 	}
 	old := d.local
 	d.local = *r.local
+	d.language = r.local.Language
 	send(d.combo, 0x14b, 0, 0)
 	d.menu = nil
 	for _, s := range r.fleet.Online {
@@ -856,6 +861,10 @@ func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 	d.main = api(user, "CreateWindowExW", 0, ptr(u("Familiar.Main")), ptr(u("Digital Familiar")), 0x00ca0000, 0x80000000, 0x80000000, 615, 305, 0, 0, d.instance, 0)
 	if d.main == 0 {
 		return fmt.Errorf("desktop window creation failed")
+	}
+	var initial familiar.Summary
+	if d.request(familiar.Command{Action: "status"}, &initial) == nil {
+		d.language = initial.Language
 	}
 	d.configureMain()
 	go d.placeLoop()

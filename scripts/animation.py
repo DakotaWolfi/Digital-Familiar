@@ -13,7 +13,7 @@ states = {
     'thinking': 420, 'recalling a memory': 550, 'playing': 140, 'greeting': 180,
     'being petted': 230, 'happy': 220, 'excited': 130, 'curious': 270,
     'confused': 330, 'stretching': 290, 'waking up': 370, 'migrating': 200,
-    'arriving': 215, 'held': 155, 'held cautious': 185, 'held sleepy': 215, 'landing': 210,
+    'arriving': 215, 'held': 155, 'held cautious': 185, 'held sleepy': 215, 'landing': 210, 'digging': 160, 'eating': 245,
 }
 ink=colors['k']
 marks={'sleeping':['111','..1','.1.','111'], 'thinking':['1.1.1'],
@@ -66,6 +66,15 @@ def frame(state,n):
                 if y==10 and ch=='k' and x in (7,12):
                     if state=='held sleepy':yy+=1
                     if state=='held cautious':xx+=(-1 if x>10 else 1)
+            elif state=='digging':
+                if y<=12 and x<=16:
+                    yy+=3+(n%2)*2
+                    xx-=n%2
+                if y>=16 and x<17:
+                    xx-=((n+int(x/3))%3)
+                    yy+=n%2
+            elif state=='eating':
+                if y<=12 and x<=16: yy+=n%2*2+3
             elif state=='landing':
                 if n==0:yy-=2
                 if n in (1,2):
@@ -82,15 +91,63 @@ def frame(state,n):
     for y,ln in enumerate(icon):
         for x,ch in enumerate(ln):
             if ch=='1':put(24+x,1+y+(n//2), (219,129,144,255) if state in ('happy','being petted') else (94,171,170,255))
+    if state=='eating':
+        for x,y in ((6,19),(7,18),(8,19)):
+            put(x,y,(182,126,72,255))
     return pixels, mask
-sheet=[];masks=[];meta={}
-for row,(state,timing) in enumerate(states.items()):
-    frames=[frame(state,n) for n in range(4)]
-    meta[state]={'row':row,'frames':4,'ms':timing,'fallback':'standing'}
-    for y in range(32):
-        sheet.append(b'\0'+b''.join(bytes(p) for f,_ in frames for p in f[y]))
-        masks.append(b'\0'+b''.join(bytes(p) for _,f in frames for p in f[y]))
-raw=b''.join(sheet);w,h=128,len(sheet)
-(root/'wolves.png').write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw,9))+chunk(b'IEND',b''))
-(root/'regions.png').write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(masks),9))+chunk(b'IEND',b''))
+def species_frame(species,state,n):
+    original,regions=frame(state,n)
+    if species=='wolf':return original,regions
+    image=[[(0,0,0,0) for _ in range(32)] for _ in range(32)]
+    mask=[[(0,0,0,255) for _ in range(32)] for _ in range(32)]
+    tones={
+        'cat':[(100,127,147),(57,83,106),(227,214,187),(213,137,137),(64,92,115),(232,205,145),(250,192,105)],
+        'fox':[(206,113,63),(143,67,46),(251,224,174),(217,132,118),(82,61,62),(251,232,196),(103,137,71)],
+        'dragon':[(83,157,127),(58,104,102),(227,210,122),(165,104,140),(59,108,101),(169,213,135),(248,183,93)]
+    }[species]
+    def put(x,y,tone,reg):
+        if 0<=x<32 and 0<=y<32:
+            image[y][x],mask[y][x]=tone,(reg,0,0,255)
+    for y,row in enumerate(original):
+        for x,t in enumerate(row):
+            if not t[-1]:continue
+            reg=regions[y][x][0]
+            if species=='cat' and x>=21 and y>12:continue
+            if species=='dragon' and x>=24 and y>13:continue
+            if species in ('cat','fox') and reg in (1,2,4) and x<=15 and y<10:
+                dy=2 if species=='fox' else 1
+            else:dy=0
+            shift=(1 if x<10 and y>=10 and y<=14 else 0) if species=='cat' else 0
+            put(x+shift,y-dy,(*tones[reg-1],255) if reg else t,reg)
+    for y,row in enumerate(image):
+        if y<10:continue
+        alpha=[x for x in range(18,26) if row[x][-1]]
+        if not alpha:continue
+        bx=max(alpha)
+        if species=='cat' and y in (14,15,16,17):
+            for i in range(8):
+                px=bx+i
+                py=y-(i*i)//14+(n%2)
+                if i<5 or y in (15,16):put(px,py,(*tones[0 if i<6 else 5],255),1 if i<6 else 6)
+        if species=='dragon' and y in (13,14,15,16):
+            for i in range(4):put(bx+i,y+(i//2),(*tones[5 if i==3 else 1],255),6 if i==3 else 2)
+    if species=='dragon' and state not in ('sleeping','lying down','held sleepy'):
+        for i in range(10):
+            for j in range(max(0,6-abs(i-6))):
+                put(14+i,14-j+(n%2 if state in ('playing','running','digging') else 0),(*tones[1 if j==0 else 3],255),2 if j==0 else 4)
+    return image,mask
+
+def png_file(path,rows,w):
+    path.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',w,len(rows),8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows),9))+chunk(b'IEND',b''))
+
+meta={state:{'row':row,'frames':4,'ms':timing,'fallback':'standing'} for row,(state,timing) in enumerate(states.items())}
+for species in ('wolf','cat','fox','dragon'):
+    sheet=[];masks=[]
+    for state in states:
+        frames=[species_frame(species,state,n) for n in range(4)]
+        for y in range(32):
+            sheet.append(b'\0'+b''.join(bytes(p) for f,_ in frames for p in f[y]))
+            masks.append(b'\0'+b''.join(bytes(p) for _,f in frames for p in f[y]))
+    png_file(root/('wolves.png' if species=='wolf' else species+'.png'),sheet,128)
+    png_file(root/('regions.png' if species=='wolf' else species+'-regions.png'),masks,128)
 (root/'animations.json').write_text(json.dumps(dict(size=32,states=meta,aliases=aliases),indent=2)+'\n')

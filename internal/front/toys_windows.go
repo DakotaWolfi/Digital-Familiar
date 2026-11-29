@@ -4,8 +4,11 @@ package front
 
 import (
 	"collar.pet/familiar/internal/familiar"
+	"encoding/hex"
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -26,7 +29,7 @@ func (d *desk) syncToys() {
 	active := map[string]familiar.Toy{}
 	if d.mode() == "free" || d.mode() == "pen" {
 		for _, t := range d.local.Objects {
-			if !t.Hidden && t.State != "stored" && t.State != "carried" {
+			if !t.Hidden && t.State != "stored" && t.State != "carried" && t.State != "buried" {
 				active[t.ID] = t
 			}
 		}
@@ -156,7 +159,10 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 	return 0, false
 }
 func (d *desk) inspectToy(t familiar.Toy) {
-	text := fmt.Sprintf("%s\n%s. World position %d × %d.\n", t.Name, t.State, t.X, t.Y)
+	text := fmt.Sprintf("%s\n%s. %d × %d.\n", d.tr(t.Name), d.tr(t.State), t.X, t.Y)
+	if t.OwnerLabel != "" {
+		text += d.tr("Owner labels") + ": " + t.OwnerLabel + "\n"
+	}
 	if t.Structure {
 		text += fmt.Sprintf("Construction progress %d%%.", t.Progress)
 	} else if t.Material != "" {
@@ -177,7 +183,7 @@ func (d *desk) toyMenu(t familiar.Toy) {
 		action = "unlock"
 	}
 	for i, s := range []string{"Inspect", lock, "Hide from view", "Store object", "Remove virtual object…", "Open workspace…"} {
-		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(s)))
+		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(d.tr(s))))
 	}
 	var p point
 	api(user, "GetCursorPos", ptr(&p))
@@ -200,6 +206,10 @@ func (d *desk) toyMenu(t familiar.Toy) {
 }
 
 func paintObject(dc uintptr, box rect, t familiar.Toy) {
+	if paintPixels(dc, box, t) {
+		return
+	}
+
 	s := box.R - box.L
 	block := func(x, y, w, h int32, c uintptr) {
 		fill(dc, rect{box.L + x*s/16, box.T + y*s/16, box.L + (x+w)*s/16, box.T + (y+h)*s/16}, c)
@@ -216,6 +226,9 @@ func paintObject(dc uintptr, box rect, t familiar.Toy) {
 func objectOpaque(t familiar.Toy, size, x, y int) bool {
 	if size <= 0 || x < 0 || y < 0 || x >= size || y >= size {
 		return false
+	}
+	if t.Kind == "pixel" || t.Texture != "" {
+		return x >= size/8 && x < 7*size/8 && y >= size/8 && y < 7*size/8
 	}
 	hit := false
 	drawObject(t, func(l, top, w, h int32, _ uintptr) {
@@ -308,4 +321,36 @@ func drawObject(t familiar.Toy, block func(x, y, w, h int32, c uintptr), ellipse
 	if t.Locked {
 		block(11, 2, 3, 4, 0x72cfe7)
 	}
+}
+
+func paintPixels(dc uintptr, box rect, t familiar.Toy) bool {
+	n, raw := t.PixelSize, t.Pixels
+	if t.Texture != "" {
+		size, texture, _ := strings.Cut(t.Texture, ":")
+		n, _ = strconv.Atoi(size)
+		raw = texture
+	}
+	if n < 4 || n > 32 || len(raw) != n*n*6 {
+		return false
+	}
+	data, e := hex.DecodeString(raw)
+	if e != nil {
+		return false
+	}
+	size := box.R - box.L
+	border := size / 8
+	w := size - 2*border
+	k := min(n, 12)
+	for y := 0; y < k; y++ {
+		for x := 0; x < k; x++ {
+			i := 3 * (y*n/k*n + x*n/k)
+			r, g, b := data[i], data[i+1], data[i+2]
+			if r == 255 && b == 255 && g == 0 {
+				b = 254
+			}
+			top, left := box.T+border, box.L+border
+			fill(dc, rect{left + int32(x)*w/int32(k), top + int32(y)*w/int32(k), left + int32(x+1)*w/int32(k), top + int32(y+1)*w/int32(k)}, uintptr(r)|uintptr(g)<<8|uintptr(b)<<16)
+		}
+	}
+	return true
 }
