@@ -523,7 +523,15 @@ var monitorCB = syscall.NewCallback(func(mon, dc, rc, data uintptr) uintptr {
 func (d *desk) syncPets() {
 	d.syncToys()
 	have := map[string]bool{}
+	retired := map[string]bool{}
+	for _, marker := range d.local.Deletions {
+		retired[marker.ID] = true
+	}
 	for _, p := range d.pets {
+		if retired[p.f.ID] {
+			d.removePet(p)
+			continue
+		}
 		found := false
 		for _, r := range d.local.Residents {
 			if r.ID == p.f.ID {

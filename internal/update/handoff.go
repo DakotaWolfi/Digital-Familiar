@@ -27,8 +27,11 @@ func Selected(dir, fallback string) string {
 		return fallback
 	}
 	var p Plan
-	if json.Unmarshal(b, &p) != nil || (p.Old != fallback && p.Root != fallback) {
+	if json.Unmarshal(b, &p) != nil || (p.Old != fallback && p.Root != fallback && filepath.Dir(p.Root) != filepath.Dir(fallback)) {
 		return fallback
+	}
+	if filepath.Base(fallback) == "Familiar.exe" {
+		p.Next = filepath.Join(filepath.Dir(p.Next), "Familiar.exe")
 	}
 	if _, e = os.Stat(p.Next); e != nil {
 		return fallback
@@ -48,7 +51,22 @@ func SaveSelection(p Plan) error {
 		}
 	}
 	b, _ := json.Marshal(Plan{Old: p.Old, Root: root, Next: p.Next})
-	return os.WriteFile(activeFile(p.Directory), b, 0600)
+	f, e := os.CreateTemp(p.Directory, ".active-update-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	if _, e = f.Write(b); e == nil {
+		e = f.Sync()
+	}
+	c := f.Close()
+	if e != nil {
+		return e
+	}
+	if c != nil {
+		return c
+	}
+	return os.Rename(f.Name(), activeFile(p.Directory))
 }
 func StagePlan(p Plan, stage string) (string, error) {
 	if runtime.GOOS == "windows" {

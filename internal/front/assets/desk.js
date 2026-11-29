@@ -19,7 +19,7 @@ function petName(id){for(const s of fleet?.Online||[])for(const f of s.Residents
 function wire(id,fn){$(id).onclick=async()=>{const b=$(id);b.disabled=true;$('notice').textContent='';try{await fn()}catch(e){$('notice').textContent=e.message}finally{b.disabled=false}}}
 async function refresh(){[local,fleet]=await Promise.all([call('status'),call('fleet')]);$('host').textContent=local.Host.Name+' · '+local.Current+' local resident'+(local.Current===1?'':'s')+' · '+(local.Draining?'arrivals paused':local.Available+' slots available');const cards=$('cards');cards.replaceChildren();const devices=$('devices');devices.replaceChildren();
  for(const s of fleet.Online){const hw=s.Hardware;devices.append(node('div',s.Host.Name+' · '+s.Host.Role+' · '+s.Current+'/'+s.Capacity+' residents · '+s.Available+' free · '+hw.Arch+' · '+hw.FreeRAMMiB+' MiB available · tier '+s.Performance.Tier+(hw.BatteryPercent>=0?' · '+hw.BatteryPercent+'% battery':''),'device'));
- for(const f of s.Residents||[]){const tile=node('div',undefined,'card');const img=node('img');img.src=spriteURL(f.Palette,f.Appearance);img.alt='';img.className='face'; img.hidden=true;const face=node('span');face.className='face portrait';face.style.backgroundImage='url('+img.src+')';tile.append(face);const label=node('label');const sel=node('input');sel.type='checkbox';sel.checked=selections.has(f.ID);sel.onchange=()=>sel.checked?selections.add(f.ID):selections.delete(f.ID);label.append(sel,document.createTextNode(' '+f.Name));tile.append(label,node('span',(s.Host.ID===local.Host.ID?'Lives here':'Remote on '+s.Host.Name)+' · '+f.Activity,'where'));
+ for(const f of s.Residents||[]){const tile=node('div',undefined,'card');const face=node('span');face.className='face portrait';face.style.backgroundImage='url('+spriteURL(f.Palette,f.Appearance)+')';tile.append(face);const label=node('label');const sel=node('input');sel.type='checkbox';sel.checked=selections.has(f.ID);sel.onchange=()=>sel.checked?selections.add(f.ID):selections.delete(f.ID);label.append(sel,document.createTextNode(' '+f.Name));tile.append(label,node('span',(s.Host.ID===local.Host.ID?'Lives here':'Remote on '+s.Host.Name)+' · '+f.Activity,'where'));
  const detail=node('button','Interact');detail.onclick=()=>{const href=location.origin+'/?id='+encodeURIComponent(f.ID)+'#key='+encodeURIComponent(key);if(/Android/i.test(navigator.userAgent))location.assign(href);else window.open(href,'familiar_'+f.ID)};tile.append(detail);
  const wrap=node('label','Travel destination');const dest=node('select');option(dest,'','Physical collar');for(const v of fleet.Online)option(dest,v.Host.ID,v.Host.Name+(v.Draining?' · paused':v.Available<1?' · check capacity':''));for(const v of fleet.Offline||[]){option(dest,v.ID,v.Name+' · unreachable');dest.lastChild.disabled=true;}dest.value=chosen.get(f.ID)||'';dest.onchange=()=>chosen.set(f.ID,dest.value);wrap.append(dest);tile.append(wrap);cards.append(tile)
  }}for(const v of fleet.Offline||[])devices.append(node('div',v.Name+' · offline','device'));
@@ -29,7 +29,7 @@ async function refresh(){[local,fleet]=await Promise.all([call('status'),call('f
 }
 function selected(){const ids=[...selections];if(!ids.length)throw Error('Select a familiar first.');return ids}
 wire('refresh',refresh);wire('new',async()=>{const n=prompt('Familiar name');if(n){await call('create',{Name:n});await refresh()}});
-function pelt(appearance){const a=(appearance||'').toLowerCase();if(/red|copper|rust|amber/.test(a))return 'rust';if(/dark|black|night/.test(a))return 'night';if(/white|snow/.test(a))return 'snow';return 'silver'}
+
 wire('persona',async()=>{await call('persona',{ID:focus,Text:$('personality').value});await refresh()});
 wire('remember',async()=>{await call('remember',{ID:focus,Text:$('discovery').value,Value:$('visibility').value});$('discovery').value='';await refresh()});
 wire('summarise',async()=>{await call('summarise',{ID:focus});await refresh()});
@@ -64,3 +64,7 @@ wire('invite',async()=>{$('paircode').value=JSON.stringify(await call('invite'))
 wire('loadcfg',async()=>{$('settings').value=JSON.stringify(await call('config'),null,2)});wire('savecfg',async()=>{await call('configure',{Settings:JSON.parse($('settings').value)});await refresh();$('notice').textContent='Settings saved.'});
 if(location.hash==="#network")$("network").open=true;
 refresh().catch(e=>$('notice').textContent=e.message);
+
+setInterval(()=>{
+ if(!focus&&!document.hidden&&!document.activeElement?.matches('input, select, textarea, button')&&!$('deletedialog')?.open)refresh().catch(()=>{});
+},5000);

@@ -2,11 +2,11 @@
 
 A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a headless sanctuary. Each host can run several residents. A familiar carries its identity, relationships, memories, appearance and schedule when it moves. Any paired owner device can call it home.
 
-## Download v0.2.0
+## Download v0.2.1
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.0/Digital-Familiar-0.2.0-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.0/Digital-Familiar-0.2.0-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.0/Digital-Familiar-0.2.0-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.0/SHA256SUMS)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.1/Digital-Familiar-0.2.1-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.1/Digital-Familiar-0.2.1-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.1/Digital-Familiar-0.2.1-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.1/SHA256SUMS)
 
-**Upgrading from v0.1.0?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living installs alongside the old phone app. Keep the old Android data and its home identity. [Upgrade and return a phone-born familiar](docs/upgrade.md)
+**Upgrading an existing installation?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living can coexist with the original v0.1 app. If upgrading an existing Living installation with a different signer, move its residents to another trusted host first. [Upgrade and return a phone-born familiar](docs/upgrade.md)
 
 ## Run it
 
@@ -27,6 +27,12 @@ Windows runs without a separate installation of Go, Python or an AI engine. The 
 4. Select the familiar and choose **Interact** to set a destination or talk to it. **Return Home** is available from a paired device even if it has zero residents.
 
 Invitations expire in ten minutes. Pairing uses the permanent host identity in the invitation. Enter an explicit reachable address with the invitation when multicast is unavailable. A paired device can learn a route from an existing authenticated connection. Use **Network diagnostics** to test both directions and copy a redacted report. The default migration port is TCP 47440; Android Living beside the original uses 47442. Discovery supports signed DNS-SD on UDP 5353 and compatible IPv4 beacons on UDP 47441. [Network troubleshooting](docs/troubleshooting.md)
+
+## Customise and update
+
+Open **Familiar settings** to rename, choose seven colour regions, or delete a familiar with typed confirmation. A private optional backup and a signed deletion marker are kept on the authoritative host.
+
+Open **About Digital Familiar and updates** in the dashboard or **About** in the Windows application. Automatic checks are enabled by default. Downloads and installation have independent controls; installation always needs confirmation. [Signing and recovery](docs/android-signing.md) · [v0.2.1 verification](docs/verification-v021.md)
 
 ## Interact with a resident
 

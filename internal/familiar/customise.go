@@ -110,6 +110,26 @@ func forget(d *Durable, m Deletion) {
 	delete(d.Residents, m.ID)
 	delete(d.Reservations, m.ID)
 	delete(d.Config.ResidentLimits, m.ID)
+	for tx, t := range d.Staged {
+		if t.Familiar.ID == m.ID {
+			delete(d.Staged, tx)
+			r := d.Receipts[tx]
+			r.Phase = "aborted"
+			r.Finalized = true
+			d.Receipts[tx] = r
+		}
+	}
+	for tx, t := range d.Out {
+		if t.Transfer.Familiar.ID == m.ID {
+			delete(d.Out, tx)
+		}
+	}
+	for tx, r := range d.Receipts {
+		if r.Familiar == m.ID && !r.Finalized {
+			r.Finalized = true
+			d.Receipts[tx] = r
+		}
+	}
 	d.Seen[m.ID] = max(d.Seen[m.ID], m.Epoch)
 }
 func (h *Host) deleteResident(ctx context.Context, c Command) (any, error) {
@@ -197,7 +217,7 @@ func (h *Host) learnDeletions(markers []Deletion) error {
 			return nil
 		}
 		for _, m := range markers {
-			if d.Deletions[m.ID].Epoch >= m.Epoch || d.Seen[m.ID] > m.Epoch || pendingFor(d, m.ID) {
+			if d.Deletions[m.ID].Epoch >= m.Epoch || d.Seen[m.ID] > m.Epoch {
 				continue
 			}
 			forget(d, m)

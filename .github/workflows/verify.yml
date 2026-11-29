@@ -1,7 +1,7 @@
 name: Verify and package Familiar
 on:
   push:
-    branches: [main, feature/living-familiars-v020]
+    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -29,6 +29,10 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./legacy-fixture.exe ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
+      - name: Exercise verified activation and failed-update recovery
+        run: |
+          go build -ldflags="-X collar.pet/familiar.version=0.2.2" -o familiar-next.exe ./cmd/familiar
+          python scripts/update-handoff-smoke.py ./familiar-demo.exe ./familiar-next.exe
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -105,10 +109,15 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Build and verify ARM64 APK
         env:
+          REQUIRE_SIGNER: ${{ vars.FAMILIAR_REQUIRE_ANDROID_SIGNER }}
           RELEASE_KEYSTORE: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_KEYSTORE_B64 || '' }}
           RELEASE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_SIGNING_PASSWORD || '' }}
           RELEASE_ALIAS: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_SIGNING_ALIAS || '' }}
         run: |
+          if [ "$REQUIRE_SIGNER" = "true" ] && [ "$GITHUB_REF" = refs/heads/main ] && [ -z "$RELEASE_KEYSTORE" ]; then
+            echo 'Persistent Android signer is required but absent' >&2
+            exit 1
+          fi
           if [ -n "$RELEASE_KEYSTORE" ]; then
             test -n "$RELEASE_PASSWORD" && test -n "$RELEASE_ALIAS"
             umask 077
@@ -118,10 +127,14 @@ jobs:
             trap 'rm -f "$FAMILIAR_KEYSTORE"' EXIT
           fi
           env -u ANDROID_NDK_HOME scripts/build-android.sh
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Familiar-android.apk | awk '/certificate SHA-256 digest/{print $NF; exit}' > dist/android-signer.txt
+          test "$(wc -c < dist/android-signer.txt)" -eq 65
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Familiar-Android
-          path: dist/Familiar-android.apk
+          path: |
+            dist/Familiar-android.apk
+            dist/android-signer.txt
       - name: Prepare interoperability fixtures
         run: |
           sudo apt-get update -q
@@ -179,4 +192,8 @@ jobs:
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [ "$head" != "$GITHUB_SHA" ]; then exit 0; fi
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag" --notes-file docs/release-notes.md dist/release/*
+          cp docs/release-notes.md "$RUNNER_TEMP/familiar-release-notes.md"
+          signer=$(cat dist/android-signer.txt)
+          grep -Eq '^[a-f0-9]{64}$' dist/android-signer.txt
+          printf '\nAndroid public signer SHA-256 %s.\n' "$signer" >> "$RUNNER_TEMP/familiar-release-notes.md"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*

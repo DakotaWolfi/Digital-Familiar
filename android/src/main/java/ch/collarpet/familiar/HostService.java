@@ -24,6 +24,8 @@ public final class HostService extends Service {
     private WifiManager.MulticastLock discovery;
     private ConnectivityManager connectivity;
     private ConnectivityManager.NetworkCallback callback;
+    private String availableUpdate="";
+    private long checkedUpdates;
 
     private void sampleNetwork() {
         try {
@@ -98,6 +100,7 @@ public final class HostService extends Service {
         String action = paused ? "resume" : "pause";
         PendingIntent change = PendingIntent.getService(this, paused ? 2 : 1, new Intent(this,HostService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
         n.addAction(android.R.drawable.ic_menu_manage, paused ? "Resume arrivals" : "Pause arrivals", change);
+        if (!availableUpdate.isEmpty()) n.setSubText("Update "+availableUpdate+" available");
         return n.setContentText(status.optInt("Current")+" resident(s) · "+(paused ? "arrivals paused" : status.optInt("Available")+" available slot(s)")).build();
     }
     private void samplePower() throws Exception {
@@ -139,6 +142,14 @@ public final class HostService extends Service {
                 JSONObject live = null;
                 try { live=request(endpoint(this),"status",""); } catch (Exception unavailable) { /* supervisor retries */ }
                 if (live != null) {
+                    if (SystemClock.elapsedRealtime()-checkedUpdates>30000) {
+                        checkedUpdates=SystemClock.elapsedRealtime();
+                        try {
+                            JSONObject updates=request(endpoint(this),"update-status","");
+                            JSONObject latest=updates.optJSONObject("Latest"), preferences=updates.optJSONObject("Preferences");
+                            availableUpdate=latest!=null && preferences!=null && preferences.optBoolean("Notify") ? latest.optString("Version") : "";
+                        } catch (Exception ignored) {}
+                    }
                     getSystemService(NotificationManager.class).notify(31, notification(live));
                 } else if (child == null || !child.isAlive()) {
                     File exe = new File(getApplicationInfo().nativeLibraryDir, "libfamiliar.so");

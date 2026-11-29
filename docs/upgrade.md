@@ -1,4 +1,14 @@
-# Upgrade an inhabited household to 0.2.0
+# Upgrade an inhabited household
+
+## v0.2.1
+
+On Windows, extract the verified ZIP into a new folder and open the new Familiar.exe. It detects older v0.1 and v0.2.0 background hosts and offers the included upgrade automatically. Close the old tray interface first. The previous state directory is reused. On Linux stop the old daemon after a safe persistence report and replace its executable at the original path. For the next release use **About → Check for updates** to download and verify packages in the application.
+
+For an existing v0.2.0 **Living** installation, follow [Android signing and migration](android-signing.md). Keep every resident authoritative on a reachable trusted device before replacing a differently signed app. The original v0.1 Android app can still remain installed beside Living.
+
+Existing v0.2.0 named appearances continue to render. Custom colours travel through v0.2.0 peers and become visible when the familiar returns to v0.2.1. Use v0.2.1 on all hosts when deleting familiars. An older peer does not recognise signed deletion markers.
+
+## v0.1 household recovery
 
 Start with the computer that holds your familiars. Keep both devices powered and leave the old Android application installed. A new installation on a second device can join an existing household. Creating a new household or a new familiar is unnecessary for this upgrade.
 

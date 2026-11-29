@@ -43,6 +43,27 @@ def main():
             expect(page.locator("#progress")).to_contain_text("released ownership",timeout=16000)
             assert phone.api("get",ID=f)["ID"]==f
             assert phone.api("return-home",ID=f)["Ready"]
+            page.locator("#familiarsettings summary").first.click()
+            page.locator("#editname").fill("Wölfchen 雪")
+            page.locator("#renamefamiliar").click()
+            expect(page.locator("#petname")).to_have_text("Wölfchen 雪",timeout=12000)
+            page.locator("#paletteeditor summary").click()
+            page.locator("#hex0").fill("#10df40")
+            page.locator("#savepalette").click()
+            expect(page.locator("#notice")).to_have_text("Appearance saved.",timeout=12000)
+            assert host.api("get",ID=f)["Preferences"]["digital-familiar/palette/1"][0]=="#10df40"
+            page.locator("#about summary").click()
+            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.2.1",timeout=12000)
+            assert page.get_by_role("link",name="GitHub repository").get_attribute("href")=="https://github.com/DakotaWolfi/Digital-Familiar"
+            page.locator("#deletefamiliar").click()
+            expect(page.locator("#deletetitle")).to_contain_text("Wölfchen 雪")
+            page.locator("#deleteconfirm").fill("Wrong name")
+            page.locator("#deletionapply").click()
+            expect(page.locator("#deleteerror")).to_contain_text("typing the current familiar name",timeout=12000)
+            page.locator("#deleteconfirm").fill("Wölfchen 雪")
+            page.locator("#deletionapply").click()
+            expect(page.locator("#notice")).to_contain_text("A private copy was saved",timeout=12000)
+            assert all(r["ID"]!=f for r in host.api("status")["Residents"])
             assert not errors,errors
             page.close()
         print("640×480 and 390×810: real interactions, toy placement, inspection, redacted diagnostics, destination selection and durable migration passed.")

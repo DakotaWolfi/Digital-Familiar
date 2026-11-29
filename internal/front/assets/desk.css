@@ -10,3 +10,5 @@ footer{margin-top:20px}footer a{color:#3e6356;font-size:13px}
 .colourpair{display:flex;align-items:center;gap:6px}.colourpair input[type=color]{inline-size:36px;height:32px;padding:2px;flex:none}.colourpair input[type=text]{min-width:0}
 #colourpreview{display:block;background:#deebe2;border-radius:8px;margin:8px auto;image-rendering:pixelated}
 .portrait{background-size:200px 1050px;background-position:0 0}.danger{color:#861c21}#deletedialog{max-width:min(92vw,430px);border:1px solid #8c9b8b;border-radius:10px;color:#24392f}#deletedialog::backdrop{background:#182f2ca0}
+
+.portrait{image-rendering:pixelated} #updateavailable{font-size:12px;max-width:14em} #updatenotes:empty{display:none}
