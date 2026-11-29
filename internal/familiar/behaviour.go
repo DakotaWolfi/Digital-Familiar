@@ -1,11 +1,8 @@
 package familiar
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -23,6 +20,9 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 	verb, ok := phrases[kind]
 	if !ok {
 		return errors.New("unknown interaction")
+	}
+	if d.Fetch[f.life().Session].ID != "" || d.Fetch[g.life().Session].ID != "" {
+		return errors.New("a familiar is playing fetch")
 	}
 	if (kind == "play" || kind == "explore" || kind == "sit" || kind == "sleep") && (!availableForPair(f, kind) || !availableForPair(g, kind)) {
 		// A welcome can be followed by an owner's invitation with the same partner.
@@ -93,6 +93,7 @@ func (h *Host) tick() {
 	if !due {
 		return
 	}
+	var observations []Familiar
 	_ = h.DB.update(func(d *Durable) error {
 		if worldSettings(d).Paused {
 			return nil
@@ -117,6 +118,9 @@ func (h *Host) tick() {
 			}
 			l := f.life()
 			if worldTick(d, &f, &l, h.ID) {
+				if d.Config.Model.Background && l.SpokenAt > 0 && l.SpokenAt != d.Residents[k].life().SpokenAt {
+					observations = append(observations, copyState(f))
+				}
 				f.setLife(l)
 				if stateFits(d.Config, f) {
 					d.Residents[k] = f
@@ -152,6 +156,9 @@ func (h *Host) tick() {
 		}
 		return nil
 	})
+	for _, f := range observations {
+		h.backgroundObservation(f.ID)
+	}
 }
 func (h *Host) maintenance() {
 	temperatures := time.NewTicker(45 * time.Second)
@@ -185,63 +192,6 @@ func (h *Host) maintenance() {
 	}
 }
 
-type inferenceRequest struct{ Prompt, Persona string }
-type Answer struct {
-	Text, Mode, Residence, Provider string
-	Tier                            int
-	TokensPerSecond                 float64
-}
-type Provider interface {
-	Generate(context.Context, ModelConfig, inferenceRequest) (string, float64, error)
-}
-type localHTTP struct{}
-
-func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceRequest) (string, float64, error) {
-	path := "/api/generate"
-	prompt := "Speak briefly as " + in.Persona + ". " + in.Prompt
-	var body any = map[string]any{"model": c.Model, "prompt": prompt, "stream": false, "options": map[string]int{"num_predict": 96}}
-	if c.Engine == "llama.cpp" {
-		path = "/completion"
-		body = map[string]any{"prompt": prompt, "n_predict": 96, "stream": false}
-	}
-	b, _ := json.Marshal(body)
-	req, e := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.URL, "/")+path, bytes.NewReader(b))
-	if e != nil {
-		return "", 0, e
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, e := client.Do(req)
-	if e != nil {
-		return "", 0, e
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return "", 0, fmt.Errorf("inference service returned %s", res.Status)
-	}
-	var a struct {
-		Response, Content string
-		Count             int   `json:"eval_count"`
-		Duration          int64 `json:"eval_duration"`
-		Timings           struct {
-			Rate float64 `json:"predicted_per_second"`
-		}
-	}
-	if e = decode(io.LimitReader(res.Body, 128*1024), &a); e != nil {
-		return "", 0, e
-	}
-	text := a.Response
-	speed := a.Timings.Rate
-	if c.Engine == "llama.cpp" {
-		text = a.Content
-	} else if a.Duration > 0 {
-		speed = float64(a.Count) * 1e9 / float64(a.Duration)
-	}
-	if strings.TrimSpace(text) == "" {
-		return "", 0, errors.New("empty inference response")
-	}
-	return text, speed, nil
-}
 func (h *Host) serveInference(ctx context.Context, in inferenceRequest, remote bool) (Answer, error) {
 	var c Config
 	h.DB.view(func(d *Durable) { c = d.Config })
@@ -257,15 +207,16 @@ func (h *Host) serveInference(ctx context.Context, in inferenceRequest, remote b
 		return Answer{}, errors.New("inference resource budget unavailable")
 	}
 	h.busyMu.Lock()
-	if h.busy >= perf.Workers {
+	if h.busy >= min(c.Model.Workers, max(1, hw.Cores/2)) {
 		h.busyMu.Unlock()
 		return Answer{}, errors.New("inference service busy")
 	}
 	h.busy++
 	h.busyMu.Unlock()
 	defer func() { h.busyMu.Lock(); h.busy--; h.busyMu.Unlock() }()
-	var provider Provider = localHTTP{}
-	s, rate, e := provider.Generate(ctx, c.Model, in)
+	ctx, stop := context.WithTimeout(ctx, h.chatTimeout())
+	defer stop()
+	s, rate, e := (localHTTP{}).Generate(ctx, c.Model, in)
 	if e != nil {
 		h.Probe.rate(0)
 		return Answer{}, e
@@ -299,19 +250,22 @@ func recall(f Familiar, question string, window int) string {
 	}
 	return best
 }
+func (h *Host) offlineAnswer(f Familiar, msg string) Answer {
+	return Answer{Text: h.offline(f, msg), Mode: "local behaviour", Residence: h.ID, Provider: h.ID, Tier: min(1, resources(h.hostConfig(), h.Probe.get()).Tier)}
+}
 func (h *Host) chat(ctx context.Context, f Familiar, msg string) (Answer, error) {
 	if len(msg) > 4096 {
 		return Answer{}, errors.New("message too long")
 	}
-	var c Config
-	h.DB.view(func(d *Durable) { c = d.Config })
-	perf := resources(c, h.Probe.get())
-	in := inferenceRequest{msg, f.Personality + " familiar named " + f.Name}
-	if f.RemoteInference != "" && f.RemoteInference != h.ID {
+	c, mind := h.hostConfig(), f.mind()
+	if mind.Inference == "off" {
+		return h.offlineAnswer(f, msg), nil
+	}
+	if mind.Inference != "local" && f.RemoteInference != "" && f.RemoteInference != h.ID {
 		if p, e := h.peer(f.RemoteInference); e == nil {
 			var a Answer
-			c, stop := context.WithTimeout(ctx, 4*time.Second)
-			e = h.call(c, p, "infer", in, &a)
+			c, stop := context.WithTimeout(ctx, 5*time.Second)
+			e = h.call(c, p, "infer", h.requestFor(f, msg, false), &a)
 			stop()
 			if e == nil {
 				a.Residence = h.ID
@@ -320,22 +274,15 @@ func (h *Host) chat(ctx context.Context, f Familiar, msg string) (Answer, error)
 			}
 		}
 	}
-	assoc := recall(f, msg, perf.MemoryWindow)
-	if c.Model.Engine != "" {
-		local := in
-		if assoc != "" {
-			local.Prompt += "\nA memory: " + assoc
-		}
-		if a, e := h.serveInference(ctx, local, false); e == nil {
+	if mind.Inference != "remote" && c.Model.Engine != "" {
+		request := h.requestFor(f, msg, loopbackModel(c.Model.URL) || c.Model.SharePrivateContext)
+		request.Model = mind.Model
+		if a, e := h.serveInference(ctx, request, false); e == nil {
 			a.Residence = h.ID
 			return a, nil
 		}
 	}
-	line := h.offline(f, msg)
-	if f.RemoteInference == "" && c.Model.Engine == "" {
-		_ = h.withFamiliar(f.ID, func(v *Familiar) error { l := v.life(); l.Turns++; v.setLife(l); return nil })
-	}
-	return Answer{Text: line, Mode: "local behaviour", Residence: h.ID, Provider: h.ID, Tier: min(1, perf.Tier)}, nil
+	return h.offlineAnswer(f, msg), nil
 }
 
 // Research and planning always run at the resident host. A local model may assist
@@ -358,7 +305,7 @@ func (h *Host) reflective(ctx context.Context, f Familiar, action, other string)
 		}
 		summary := strings.Join(texts[max(0, len(texts)-3):], ". ")
 		prompt := "Summarise these memories in two short sentences: " + strings.Join(texts, "\n")
-		if c.Model.Engine != "" {
+		if c.Model.Engine != "" && (loopbackModel(c.Model.URL) || c.Model.SharePrivateContext) {
 			if a, e := h.serveInference(ctx, inferenceRequest{Prompt: bounded(prompt, 8000), Persona: f.Personality}, false); e == nil {
 				summary = bounded(a.Text, 1500)
 			}

@@ -15,9 +15,10 @@ func nearestDen(d *Durable, fid string) (Project, bool) {
 }
 func worldScene(d *Durable, f Familiar, host string) Scene {
 	s := sceneOf(f)
+	s.DirtParticles = habitatSettings(d).Particles
 	if w, ok := d.Work[f.ID]; ok {
 		s.Work = w.Project + "/" + w.Object + "/" + w.Phase
-		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" {
+		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Kind == "fetch" && w.Phase == "return" {
 			s.HasTarget = true
 			s.X, s.Y = w.ToX, w.ToY
 			if w.Phase == "approach" {
@@ -35,7 +36,7 @@ func worldScene(d *Durable, f Familiar, host string) Scene {
 		return s
 	}
 	if f.Schedule.Activity == "settling" && s.Goal == "reach my sleeping spot" {
-		if p, ok := d.Projects[s.Toy]; ok && p.Owner == f.ID && p.Finished != 0 {
+		if p, ok := d.Projects[s.Toy]; ok && canRest(p, f.ID) {
 			s.X, s.Y, s.HasTarget, s.TargetDisplay = p.X, p.Y, true, p.Display
 		} else if p, ok := nearestDen(d, f.ID); ok {
 			s.X, s.Y, s.HasTarget, s.TargetDisplay = p.X, p.Y, true, p.Display
@@ -91,7 +92,7 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 	if int(n%100) >= chance {
 		return false
 	}
-	kinds := []string{"wood", "stone", "metal", "crystal", "component", "board", "decoration", "unknown", "ball", "cushion"}
+	kinds := []string{"wood", "stone", "metal", "crystal", "component", "board", "decoration", "unknown", "ball", "cushion", "cloth"}
 	if character(*f, "engineer", "technical", "technik") || environment == "desktop" {
 		kinds = append(kinds, "component", "board", "metal")
 	}
@@ -101,6 +102,15 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 	kind := kinds[(n/100)%uint32(len(kinds))]
 	if len(preferred) > 0 && (n/31)%4 < 3 {
 		kind = preferred[(n/100)%uint32(len(preferred))]
+	}
+	if kind == "pixel" {
+		t, e := placePixel(d, Command{Value: "pixel-generate", Name: "8", X: 130 + int(n%715), Y: 310 + int(n/17%545)}, host)
+		if e != nil {
+			return false
+		}
+		d.LastDiscovery = now()
+		f.remember("discovery", "Found a pixel fragment.", t.ID, "private")
+		return true
 	}
 	t := Toy{ID: id(), Kind: kind, X: 130 + int(n%715), Y: 310 + int(n/17%545), Created: now()}.normal(host)
 	f.remember("discovery", "Found "+t.Name+" while exploring.", t.ID, "private")
@@ -113,6 +123,10 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 	return true
 }
 func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
+	if w.Kind == "dig" || w.Kind == "dig-help" {
+		workDig(d, f, l, w, host)
+		return
+	}
 	var t Toy
 	if w.Object != "" {
 		var ok bool
@@ -175,6 +189,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 					p.Used = map[string]int{}
 				}
 				p.Used[t.Kind]++
+				mosaicTile(&p, t)
 				if !contains(p.Contributors, f.ID) {
 					p.Contributors = append(p.Contributors, f.ID)
 				}
@@ -203,6 +218,14 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		d.Work[f.ID] = w
 		taskActivity(f, l, "standing", "hold "+t.Name, "I am holding this object until it is put down.")
 	case "inspection":
+		if w.Kind == "eat" {
+			if habitatSettings(d).Feeding {
+				eatFood(d, f, l, t)
+			} else {
+				interruptWork(d, f.ID)
+			}
+			return
+		}
 		if t.Kind == "unknown" {
 			choices := []string{"stone", "metal", "crystal", "component", "board"}
 			t.Kind = choices[seedOf(t.ID, 0)%uint32(len(choices))]
@@ -379,11 +402,17 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if _, ok := d.Positions[f.ID]; !ok {
 		d.Positions[f.ID] = [2]int{160 + int(seedOf(f.ID, 0)%700), 825}
 	}
+	if fetchTick(d, f, l, host) {
+		return true
+	}
 	if work, ok := d.Work[f.ID]; ok {
 		applyTask(d, f, l, work, host)
 		if f.Schedule.Next <= now() {
 			f.Schedule.Next = now() + 3
 		}
+		return true
+	}
+	if autoHabits(d, f, l, host) {
 		return true
 	}
 	if planConstruction(d, f, l, host) {

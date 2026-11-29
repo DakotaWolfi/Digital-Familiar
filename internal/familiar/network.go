@@ -35,6 +35,7 @@ import (
 
 type Host struct {
 	desktopHolds sync.Map
+	minds        mindQueue
 	updater      *update.Manager
 	updateMu     sync.Mutex
 	upgradeHooks UpgradeHooks
@@ -447,7 +448,9 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 			v, e = h.acceptJoin(from, j)
 		}
 	case "status":
-		v = h.Summary()
+		s := h.Summary()
+		stripPixelSummary(&s)
+		v = s
 	case "control":
 		var c Command
 		if e = json.Unmarshal(b, &c); e == nil {
@@ -455,6 +458,7 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 				e = errors.New("unsupported remote owner operation")
 			} else {
 				v, e = h.Do(ctx, c)
+				v = peerResult(v)
 			}
 		}
 	case "deleted":
@@ -490,7 +494,12 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 	case "owner":
 		var c Command
 		if e = json.Unmarshal(b, &c); e == nil {
-			v, e = h.onResident(ctx, c)
+			if c.Action == "world" && strings.HasPrefix(c.Value, "pixel-") {
+				e = errors.New("manage image fragments on their local host")
+			} else {
+				v, e = h.onResident(ctx, c)
+				v = peerResult(v)
+			}
 		}
 	case "reserve", "unreserve":
 		var fid string

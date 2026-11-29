@@ -13,7 +13,9 @@ import (
 const lifePreference = "digital-familiar/living/2"
 
 type Life struct {
-	AfterApproach                                         string `json:",omitempty"`
+	Appetite                                              int            `json:",omitempty"`
+	FoodLikes                                             map[string]int `json:",omitempty"`
+	AfterApproach                                         string         `json:",omitempty"`
 	Energy, Interest, Affection                           int
 	Since, Until, SpokenAt                                int64
 	Goal, Reason, Partner, Session, Toy, Location, Speech string
@@ -21,6 +23,10 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
+	PixelSize                                 int    `json:",omitempty"`
+	Pixels, PixelSource, Texture              string `json:",omitempty"`
+	PixelPortable                             bool   `json:",omitempty"`
+	OwnerLabel                                string `json:",omitempty"`
 	Display                                   string `json:",omitempty"`
 	ID, Kind                                  string
 	X, Y                                      int
@@ -30,6 +36,7 @@ type Toy struct {
 	Locked, Hidden, Shared, Structure         bool
 }
 type Scene struct {
+	DirtParticles                                 bool   `json:",omitempty"`
 	TargetDisplay                                 string `json:",omitempty"`
 	X, Y                                          int
 	HasTarget                                     bool
@@ -356,7 +363,18 @@ func (h *Host) engage(c Command) (string, error) {
 		if verb != "activity" && verb != "mood" {
 			l.Cooldown[verb] = now() + 3
 		}
-		l.speak(reply)
+		if resting := verb == "sleep" || verb == "rest"; resting {
+			if p, ok := preferredRest(d, f); ok {
+				chooseActivity(&f, &l, "settling", "reach my sleeping spot", "I am heading to a comfortable spot.", 16)
+				l.Toy = p.ID
+			}
+		}
+		if f.mind().Language == "de" {
+			reply = germanInteraction(verb, f, l, reply)
+		}
+		if f.mind().Speech != "disabled" {
+			l.speak(reply)
+		}
 		f.setLife(l)
 		if !stateFits(d.Config, f) {
 			return errors.New("interaction exceeds the familiar's state quota")
@@ -392,6 +410,9 @@ func lastMemory(f Familiar) string {
 	return "I'm ready for my first discovery."
 }
 func (h *Host) offline(f Familiar, msg string) string {
+	if f.mind().Language == "de" {
+		return h.offlineGerman(f, msg)
+	}
 	l := f.life()
 	q := strings.ToLower(msg)
 	has := func(words ...string) bool {

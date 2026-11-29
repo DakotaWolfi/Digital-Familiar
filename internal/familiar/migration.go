@@ -64,7 +64,7 @@ func (h *Host) Summary() Summary {
 	var s Summary
 	h.DB.view(func(d *Durable) {
 		c := d.Config
-		s = Summary{Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
+		s = Summary{Language: c.Language, Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
 		for _, v := range d.Deletions {
 			s.Deletions = append(s.Deletions, v)
 		}
@@ -83,7 +83,7 @@ func (h *Host) Summary() Summary {
 		s.Objects = displayObjects(d, h.ID)
 		s.WorldPaused = worldSettings(d).Paused
 		for _, f := range d.Residents {
-			s.Residents = append(s.Residents, Resident{ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Palette: PaletteOf(f)})
+			s.Residents = append(s.Residents, Resident{SpeechMode: f.mind().Speech, Species: f.mind().Species, ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Palette: PaletteOf(f)})
 		}
 		for id, st := range d.Staged {
 			s.Transfers = append(s.Transfers, Handover{id, st.Familiar.ID, st.Source, st.Target, "prepared"})
@@ -136,10 +136,16 @@ func (h *Host) create(name, appearance string) (Familiar, error) {
 	hw := h.Probe.get()
 	var f Familiar
 	e := h.DB.update(func(d *Durable) error {
-		if appearance == "" {
+		species := appearance
+		if appearance == "" || contains([]string{"wolf", "cat", "fox", "dragon"}, appearance) {
 			appearance = "silver wolf"
 		}
 		f = Familiar{ID: id(), Owner: realm(d), Name: name, Appearance: appearance, Personality: "curious", Emotion: "content", Home: h.ID, Epoch: 1, Relationships: map[string]int{}, Preferences: map[string][]string{}, Sharing: "none", Schedule: Scheduler{Activity: "observing", Next: now() + 35}}
+		if contains([]string{"cat", "fox", "dragon"}, species) {
+			m := f.mind()
+			m.Species = species
+			f.setMind(m)
+		}
 		if e := capacity(d, hw, f.ID); e != nil {
 			return e
 		}
@@ -311,6 +317,7 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 	if e != nil {
 		return e
 	}
+	h.minds.cancel(fid)
 	h.recordStage(fid, h.ID, to, "Transferring state")
 	e = h.call(ctx, p, "prepare", t, nil)
 	if e == nil {

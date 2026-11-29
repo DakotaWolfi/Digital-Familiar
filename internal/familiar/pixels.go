@@ -1,0 +1,126 @@
+package familiar
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+)
+
+func placePixel(d *Durable, c Command, host string) (Toy, error) {
+	var t Toy
+	if !posValid(c.X, c.Y) || !fitsObject(d) {
+		return t, errors.New("choose a valid location or free space for another object")
+	}
+	n := map[string]int{"4": 4, "8": 8, "16": 16, "32": 32}[c.Name]
+	if n == 0 {
+		return t, errors.New("choose a fragment size from 4, 8, 16 or 32")
+	}
+	t = Toy{ID: id(), Kind: "pixel", X: c.X, Y: c.Y, Created: now(), PixelSize: n}.normal(host)
+	switch c.Value {
+	case "pixel-generate":
+		raw := make([]byte, 3*n*n)
+		pattern := seedOf(t.ID, 0)
+		for i := 0; i < n*n; i++ {
+			seed := seedOf(t.ID, int64(i/n/2*7+i%n/2))
+			raw[3*i] = byte(pattern>>8) ^ byte(seed>>25)
+			raw[3*i+1] = byte(pattern>>16) ^ byte(seed>>24)
+			raw[3*i+2] = byte(pattern>>24) ^ byte(seed>>25)
+		}
+		t.Pixels = hex.EncodeToString(raw)
+		t.PixelSource = "procedural"
+	case "pixel-import":
+		if !c.Reserve || len(c.Text) != n*n*6 {
+			return Toy{}, errors.New("confirm importing a selected image fragment")
+		}
+		raw, e := hex.DecodeString(c.Text)
+		if e != nil {
+			return Toy{}, errors.New("invalid RGB fragment")
+		}
+		t.Pixels = hex.EncodeToString(raw)
+		t.PixelSource = "owner image"
+	default:
+		return Toy{}, errors.New("screen-content sampling is unavailable")
+	}
+	d.Objects[t.ID] = t
+	return t, nil
+}
+func permitPixel(d *Durable, c Command) (Toy, error) {
+	t := d.Objects[c.Other]
+	if t.Kind != "pixel" || t.Actor != "" || t.State == "buried" {
+		return Toy{}, errors.New("select an available image fragment")
+	}
+	t.PixelPortable = c.Reserve
+	d.Objects[t.ID] = t
+	return t, nil
+}
+func mosaicTile(p *Project, t Toy) {
+	if t.Kind != "pixel" || len(p.Decoration) >= 4 {
+		return
+	}
+	p.Decoration = append(p.Decoration, Tile{t.ID, t.PixelSize, t.Pixels})
+}
+
+type Tile struct {
+	ID   string
+	Size int
+	RGB  string
+}
+
+func tileTexture(p Project) string {
+	if len(p.Decoration) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d:%s", p.Decoration[0].Size, p.Decoration[0].RGB)
+}
+
+func stripPixel(t *Toy) { t.Pixels, t.Texture = "", "" }
+func stripPixelSummary(s *Summary) {
+	for i := range s.Objects {
+		stripPixel(&s.Objects[i])
+	}
+	for i := range s.Residents {
+		if s.Residents[i].Scene.Carry != nil {
+			stripPixel(s.Residents[i].Scene.Carry)
+		}
+	}
+}
+func peerResult(v any) any {
+	switch x := v.(type) {
+	case Summary:
+		stripPixelSummary(&x)
+		return x
+	case Fleet:
+		for i := range x.Online {
+			stripPixelSummary(&x.Online[i])
+		}
+		return x
+	case Inspection:
+		for i := range x.Objects {
+			stripPixel(&x.Objects[i])
+		}
+		for i := range x.LocalResidents {
+			if t := x.LocalResidents[i].Scene.Carry; t != nil {
+				stripPixel(t)
+			}
+		}
+		return x
+	case WorldView:
+		for i := range x.Inventory {
+			stripPixel(&x.Inventory[i])
+		}
+		for i := range x.Objects {
+			stripPixel(&x.Objects[i])
+		}
+		for i := range x.Projects {
+			x.Projects[i].Decoration = nil
+		}
+		return x
+	case Toy:
+		stripPixel(&x)
+		return x
+	case Project:
+		x.Decoration = nil
+		return x
+	}
+	return v
+}

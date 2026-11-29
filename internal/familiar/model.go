@@ -75,14 +75,18 @@ type Invite struct {
 	Owner   string
 }
 type ModelConfig struct {
-	Engine, URL, Model      string
-	Provide, SocialDialogue bool
-	Workers                 int
-	Accelerated             bool
-	MinimumRAMMiB           int
+	Background                                bool `json:",omitempty"`
+	Engine, URL, Model                        string
+	Provide, SocialDialogue                   bool
+	Workers                                   int
+	Accelerated                               bool
+	MinimumRAMMiB                             int
+	ContextBytes, ReplyTokens, TimeoutSeconds int  `json:",omitempty"`
+	SharePrivateContext                       bool `json:",omitempty"`
 }
 type ResidentBudget struct{ RAMMiB, StateKiB int }
 type Config struct {
+	Language                                                                                string `json:",omitempty"`
 	ResidentLimits                                                                          map[string]ResidentBudget
 	Name, Role, Profile                                                                     string
 	MaxResidents, ReservedSlots, ReserveRAMMiB, PerFamiliarMiB, PerStateKiB, ReserveDiskMiB int
@@ -99,12 +103,14 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
-	LastDiscovery int64              `json:",omitempty"`
-	WorldSettings *WorldSettings     `json:",omitempty"`
-	Projects      map[string]Project `json:",omitempty"`
-	Work          map[string]Work    `json:",omitempty"`
-	Positions     map[string][2]int  `json:",omitempty"`
-	Recipes       map[string]Recipe  `json:",omitempty"`
+	Fetch         map[string]FetchGame `json:",omitempty"`
+	Habitat       *HabitatSettings     `json:",omitempty"`
+	LastDiscovery int64                `json:",omitempty"`
+	WorldSettings *WorldSettings       `json:",omitempty"`
+	Projects      map[string]Project   `json:",omitempty"`
+	Work          map[string]Work      `json:",omitempty"`
+	Positions     map[string][2]int    `json:",omitempty"`
+	Recipes       map[string]Recipe    `json:",omitempty"`
 
 	UpdateResidents                 []string            `json:",omitempty"`
 	UpdateHost                      string              `json:",omitempty"`
@@ -129,6 +135,8 @@ type Durable struct {
 	Draining, ResumeOnRestart       bool
 }
 type Resident struct {
+	SpeechMode                                    string `json:",omitempty"`
+	Species                                       string `json:",omitempty"`
 	Palette                                       Palette
 	Scene                                         Scene
 	Personality                                   string
@@ -137,6 +145,7 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	Language                                                                                             string `json:",omitempty"`
 	WorldPaused                                                                                          bool
 	Version                                                                                              string
 	Deletions                                                                                            []Deletion

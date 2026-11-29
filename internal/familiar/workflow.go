@@ -556,10 +556,17 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 			}
 		}
 		return nil, h.withFamiliar(c.ID, func(f *Familiar) error { f.RemoteInference = c.Target; return nil })
+	case "mind-settings", "mind-configure", "chat-start", "chat-poll", "chat-cancel":
+		return h.mindCommand(f, c)
+
 	case "summarise", "plan", "social-dialogue":
 		return h.reflective(ctx, f, c.Action, c.Other)
 	case "chat":
-		return h.chat(ctx, f, c.Text)
+		a, e := h.chat(ctx, f, c.Text)
+		if e == nil && a.Mode == "local behaviour" && f.RemoteInference == "" && h.hostConfig().Model.Engine == "" {
+			_ = h.withFamiliar(f.ID, func(v *Familiar) error { l := v.life(); l.Turns++; v.setLife(l); return nil })
+		}
+		return a, e
 	case "interact":
 		return nil, h.DB.update(func(d *Durable) error { return eventPair(d, c.ID, c.Other, c.Value, c.Text) })
 	}
@@ -683,6 +690,13 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 			c.Target = h.ID
 		}
 		return nil, h.slot(ctx, c.Target, c.ID, c.Action == "reserve")
+	case "interface-language":
+		if !contains([]string{"en", "de"}, c.Value) {
+			return nil, errors.New("choose English or German")
+		}
+		return nil, h.DB.update(func(d *Durable) error { d.Config.Language = c.Value; return nil })
+	case "inference-models", "inference-test":
+		return h.inferenceOptions(ctx, c.Action)
 	case "benchmark":
 		return h.serveInference(ctx, inferenceRequest{Prompt: "Count to ten."}, false)
 	case "locate", "home-availability":
@@ -696,7 +710,7 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		}
 		v, ok := findHost(all, f.Home)
 		return map[string]any{"Home": f.Home, "Online": ok, "Available": ok && (s.Host.ID == f.Home || h.checkDestination(ctx, v.Host, f.ID, "return-home") == nil), "Summary": v}, nil
-	case "inspect", "engage", "object", "world", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "chat", "interact", "summarise", "plan", "social-dialogue":
+	case "inspect", "engage", "object", "world", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "mind-settings", "mind-configure", "chat-start", "chat-poll", "chat-cancel", "chat", "interact", "summarise", "plan", "social-dialogue":
 		if c.Action == "world" && c.ID == "" {
 			return h.world(c)
 		}

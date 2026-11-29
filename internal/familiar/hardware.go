@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -145,6 +144,9 @@ func recommended(c Config, h Hardware) int {
 	return min(memory, disk, cpu)
 }
 func validateConfig(c Config) error {
+	if !contains([]string{"", "en", "de"}, c.Language) {
+		return errors.New("unsupported interface language")
+	}
 	for id, b := range c.ResidentLimits {
 		if len(id) != 32 || b.RAMMiB < 1 || b.RAMMiB > 1048576 || b.StateKiB < 8 || b.StateKiB > 2048 {
 			return errors.New("invalid individual resident budget")
@@ -168,15 +170,10 @@ func validateConfig(c Config) error {
 	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 100 || c.MaxResidents < 0 || c.MaxResidents > 1024 || c.ReservedSlots < 0 || c.ReservedSlots > c.MaxResidents || c.ReserveRAMMiB < 0 || c.PerFamiliarMiB < 1 || c.PerStateKiB < 8 || c.PerStateKiB > 2048 || c.ReserveDiskMiB < 1 || c.MinBattery < 0 || c.MinBattery > 100 || c.MaxTempC < 1 || c.MaxCPUPercent < 1 || c.MaxCPUPercent > 100 || c.CustomFPS < 1 || c.CustomFPS > 60 || c.CustomTickSeconds < 1 || c.Model.Workers < 1 || c.Model.Workers > 16 || c.Model.MinimumRAMMiB < 0 {
 		return errors.New("invalid capacity, model or profile limits")
 	}
-	if c.Model.Engine != "" {
-		if c.Model.Engine != "ollama" && c.Model.Engine != "llama.cpp" {
-			return errors.New("unknown inference engine")
-		}
-		u, e := url.Parse(c.Model.URL)
-		if e != nil || u.Scheme != "http" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "::1" && u.Hostname() != "localhost") || u.User != nil {
-			return errors.New("local model endpoint must be loopback HTTP")
-		}
+	if e := validateModel(c.Model); e != nil {
+		return e
 	}
+
 	if c.Advertise != "" {
 		if e := validAddress(c.Advertise); e != nil {
 			return e

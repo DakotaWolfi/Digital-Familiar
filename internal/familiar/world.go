@@ -29,6 +29,8 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
+	Decoration                  []Tile `json:",omitempty"`
+	OwnerLabel                  string `json:",omitempty"`
 	Display                     string `json:",omitempty"`
 	ID, Kind, Owner, Host, Name string
 	X, Y, Stage, Work           int
@@ -36,6 +38,7 @@ type Project struct {
 	Helpers, Contributors       []string
 	Started, Finished           int64
 	Paused, Hidden, Locked      bool
+	Shared                      bool `json:",omitempty"`
 }
 type Work struct {
 	Object, Project, Kind, Phase string
@@ -43,6 +46,7 @@ type Work struct {
 	ToX, ToY                     int
 }
 type WorldView struct {
+	Habitat   HabitatSettings
 	Settings  WorldSettings
 	Projects  []Project
 	Objects   []Toy
@@ -52,6 +56,8 @@ type WorldView struct {
 }
 
 var materials = map[string]string{
+	"pixel":  "Pixel fragment",
+	"cookie": "Cookie", "biscuit": "Biscuit", "fruit": "Fruit", "food bowl": "Food bowl", "moonberry": "Moonberry", "rare collectible": "Rare collectible", "cloth": "Cloth",
 	"component": "Electronic component", "board": "Circuit board", "wood": "Wood", "stone": "Stone", "metal": "Metal", "crystal": "Crystal",
 	"unknown": "Unidentified find", "decoration": "Decoration", "ball": "Ball", "puzzle": "Puzzle", "cushion": "Cushion", "treat": "Treat",
 	"led": "LED decoration", "radio": "Toy radio", "circuit": "Decorative circuit board", "robot": "Robot toy", "sign": "Illuminated den sign",
@@ -62,17 +68,23 @@ func stages(a string, x map[string]int, b string, y map[string]int) []BuildStage
 }
 
 var recipes = map[string]Recipe{
-	"den":       {"Personal den", stages("Frame", map[string]int{"wood": 2}, "Roof", map[string]int{"wood": 1, "stone": 1}), false},
-	"bed":       {"Sleeping bed", stages("Base", map[string]int{"wood": 1}, "Cushion", map[string]int{"cushion": 1}), false},
-	"chest":     {"Storage chest", stages("Box", map[string]int{"wood": 2}, "Hinge", map[string]int{"metal": 1}), false},
-	"workbench": {"Electronics workbench", stages("Bench", map[string]int{"wood": 2}, "Tools", map[string]int{"metal": 1, "component": 1}), false},
-	"ornament":  {"Garden ornament", stages("Plinth", map[string]int{"stone": 1}, "Inlay", map[string]int{"crystal": 1}), false},
-	"shelter":   {"Shared shelter", stages("Frame", map[string]int{"wood": 3}, "Cover", map[string]int{"wood": 1, "metal": 1}), false},
-	"led":       {"LED decoration", stages("Circuit", map[string]int{"component": 1}, "Lens", map[string]int{"crystal": 1}), true},
-	"radio":     {"Toy radio", stages("Circuit", map[string]int{"board": 1, "component": 1}, "Case", map[string]int{"wood": 1}), true},
-	"circuit":   {"Decorative circuit board", stages("Board", map[string]int{"board": 1}, "Traces", map[string]int{"metal": 1}), true},
-	"robot":     {"Robot toy", stages("Frame", map[string]int{"metal": 1}, "Control", map[string]int{"board": 1, "component": 1}), true},
-	"sign":      {"Illuminated den sign", stages("Sign", map[string]int{"wood": 1}, "Lights", map[string]int{"component": 1, "crystal": 1}), true},
+	"mosaic":      {"Pixel mosaic", []BuildStage{{"Lay the tiles", map[string]int{"pixel": 2}}}, false},
+	"pillow":      {"Pillow", []BuildStage{{"Stuff pillow", map[string]int{"cloth": 1, "cushion": 1}}}, false},
+	"nap cushion": {"Nap cushion", []BuildStage{{"Cover cushion", map[string]int{"cloth": 1, "cushion": 1}}}, false},
+	"nest":        {"Nest", []BuildStage{{"Line nest", map[string]int{"wood": 1, "cloth": 1}}}, false},
+	"blanket":     {"Blanket", []BuildStage{{"Sew blanket", map[string]int{"cloth": 2}}}, false},
+	"corner":      {"Sleeping corner", []BuildStage{{"Pad the corner", map[string]int{"cushion": 1}}}, false},
+	"den":         {"Personal den", stages("Frame", map[string]int{"wood": 2}, "Roof", map[string]int{"wood": 1, "stone": 1}), false},
+	"bed":         {"Sleeping bed", stages("Base", map[string]int{"wood": 1}, "Cushion", map[string]int{"cushion": 1}), false},
+	"chest":       {"Storage chest", stages("Box", map[string]int{"wood": 2}, "Hinge", map[string]int{"metal": 1}), false},
+	"workbench":   {"Electronics workbench", stages("Bench", map[string]int{"wood": 2}, "Tools", map[string]int{"metal": 1, "component": 1}), false},
+	"ornament":    {"Garden ornament", stages("Plinth", map[string]int{"stone": 1}, "Inlay", map[string]int{"crystal": 1}), false},
+	"shelter":     {"Shared shelter", stages("Frame", map[string]int{"wood": 3}, "Cover", map[string]int{"wood": 1, "metal": 1}), false},
+	"led":         {"LED decoration", stages("Circuit", map[string]int{"component": 1}, "Lens", map[string]int{"crystal": 1}), true},
+	"radio":       {"Toy radio", stages("Circuit", map[string]int{"board": 1, "component": 1}, "Case", map[string]int{"wood": 1}), true},
+	"circuit":     {"Decorative circuit board", stages("Board", map[string]int{"board": 1}, "Traces", map[string]int{"metal": 1}), true},
+	"robot":       {"Robot toy", stages("Frame", map[string]int{"metal": 1}, "Control", map[string]int{"board": 1, "component": 1}), true},
+	"sign":        {"Illuminated den sign", stages("Sign", map[string]int{"wood": 1}, "Lights", map[string]int{"component": 1, "crystal": 1}), true},
 }
 
 func worldSettings(d *Durable) WorldSettings {
@@ -145,14 +157,16 @@ func posValid(x, y int) bool     { return x >= 0 && x <= 1000 && y >= 0 && y <= 
 func (h *Host) worldView(fid string) WorldView {
 	var view WorldView
 	h.DB.view(func(d *Durable) {
-		view = WorldView{Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions)}
+		view = WorldView{Habitat: habitatSettings(d), Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions)}
 		for k := range recipes {
 			view.Recipes[k] = copyState(recipe(d, k))
 		}
 		for _, p := range d.Projects {
+			p.OwnerLabel = ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter")
 			view.Projects = append(view.Projects, copyState(p))
 		}
 		for _, t := range d.Objects {
+			t.OwnerLabel = ownershipLabel(d, t.Owner, nil, t.Shared)
 			view.Objects = append(view.Objects, t.normal(h.ID))
 		}
 		if f, ok := d.Residents[fid]; ok {
@@ -166,6 +180,7 @@ func (h *Host) worldView(fid string) WorldView {
 func displayObjects(d *Durable, host string) []Toy {
 	var out []Toy
 	for _, t := range d.Objects {
+		t.OwnerLabel = ownershipLabel(d, t.Owner, nil, t.Shared)
 		out = append(out, t.normal(host))
 	}
 	for _, p := range d.Projects {
@@ -175,7 +190,7 @@ func displayObjects(d *Durable, host string) []Toy {
 		if p.Finished != 0 {
 			progress = 100
 		}
-		out = append(out, Toy{ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Shared: p.Kind == "shelter",
+		out = append(out, Toy{ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Texture: tileTexture(p), OwnerLabel: ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter"), Shared: p.Shared || p.Kind == "shelter",
 			X: p.X, Y: p.Y, State: "incorporated", Hidden: p.Hidden, Locked: p.Locked, Structure: true, Progress: progress, Created: p.Started})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -209,6 +224,28 @@ func (h *Host) world(c Command) (any, error) {
 	e := h.DB.update(func(d *Durable) error {
 		worldInit(d)
 		switch c.Value {
+		case "pixel-import", "pixel-generate", "pixel-screen":
+			v, e := placePixel(d, c, h.ID)
+			result = v
+			return e
+		case "pixel-transfer":
+			v, e := permitPixel(d, c)
+			result = v
+			return e
+		case "fetch":
+			v, e := startFetch(d, c, h.ID)
+			result = v
+			return e
+		case "dig-help":
+			return inviteDigger(d, c)
+		case "conversation":
+			v, e := socialSpeech(d, c)
+			result = v
+			return e
+		case "habitat-settings":
+			v, e := habitatConfig(d, c.Text)
+			result = v
+			return e
 		case "settings":
 			cfg := worldSettings(d)
 			if json.Unmarshal([]byte(c.Text), &cfg) != nil || cfg.Limit < 1 || cfg.Limit > 128 || cfg.Discovery < 0 || cfg.Discovery > 100 || (cfg.Carry < 0 || cfg.Carry > 1) || cfg.Storage < 1 || cfg.Storage > 48 {
@@ -275,6 +312,8 @@ func (h *Host) world(c Command) (any, error) {
 		p, project := d.Projects[c.Other]
 		var err error
 		switch c.Value {
+		case "eat", "feed", "share-food", "dig", "bury", "retrieve":
+			result, err = ownerHabitat(d, &f, &l, c, h.ID)
 		case "desktop-place":
 			if e := placeResident(d, &f, c); e != nil {
 				return e
@@ -305,7 +344,7 @@ func (h *Host) world(c Command) (any, error) {
 			}
 			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, X: c.X, Y: c.Y, Display: display, Started: now(), Used: map[string]int{}}
 			d.Projects[p.ID] = p
-			if k == "den" || k == "bed" {
+			if restingPlace(k) {
 				f.Preferences["den-project/"+h.ID] = []string{p.ID}
 			}
 			f.Schedule.Next = now()
@@ -380,11 +419,18 @@ func (h *Host) world(c Command) (any, error) {
 		case "give", "gift", "take":
 			err = transferObject(d, h.ID, &f, c)
 		case "rest-den":
-			if !project || p.Owner != f.ID || p.Finished == 0 || !(p.Kind == "den" || p.Kind == "bed") {
-				return errors.New("choose a completed den or bed")
+			if !project || !canRest(p, f.ID) {
+				return errors.New("choose an available resting place")
 			}
 			chooseActivity(&f, &l, "settling", "reach my sleeping spot", "I am heading to my familiar den.", 15)
 			l.Toy = p.ID
+			f.Preferences["den-project/"+h.ID] = []string{p.ID}
+		case "share-rest":
+			if !project || p.Owner != f.ID || !restingPlace(p.Kind) {
+				return errors.New("select an owned resting place")
+			}
+			p.Shared = c.Reserve
+			d.Projects[p.ID] = p
 		default:
 			return errors.New("unknown world action")
 		}
@@ -417,19 +463,27 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 			}
 			p.X, p.Y, p.Display = c.X, c.Y, display
 			retargetProject(d, p)
+			noticeRestMoved(d, p, false)
 			noteRelocation(d, p.Owner, p.ID, p.Name)
 		case "hide", "show":
 			p.Hidden = c.Value == "hide"
+			if p.Hidden {
+				noticeRestMoved(d, p, true)
+			}
 		case "lock", "unlock":
 			p.Locked = c.Value == "lock"
 		case "remove":
 			if p.Locked || c.Text != "remove virtual object" || p.Finished == 0 {
 				return nil, errors.New("unlock and confirm removal, or cancel the unfinished project")
 			}
+			noticeRestMoved(d, p, true)
 			delete(d.Projects, p.ID)
 			return nil, nil
 		case "store", "restore":
 			p.Hidden = c.Value == "store"
+			if p.Hidden {
+				noticeRestMoved(d, p, true)
+			}
 		default:
 			return nil, errors.New("unsupported structure operation")
 		}
@@ -438,7 +492,7 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 	}
 	var t Toy
 	if c.Value == "place" {
-		if materials[c.Name] == "" || !fitsObject(d) {
+		if materials[c.Name] == "" || c.Name == "pixel" || !fitsObject(d) {
 			return nil, errors.New("choose a supported object and check the world limit")
 		}
 		t = Toy{ID: id(), Kind: c.Name, Created: now()}.normal(host)
@@ -446,6 +500,9 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 		t = d.Objects[c.Other].normal(host)
 		if t.ID == "" {
 			return nil, errors.New("object is no longer here")
+		}
+		if t.State == "buried" && c.Value != "remove" {
+			return nil, errors.New("retrieve buried objects before changing them")
 		}
 		if t.Actor != "" {
 			w := d.Work[t.Actor]
@@ -499,10 +556,10 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 }
 
 func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) error {
-	if kind != "inspect" && worldSettings(d).Carry == 0 {
+	if kind != "inspect" && kind != "eat" && worldSettings(d).Carry == 0 {
 		return errors.New("carrying is disabled on this host")
 	}
-	if t.ID == "" || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID) ||
+	if t.ID == "" || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
 		(t.State != "available" && t.State != "stored") {
 		return errors.New("object is not available to this familiar")
 	}
@@ -538,6 +595,9 @@ func interruptProject(d *Durable, pid string) {
 	}
 }
 func storePossession(d *Durable, f *Familiar, t Toy) error {
+	if t.Kind == "pixel" && !t.PixelPortable {
+		return errors.New("allow this fragment in portable inventory first; it stays on this host by default")
+	}
 	items := inventory(*f)
 	if len(items) >= worldSettings(d).Storage {
 		return errors.New("personal inventory is full")
