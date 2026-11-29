@@ -15,7 +15,7 @@ async function workspace(fill=false){
  const all=[...(Objects||[]),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
  chooseOptions($('worlditems'),all.map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
  chooseOptions($('inventory'),(Inventory||[]).map(t=>[t.ID,t.Name]));
- chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,tr(p.Name)+' · '+(p.Finished?'complete':p.Paused?'paused':p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
+ chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,tr(p.Name)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
  chooseOptions($('recipe'),Object.entries(buildNames).map(([k,n])=>[k,n]));
  if($('fetchplayers')){
   const past=new Set([...$('fetchplayers').selectedOptions].map(o=>o.value));
@@ -42,7 +42,7 @@ function setBuildInfo(){
  const r=worldData?.Recipes?.[$('recipe').value];
  const recipe=p?worldData.Recipes[p.Kind]:r;
  const lines=[];
- if(p)lines.push(tr(p.Name)+' · '+(p.Finished?'complete':p.Paused?'paused':recipe.Stages[p.Stage]?.Name||'finishing')+' · '+p.X+', '+p.Y);
+ if(p)lines.push(tr(p.Name)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):recipe.Stages[p.Stage]?.Name||'finishing')+' · '+p.X+', '+p.Y);
  if(recipe){
   if(recipe.Workshop)lines.push('Requires a completed electronics workbench.');
   recipe.Stages.forEach((stage,i)=>{

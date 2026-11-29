@@ -28,10 +28,25 @@ func restingPlace(kind string) bool {
 func canRest(p Project, fid string) bool {
 	return p.Finished != 0 && !p.Hidden && restingPlace(p.Kind) && (p.Owner == fid || p.Shared || p.Kind == "shelter")
 }
+func hasRestSpace(d *Durable, p Project, fid string) bool {
+	if !canRest(p, fid) {
+		return false
+	}
+	capacity := 1
+	if p.Shared || p.Kind == "shelter" {
+		capacity = 2
+	}
+	for id, f := range d.Residents {
+		if id != fid && f.life().Toy == p.ID && contains([]string{"settling", "resting", "sleeping"}, f.Schedule.Activity) {
+			capacity--
+		}
+	}
+	return capacity > 0
+}
 func preferredRest(d *Durable, f Familiar) (Project, bool) {
 	var result Project
 	for _, p := range d.Projects {
-		if !canRest(p, f.ID) {
+		if !hasRestSpace(d, p, f.ID) {
 			continue
 		}
 		pref := f.Preferences["den-project/"+p.Host]
@@ -70,6 +85,14 @@ func sayEvent(f *Familiar, l *Life, en, de string, important bool) {
 	if m.Speech == "disabled" || m.Speech == "interaction" || (m.Speech == "important" && !important) {
 		return
 	}
+	interval := m.SpeechInterval
+	if interval == 0 {
+		interval = 15
+	}
+	if int64(interval) > now()-l.Cooldown["spontaneous"] {
+		return
+	}
+	l.Cooldown["spontaneous"] = now()
 	if m.Language == "de" {
 		l.speak(de)
 	} else {
@@ -302,7 +325,7 @@ func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 	}
 	if f.Schedule.Activity == "settling" && l.Toy != "" {
-		if p, ok := d.Projects[l.Toy]; ok && canRest(p, f.ID) {
+		if p, ok := d.Projects[l.Toy]; ok && hasRestSpace(d, p, f.ID) {
 			d.Positions[f.ID] = [2]int{p.X, p.Y}
 			chooseActivity(f, l, "sleeping", "sleep on "+p.Name, "I settled into a comfortable spot.", 80)
 			l.Toy = p.ID

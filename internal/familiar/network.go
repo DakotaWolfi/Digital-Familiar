@@ -509,6 +509,10 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 	case "infer":
 		var req inferenceRequest
 		if e = json.Unmarshal(b, &req); e == nil {
+			req.Model = ""
+			if req.Context != nil {
+				req.Context.Memories, req.Context.Recent = nil, nil
+			}
 			v, e = h.serveInference(ctx, req, true)
 		}
 	default:

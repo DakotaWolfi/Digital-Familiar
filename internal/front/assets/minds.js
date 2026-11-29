@@ -1,10 +1,10 @@
 'use strict';
 let currentReply;
-const selectors={Species:'species',Language:'speechlang',Inference:'modes',Model:'personalmodel',Speech:'speechmode',Verbosity:'speechlength',History:'savehistory'};
+const selectors={Species:'species',Language:'speechlang',Inference:'modes',Model:'personalmodel',Speech:'speechmode',Verbosity:'speechlength',History:'savehistory',SpeechInterval:'speechinterval'};
 function loadMind(f){
  let s={};
  try{s=JSON.parse(f.Preferences?.['digital-familiar/mind/1']?.[0]||'{}')}catch{}
- const options={Species:'wolf',Language:'en',Inference:'inherit',Model:'',Speech:'always',Verbosity:'brief',History:false,...s};
+ const options={Species:'wolf',Language:'en',Inference:'inherit',Model:'',Speech:'always',Verbosity:'brief',History:false,SpeechInterval:0,...s};
  if(!$('mindpanel').contains(document.activeElement)){
   for(const [key,id] of Object.entries(selectors)){
    if(key==='History')$(id).checked=options[key];else $(id).value=options[key];
@@ -15,7 +15,7 @@ function loadMind(f){
 }
 wire('savemind',async()=>{
  const settings={};
- for(const [key,id] of Object.entries(selectors))settings[key]=key==='History'?$(id).checked:$(id).value;
+ for(const [key,id] of Object.entries(selectors))settings[key]=key==='History'?$(id).checked:key==='SpeechInterval'?Number($(id).value):$(id).value;
  await call('mind-configure',{ID:focus,Text:JSON.stringify(settings)});
  await refresh();
 });

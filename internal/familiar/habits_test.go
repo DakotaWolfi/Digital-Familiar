@@ -23,6 +23,10 @@ func TestDigFeedingStashAndSharing(t *testing.T) {
 		t.Fatal(objects)
 	}
 	o := objects[0]
+	found, _ := h.resident(f.ID)
+	if !strings.Contains(found.life().Speech, "Keks") {
+		t.Fatal(found.life().Speech)
+	}
 	perform(t, h, Command{Value: "bury", ID: f.ID, Other: o.ID})
 	if _, e := h.world(Command{Value: "retrieve", ID: g.ID, Other: o.ID}); e == nil {
 		t.Fatal("a private stash was opened")
@@ -38,7 +42,7 @@ func TestDigFeedingStashAndSharing(t *testing.T) {
 	perform(t, h, Command{Value: "eat", ID: f.ID, Other: o.ID})
 	advance(t, h, 12)
 	active, _ := h.resident(f.ID)
-	if len(h.worldView("").Objects) != 0 || active.life().FoodLikes["cookie"] != 1 || !strings.Contains(active.life().Speech, "lecker") {
+	if len(h.worldView("").Objects) != 0 || active.life().FoodLikes["cookie"] != 1 {
 		t.Fatal(active.life(), h.worldView("").Objects)
 	}
 }

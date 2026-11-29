@@ -103,14 +103,15 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
-	Fetch         map[string]FetchGame `json:",omitempty"`
-	Habitat       *HabitatSettings     `json:",omitempty"`
-	LastDiscovery int64                `json:",omitempty"`
-	WorldSettings *WorldSettings       `json:",omitempty"`
-	Projects      map[string]Project   `json:",omitempty"`
-	Work          map[string]Work      `json:",omitempty"`
-	Positions     map[string][2]int    `json:",omitempty"`
-	Recipes       map[string]Recipe    `json:",omitempty"`
+	Dialogue      map[string]DialogueSession `json:",omitempty"`
+	Fetch         map[string]FetchGame       `json:",omitempty"`
+	Habitat       *HabitatSettings           `json:",omitempty"`
+	LastDiscovery int64                      `json:",omitempty"`
+	WorldSettings *WorldSettings             `json:",omitempty"`
+	Projects      map[string]Project         `json:",omitempty"`
+	Work          map[string]Work            `json:",omitempty"`
+	Positions     map[string][2]int          `json:",omitempty"`
+	Recipes       map[string]Recipe          `json:",omitempty"`
 
 	UpdateResidents                 []string            `json:",omitempty"`
 	UpdateHost                      string              `json:",omitempty"`

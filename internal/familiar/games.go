@@ -231,11 +231,22 @@ func socialSpeech(d *Durable, c Command) ([]ConversationLine, error) {
 		}
 		lines = append(lines, ConversationLine{f.Name, line, now() + int64(turn*3)})
 	}
+	session := DialogueSession{Participants: residents, Lines: lines, Until: now() + 18}
+	if d.Dialogue == nil {
+		d.Dialogue = map[string]DialogueSession{}
+	}
+	sessionID := id()
+	session.Turn = 1
+	d.Dialogue[sessionID] = session
 	for i, fid := range residents {
 		f := d.Residents[fid]
 		l, m := f.life(), f.mind()
 		l.Cooldown["conversation"] = now() + 90
-		sayEvent(&f, &l, lines[i].Text, lines[i].Text, true)
+		l.Session, l.Partner = sessionID, residents[1-i]
+		f.Schedule.Next = now() + 1
+		if i == 0 {
+			sayEvent(&f, &l, lines[0].Text, lines[0].Text, true)
+		}
 		f.setLife(l)
 		f.remember("conversation", "Chatted with "+d.Residents[residents[1-i]].Name+".", residents[1-i], "private")
 		if m.History {
@@ -249,4 +260,48 @@ func socialSpeech(d *Durable, c Command) ([]ConversationLine, error) {
 		d.Residents[fid] = f
 	}
 	return lines, nil
+}
+
+type DialogueSession struct {
+	Participants []string
+	Lines        []ConversationLine
+	Until        int64
+	Turn         int
+}
+
+func dialogueTick(d *Durable, f *Familiar, l *Life) bool {
+	q, ok := d.Dialogue[l.Session]
+	if !ok {
+		return false
+	}
+	valid := q.Turn < len(q.Lines) && now() < q.Until
+	for _, id := range q.Participants {
+		v, ok := d.Residents[id]
+		if !ok || v.life().Session != l.Session {
+			valid = false
+		}
+	}
+	if !valid {
+		delete(d.Dialogue, l.Session)
+		l.Session, l.Partner = "", ""
+		return false
+	}
+	line := q.Lines[q.Turn]
+	if f.ID == q.Participants[q.Turn%len(q.Participants)] && now() >= line.At {
+		m := f.mind()
+		if m.Speech == "always" || m.Speech == "important" {
+			l.speak(line.Text)
+		}
+		q.Turn++
+		d.Dialogue[l.Session] = q
+	}
+	f.Schedule.Next = now() + 2
+	return true
+}
+func cancelDialogue(d *Durable, fid string) {
+	for id, session := range d.Dialogue {
+		if contains(session.Participants, fid) {
+			delete(d.Dialogue, id)
+		}
+	}
 }

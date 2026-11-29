@@ -2,6 +2,7 @@ package familiar
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -318,19 +319,32 @@ func (h *Host) reflective(ctx context.Context, f Familiar, action, other string)
 		if perf.Tier == 0 {
 			choice = "rest"
 		} else if c.Model.Engine != "" {
-			a, e := h.serveInference(ctx, inferenceRequest{Prompt: "Choose one next activity: observe, explore, rest, play. Current mood: " + f.Emotion, Persona: f.Personality}, false)
+			a, e := h.serveInference(ctx, inferenceRequest{Prompt: `Return one JSON object exactly in this format: {"activity":"observe"}. Allowed activity values: observe, explore, rest, play. Current mood: ` + f.Emotion, Persona: f.Personality}, false)
 			if e == nil {
-				for _, v := range activities {
-					if strings.Contains(strings.ToLower(a.Text), v) {
-						choice = v
-						break
-					}
+				var suggestion struct {
+					Activity string `json:"activity"`
+				}
+				if json.Unmarshal([]byte(a.Text), &suggestion) == nil && contains(activities, suggestion.Activity) {
+					choice = suggestion.Activity
 				}
 			}
 		}
-		e := h.withFamiliar(f.ID, func(v *Familiar) error {
-			v.Schedule.Activity = choice
-			v.Schedule.Next = now() + int64(perf.TickSeconds)
+		e := h.DB.update(func(d *Durable) error {
+			v, ok := d.Residents[f.ID]
+			if !ok || v.Epoch != f.Epoch {
+				return errAbsent
+			}
+			l := v.life()
+			if _, busy := d.Work[f.ID]; busy || l.Session != "" || h.residentHeld(f.ID) || worldSettings(d).Paused {
+				return errors.New("finish the current activity before accepting a new plan")
+			}
+			act := map[string]string{"observe": "observing", "explore": "exploring", "rest": "resting", "play": "playing"}[choice]
+			if l.Energy < 25 && choice != "rest" {
+				choice, act = "rest", "resting"
+			}
+			chooseActivity(&v, &l, act, "try a suggested activity", "I considered a new activity.", int64(perf.TickSeconds))
+			v.setLife(l)
+			d.Residents[f.ID] = v
 			return nil
 		})
 		return choice, e

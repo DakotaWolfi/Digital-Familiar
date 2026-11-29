@@ -15,6 +15,7 @@ import (
 )
 
 type inferenceRequest struct {
+	Concise         bool `json:",omitempty"`
 	Prompt, Persona string
 	Context         *conversationContext `json:",omitempty"`
 	Model           string               `json:",omitempty"`
@@ -73,7 +74,7 @@ func (h *Host) requestFor(f Familiar, prompt string, private bool) inferenceRequ
 	if private {
 		model = f.mind().Model
 	}
-	return inferenceRequest{Prompt: prompt, Persona: bounded(f.Personality+" familiar named "+f.Name, 120), Context: &v, Model: model}
+	return inferenceRequest{Prompt: prompt, Persona: bounded(f.Personality+" familiar named "+f.Name, 120), Context: &v, Model: model, Concise: f.mind().Verbosity == "brief"}
 }
 func modelURL(c ModelConfig, path string) string {
 	base := strings.TrimRight(c.URL, "/")
@@ -128,6 +129,9 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 	tokens := c.ReplyTokens
 	if tokens == 0 {
 		tokens = 96
+	}
+	if in.Concise {
+		tokens = min(tokens, 72)
 	}
 	model := c.Model
 	if in.Model != "" {

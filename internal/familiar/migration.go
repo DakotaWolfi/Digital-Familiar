@@ -307,6 +307,7 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 			return errors.New("designated home changed before handover")
 		}
 		h.desktopHolds.Delete(fid)
+		cancelDialogue(d, fid)
 		interruptWork(d, fid)
 		delete(d.Positions, fid)
 		t = Transfer{id(), h.ID, to, reason, f}

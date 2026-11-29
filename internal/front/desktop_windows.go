@@ -417,7 +417,7 @@ func (d *desk) popup(tray bool) {
 		if on {
 			flags = 8
 		}
-		api(user, "AppendMenuW", m, flags, uintptr(id), ptr(u(txt)))
+		api(user, "AppendMenuW", m, flags, uintptr(id), ptr(u(d.tr(txt))))
 	}
 	if tray {
 		add(200, "Open Digital Familiar", false)

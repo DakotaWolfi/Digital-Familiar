@@ -419,7 +419,7 @@ func (h *Host) world(c Command) (any, error) {
 		case "give", "gift", "take":
 			err = transferObject(d, h.ID, &f, c)
 		case "rest-den":
-			if !project || !canRest(p, f.ID) {
+			if !project || !hasRestSpace(d, p, f.ID) {
 				return errors.New("choose an available resting place")
 			}
 			chooseActivity(&f, &l, "settling", "reach my sleeping spot", "I am heading to my familiar den.", 15)

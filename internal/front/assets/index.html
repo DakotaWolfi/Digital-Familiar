@@ -18,7 +18,7 @@
 <label>Model<input id="personalmodel" list="personalchoices" maxlength="120"><datalist id="personalchoices"></datalist></label>
 <label>Speech bubbles<select id="speechmode"><option value="always">Always</option><option value="important">Important only</option><option value="interaction">On interaction</option><option value="disabled">Disabled</option></select></label>
 <label>Speech length<select id="speechlength"><option value="brief">Brief</option><option value="normal">Normal</option></select></label>
-<label><input id="savehistory" type="checkbox"> Keep recent conversation</label><button id="savemind">Save mind settings</button></details>
+<label>Seconds between spontaneous lines<input id="speechinterval" type="number" min="0" max="3600" value="0"></label><label><input id="savehistory" type="checkbox"> Keep recent conversation</label><button id="savemind">Save mind settings</button></details>
 <label>Destination<select id="destination"></select></label><div class="actions"><button id="move">Migrate</button><button id="sethome">Set and reserve home</button></div>
 <label>Another resident<select id="other"></select></label><div class="actions"><select id="interaction"><option>greet</option><option>sit</option><option>play</option><option>explore</option><option>sleep</option><option>observe</option><option>share</option></select><button id="meet">Interact</button><button id="conversation">Start a conversation</button></div>
 <details id="familiarsettings"><summary>Familiar settings</summary><label>Name<input id="editname" maxlength="96"></label><button id="renamefamiliar">Rename familiar</button><label>Personality<input id="personality" maxlength="128"></label><button id="persona">Save personality</button>

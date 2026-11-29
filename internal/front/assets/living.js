@@ -68,6 +68,7 @@ function drawHabitat(ts){
  for(const r of visible){
    if(!motions.has(r.ID))motions.set(r.ID,{x:.2+(parseInt(r.ID.slice(0,3),16)%60)/100,y:.88,right:true,next:0,activity:'',pose:'',since:t});
  }
+ const speechBoxes=[];
  const previous=new Map(visible.map(r=>[r.ID,{...motions.get(r.ID)}]));
  for(const r of visible){
    const m=motions.get(r.ID),scene=r.Scene||{};
@@ -113,6 +114,10 @@ function drawHabitat(ts){
    c.drawImage(window.spriteFor?.(r)||atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();m.frame=n;
    if(r.Activity==='digging'&&scene.DirtParticles){c.fillStyle='#966b52';for(let i=0;i<5;i++){const n=(i+t*5)%5;c.fillRect(m.x*w-24+i*4,m.y*h-18-n*2,2,2)}}
    if(scene.Carry)window.drawWorldObject?.(c,{...scene.Carry,State:'available'},m.x*w+(m.right?-21:21),m.y*h-25,ts);
+   if(r.SpeechMode!=='disabled'&&scene.Speech){
+    const elapsed=Date.now()/1000-scene.SpokenAt,limit=Math.min(28,Math.max(5,3+Array.from(scene.Speech).length/15));
+    if(elapsed>=0&&elapsed<limit)habitatSpeech(c,scene.Speech,m.x*w,m.y*h-72,w,h,elapsed,speechBoxes);
+   }
  }
 }
 function drawToy(c,toy,w,h){
@@ -167,3 +172,28 @@ wire('copydiag',async()=>{const r=await call('diagnostic-export'),text=JSON.stri
 wire('recover',async()=>{await call('recover');await diagnostics();await refresh()});
 wire('pausehost',async()=>{const r=await call('evacuate',{Value:'persist'});showReport(r);await refresh()});wire('receivehost',async()=>{await call('resume');await refresh()});
 setInterval(async()=>{if(!focus||!inspected||pointMode||document.hidden||document.activeElement?.matches('input, select, textarea'))return;try{const v=await call('inspect',{ID:focus});inspected=v;showVitals(v,{Host:v.Residence})}catch{}},4500);
+
+function habitatSpeech(c,text,center,anchor,w,h,elapsed,boxes){
+ c.save();c.font='13px system-ui';
+ const lines=[], maxWidth=Math.min(230,w-18);
+ for(const paragraph of text.split('\n')){
+  let line='';
+  for(const word of paragraph.trim().split(/\s+/u)){
+   const joined=line?line+' '+word:word;
+   if(c.measureText(joined).width<=maxWidth-16){line=joined;continue;}
+   if(line)lines.push(line);
+   line='';
+   for(const char of word){if(c.measureText(line+char).width>maxWidth-16){lines.push(line);line='';}line+=char;}
+  }
+  if(line)lines.push(line);
+ }
+ if(lines.length>4)lines.splice(3,lines.length,'…');
+ const width=Math.min(maxWidth,Math.max(24,...lines.map(s=>c.measureText(s).width+16)));
+ const height=lines.length*16+12,x=Math.max(4,Math.min(w-width-4,center-width/2));
+ let y=Math.max(4,Math.min(h-height-4,anchor-height+Math.max(0,1-elapsed*4)*6));
+ for(const b of boxes)if(x<b.x+b.width&&x+width>b.x&&y<b.y+b.height&&y+height>b.y)y=Math.max(4,b.y-height-3);
+ boxes.push({x,y,width,height});
+ c.globalAlpha=Math.min(1,.5+elapsed*2);c.fillStyle='#edf7ea';c.fillRect(x,y,width,height);c.fillStyle='#2f463d';
+ lines.forEach((s,i)=>c.fillText(s,x+8,y+17+i*16,width-16));
+ c.restore();
+}

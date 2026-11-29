@@ -402,6 +402,9 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if _, ok := d.Positions[f.ID]; !ok {
 		d.Positions[f.ID] = [2]int{160 + int(seedOf(f.ID, 0)%700), 825}
 	}
+	if dialogueTick(d, f, l) {
+		return true
+	}
 	if fetchTick(d, f, l, host) {
 		return true
 	}

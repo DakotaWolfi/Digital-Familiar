@@ -15,6 +15,7 @@ import (
 const mindKey = "digital-familiar/mind/1"
 
 type MindSettings struct {
+	SpeechInterval                                         int `json:",omitempty"`
 	Species, Language, Inference, Model, Speech, Verbosity string
 	History                                                bool
 }
@@ -50,7 +51,7 @@ func (h *Host) setMind(c Command) (MindSettings, error) {
 		!contains([]string{"en", "de"}, v.Language) ||
 		!contains([]string{"inherit", "off", "local", "remote"}, v.Inference) ||
 		!contains([]string{"always", "important", "interaction", "disabled"}, v.Speech) ||
-		!contains([]string{"brief", "normal"}, v.Verbosity) || len(v.Model) > 120 {
+		!contains([]string{"brief", "normal"}, v.Verbosity) || len(v.Model) > 120 || v.SpeechInterval < 0 || v.SpeechInterval > 3600 || v.SpeechInterval > 0 && v.SpeechInterval < 15 {
 		return v, errors.New("invalid familiar mind settings")
 	}
 	err := h.withFamiliar(c.ID, func(f *Familiar) error {
@@ -306,7 +307,11 @@ func (h *Host) recordDialogue(f *Familiar, prompt, response string) {
 	m, l := f.mind(), f.life()
 	l.Turns++
 	if m.Speech != "disabled" {
-		l.Speech, l.SpokenAt = bounded(response, 360), now()
+		limit := 360
+		if m.Verbosity == "brief" {
+			limit = 240
+		}
+		l.Speech, l.SpokenAt = bounded(response, limit), now()
 	}
 	f.setLife(l)
 	if m.History {
@@ -336,7 +341,7 @@ func (h *Host) backgroundObservation(fid string) {
 	}
 	if e := h.withFamiliar(fid, func(v *Familiar) error {
 		l := v.life()
-		l.Cooldown["observation"] = now() + 180
+		l.Cooldown["observation"] = now() + int64(max(180, v.mind().SpeechInterval))
 		v.setLife(l)
 		return nil
 	}); e != nil {
