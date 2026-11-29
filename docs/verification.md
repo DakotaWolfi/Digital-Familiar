@@ -1,6 +1,18 @@
 # Verification record
 
-Local acceptance run, 29 November 2026. Initial acceptance used Go 1.25.5. The public release uses Go 1.27.4. The Android application used SDK 35, build-tools 35.0.0 and JDK 21. The source includes tests, repeatable process fixtures and a native-platform CI workflow. [Hosted run 46207616458](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46207616458) passed both the Linux and native Windows jobs, including the native Win32 UI and both departure demonstrations. Its Android job identified an SDK tools path issue before starting the emulator.
+Verification ran on 29 November 2026. Initial local acceptance used Go 1.25.5. The release used Go 1.27.4, Android SDK 35, build-tools 35.0.0 and JDK 21.
+
+## Published release
+
+All four release workflow jobs passed for commit `fc7e8ba86f9bd4269fdcf0dfd65d0b26a5994aac`. The native Windows Server 2025 x64 runner and Ubuntu 26.04 runner passed vet, the race-enabled runtime tests and both 12-step demonstrations. The Windows runner also opened the Win32 application and invoked Return Home through its native control. [Release workflow and job logs](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46208024306)
+
+An API 35 x86-64 Android emulator installed and launched the debuggable app. Its foreground service paired with Linux and a Windows PE running under Wine, requested Return Home, received a resident from Windows and answered locally after the Windows process stopped. The public APK is ARM64 with debugging disabled. [Android interoperability job](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46208024306/job/141175095554)
+
+All four assets were downloaded from the public release and matched GitHub's SHA-256 digests. The three packages also matched the published checksum manifest. Inspection verified the archive contents, MIT license, third-party notices, Windows GUI and console subsystems, executable permissions and architecture on Linux, and v2/v3 APK signatures. The downloaded Linux binary printed its embedded notices offline. Gitleaks found no credentials in the published Git history, and the file inventory contained no personal configuration or runtime data. [Release packages and SHA256SUMS](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.1.0)
+
+The same 12-step acceptance fixture also ran against executables extracted from the public release. Two Linux ARM64 processes simulated Collar Pet and PT35, the Windows x64 console ran under Wine 10, and the Android ARM64 process came directly from the APK. After the desktop process stopped, both remaining residents answered locally and recorded a new memory. The separate native-window test also passed against the downloaded Windows GUI.
+
+A separate test used the downloaded Linux binary for both the resident host and an explicitly trusted inference provider. On an AMD EPYC x86-64 CPU with two inference threads, llama.cpp b7603 reported 4,690 tokens/s for the benchmark and 3,955 tokens/s for a remote generation using the 1,185,376-byte stories260K fixture. The host selected tier 2. Stopping the provider returned dialogue to local behaviour, where the familiar recalled its original private memory. The timings apply to this tiny test model. [Provider build](https://github.com/ggml-org/llama.cpp/releases/tag/b7603) · [Pinned model fixture](https://huggingface.co/ggml-org/models/blob/499bc8821c6b12b4e53c5bffcb21ec206f212d81/tinyllamas/stories260K.gguf)
 
 ## Observed results
 
@@ -42,14 +54,14 @@ $env:FAMILIAR_GUI_TEST_EXE = (Resolve-Path .\Familiar.exe).Path
 go test -v -count=1 -run TestNativeDesktop ./internal/front
 ```
 
-The CI workflow includes a Windows runner and a real Android emulator test. The latter uses a separate debuggable APK to reach the private loopback endpoint through ADB and exercises live Linux/Windows/Android transfers. The distributable APK has debugging disabled.
+The Android emulator fixture uses ADB forwarding to the app’s private loopback endpoint. Its debug build is produced separately from the ARM64 distribution.
 
 ## Platform and release limits
 
-- Physical Windows 10/11, a physical Android handset, the 4 GB Collar Pet and the PT35 were unavailable for this run. Wine/Bionic results cover executable behaviour and protocol interoperability. Native handset lifecycle, OEM power management, Windows session end, toast policy, startup persistence, DPI and physical monitor layouts still need device validation.
+- Physical Windows 10/11, a physical Android handset, the 4 GB Collar Pet and the PT35 were unavailable for this run. Native Windows Server, the Android emulator and the mixed Wine/Bionic fixture cover the execution paths listed above. Native handset lifecycle, OEM power management, Windows session end, toast policy, startup persistence, DPI and physical monitor layouts still need device validation.
 - The Windows executable is unsigned. The Android APK is development-signed. Stable code signing and a store release require the owner's release identities. A replacement Android signing key requires moving residents off the phone before reinstalling.
 - Linux companions use Tk/X11 or XWayland. Native Wayland compositor support for unrestricted desktop overlays varies. The local dashboard and headless runtime work independently.
-- Real model quality, device-specific GPU/NPU throughput and live thermal/battery sensors require the target hardware and an installed model. There is no bundled model. Ollama can verify GPU offload from model VRAM. llama.cpp currently supplies measured throughput for tier 2. A733 VIPLite model execution is outside this release.
+- Dialogue quality with production models, device-specific GPU/NPU throughput and live thermal/battery readings still require target-device validation. There is no bundled model. Ollama can verify GPU offload from model VRAM. llama.cpp currently supplies measured throughput for tier 2. A733 VIPLite model execution is outside this release.
 - Per-familiar RAM and state limits are application-level commitments. There are no separate operating-system sandboxes for individual familiars or independently launched inference engines. Pair only devices controlled by the same owner. There are no separate tenant accounts, malicious-peer consensus or automatic replacement of a permanently lost authority disk.
 - All records share one transactional host file. The writer rewrites it per durable change; this implementation targets household-scale fleets. Receipts and migration history accumulate. Source or destination failure after commitment may require the same durable host to reconnect. Changing a home while its former home is unreachable explicitly reports a retained slot. The owner can reclaim it with `unreserve --id ID --to OLD_HOME` once reachable.
 - The desktop artwork is an original shared wolf sprite, with a small palette of appearance variants on Windows and in the dashboard. Advanced species rigs and animation artwork are future work.

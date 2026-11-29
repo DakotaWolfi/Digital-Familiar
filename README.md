@@ -2,6 +2,10 @@
 
 A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a headless sanctuary. Each host can run several residents. A familiar carries its identity, relationships, memories, appearance and schedule when it moves. Any paired owner device can call it home.
 
+## Download v0.1.0
+
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/Digital-Familiar-0.1.0-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/Digital-Familiar-0.1.0-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/Digital-Familiar-0.1.0-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/SHA256SUMS)
+
 ## Run it
 
 | Platform | Start the host | Open the interface |
@@ -9,7 +13,7 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 | Windows 10/11 x64 | Double-click **Familiar.exe**. The first launch starts a background process under your account. | Use the native window or tray icon. **Dashboard** opens the complete owner controls. |
 | Orange Pi Zero 3W or PT35 | Copy the Linux ARM64 binary, name it `familiar`, make it executable and run `familiar serve --role collar --name "Collar Pet"` or `familiar serve --role portable --name PT35`. | `familiar gui` opens the local dashboard. Use the CLI over SSH on a headless collar. |
 | Linux desktop or server | Run the matching Linux binary with `familiar serve`. A sanctuary uses `--role sanctuary`. | `familiar gui` opens the dashboard. `familiar companion` adds optional X11 desktop pets with Python 3, Tk and X Shape installed. |
-| Android ARM64, API 26+ | Install **Familiar-android.apk** and open **Digital Familiar**. The app starts a foreground host service. | Open the app or tap its ongoing notification. |
+| Android ARM64, API 26+ | Install the downloaded **Android ARM64 APK** and open **Digital Familiar**. The app starts a foreground host service. | Open the app or tap its ongoing notification. |
 
 Windows runs without a separate installation of Go, Python or an AI engine. The standalone GUI and the console executable share the same per-user host. Closing the native window folds it into the tray. **Close desktop interface** leaves the resident runtime running. **Companion options** controls input passthrough, monitor-aware animation, frame rate, topmost mode, distraction-free mode and current-user startup.
 
@@ -83,9 +87,8 @@ The Android build uses JDK 17+ and Android SDK platform 35 / build-tools 35.0.0.
 
 Read the [architecture and protocol](docs/architecture.md), [hardware notes](docs/hardware.md) and [verification record and limitations](docs/verification.md).
 
-
 ## License
 
 Digital Familiar, its original wolf artwork and its documentation are available under the [MIT License](LICENSE). The linked Go runtime and third-party contributions retain their own notices. Read the [dependency and asset inventory](docs/licensing.md) and the [full distribution notices](THIRD_PARTY_NOTICES.txt). The desktop dashboard includes **Licenses and credits**. Every executable also exposes `familiar licenses` offline.
 
-Download published packages and checksums from [GitHub Releases](https://github.com/DakotaWolfi/Digital-Familiar/releases). The release workflow verifies the Windows and Linux runtimes and an Android emulator transfer before packaging a new version.
+The release workflow verifies the Windows and Linux runtimes and an Android emulator transfer before packaging a new version. [All releases](https://github.com/DakotaWolfi/Digital-Familiar/releases)
