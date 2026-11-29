@@ -29,6 +29,11 @@ class Device:
         self.process = None
         self.log = (self.path / 'test-output.log').open('ab')
         self.start()
+        # Declare fixture capacity explicitly. Booting four emulated hosts can briefly
+        # reduce an automatic recommendation to one even when both residents fit.
+        config = self.api("config")
+        config.update(AutoCapacity=False, MaxResidents=4)
+        self.api("configure", Settings=config)
 
     def start(self):
         directory = str(self.path)

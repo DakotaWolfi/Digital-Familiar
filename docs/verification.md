@@ -1,6 +1,6 @@
 # Verification record
 
-Local acceptance run, 29 November 2026. Initial acceptance used Go 1.25.5. The public release uses Go 1.27.4. The Android application used SDK 35, build-tools 35.0.0 and JDK 21. The source includes tests, repeatable process fixtures and a native-platform CI workflow.
+Local acceptance run, 29 November 2026. Initial acceptance used Go 1.25.5. The public release uses Go 1.27.4. The Android application used SDK 35, build-tools 35.0.0 and JDK 21. The source includes tests, repeatable process fixtures and a native-platform CI workflow. [Hosted run 46207616458](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46207616458) passed both the Linux and native Windows jobs, including the native Win32 UI and both departure demonstrations. Its Android job identified an SDK tools path issue before starting the emulator.
 
 ## Observed results
 
@@ -33,7 +33,7 @@ The fault variant takes the destination offline, loses a PREPARE acknowledgement
 
 ## Reproduce the mixed run
 
-On Linux with Go, Python 3, Wine 10 or later, qemu-aarch64, debugfs, curl, Git and unzip available, run `scripts/mixed-linux.sh`. The fixture uses a fresh Wine prefix and downloads the pinned AOSP runtime APEX solely for its ARM64 dynamic linker. All resident state is temporary. The normal four-process fixture in the main README requires only Go and Python.
+On Linux with Go, Python 3, Wine 10 or later, qemu-aarch64, debugfs, curl, Git and unzip available, run `scripts/mixed-linux.sh`. The fixture uses a fresh Wine prefix and downloads the pinned AOSP runtime APEX solely for its ARM64 dynamic linker. All resident state is temporary. The normal four-process fixture in the main README requires only Go and Python. Each temporary host uses a manual four-resident ceiling to keep an emulated system’s transient startup load from changing the demonstration topology. The runtime continues to enforce its resource limits. Dedicated tests separately exercise automatic recommendations and exhausted destinations.
 
 For an interactive Windows test, build `Familiar.exe` and use PowerShell in an isolated desktop session:
 
