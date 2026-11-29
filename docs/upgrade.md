@@ -2,7 +2,7 @@
 
 ## v0.2.1
 
-On Windows, extract the verified ZIP into a new folder and open the new Familiar.exe. It detects older v0.1 and v0.2.0 background hosts and offers the included upgrade automatically. Close the old tray interface first. The previous state directory is reused. On Linux stop the old daemon after a safe persistence report and replace its executable at the original path. For the next release use **About → Check for updates** to download and verify packages in the application.
+On Windows, extract the verified ZIP into a new folder and open the new Familiar.exe. It detects older v0.1 and v0.2.0 background hosts and offers the included upgrade automatically. The application runs its embedded helper under the normal PowerShell policy so a downloaded standalone script does not need to be launched manually. Managed PowerShell policy still applies. After stopping the old host, it saves a private backup of the exact state before opening it in the new version. Close the old tray interface first. The previous state directory is reused. On Linux stop the old daemon after a safe persistence report and replace its executable at the original path. For the next release use **About → Check for updates** to download and verify packages in the application.
 
 For an existing v0.2.0 **Living** installation, follow [Android signing and migration](android-signing.md). Keep every resident authoritative on a reachable trusted device before replacing a differently signed app. The original v0.1 Android app can still remain installed beside Living.
 

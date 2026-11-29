@@ -38,3 +38,5 @@ update-backups/
 active-update.json
 update-result.txt
 update-preferences.json
+
+.familiar-upgrade-*.ps1

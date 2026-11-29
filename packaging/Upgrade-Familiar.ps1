@@ -1,8 +1,8 @@
 [CmdletBinding()]
-param([string]$StateDir = (Join-Path $env:LOCALAPPDATA 'DigitalFamiliar'), [switch]$NoGui)
+param([string]$StateDir = (Join-Path $env:LOCALAPPDATA 'DigitalFamiliar'), [string]$ApplicationDir = $PSScriptRoot, [switch]$NoGui, [switch]$RemoveBootstrap)
 $ErrorActionPreference = 'Stop'
-$client = Join-Path $PSScriptRoot 'familiar-cli.exe'
-$gui = Join-Path $PSScriptRoot 'Familiar.exe'
+$client = Join-Path $ApplicationDir 'familiar-cli.exe'
+$gui = Join-Path $ApplicationDir 'Familiar.exe'
 function Request-Host([string[]]$Arguments) {
     $answer = & $client --dir $StateDir @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Host command failed. Inspect the existing runtime before continuing." }
@@ -14,6 +14,7 @@ function Authority-List($state) {
 if (!(Test-Path -LiteralPath $client) -or !(Test-Path -LiteralPath $gui)) {
     throw 'Extract the full Windows ZIP to a new directory before running the upgrade.'
 }
+try {
 $before = $null
 $controlFile = Join-Path $StateDir 'control.json'
 if (Test-Path -LiteralPath $controlFile) {
@@ -31,6 +32,10 @@ if (Test-Path -LiteralPath $controlFile) {
             Write-Host "Persisted $($before.Current) local residents. Restarting the verified host process."
             $process.Kill()
             if (!$process.WaitForExit(6000)) { throw 'The old host is still running.' }
+            $backups = Join-Path $StateDir 'update-backups'
+            [IO.Directory]::CreateDirectory($backups) | Out-Null
+            $backup = Join-Path $backups ('legacy-' + [Guid]::NewGuid().ToString('N') + '.json')
+            Copy-Item -LiteralPath (Join-Path $StateDir 'host.json') -Destination $backup -ErrorAction Stop
         }
     }
 }
@@ -45,3 +50,8 @@ if ($before) {
 }
 Write-Host "Living host is running with $($after.Current) local residents."
 if (!$NoGui) { Start-Process -FilePath $gui -ArgumentList @('--dir', ('"'+$StateDir+'"'), 'gui') }
+} finally {
+    if ($RemoveBootstrap -and [IO.Path]::GetFileName($PSCommandPath).StartsWith('.familiar-upgrade-')) {
+        Remove-Item -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue
+    }
+}

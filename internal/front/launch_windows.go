@@ -1,6 +1,7 @@
 package front
 
 import (
+	legal "collar.pet/familiar"
 	"collar.pet/familiar/internal/familiar"
 	"errors"
 	"os"
@@ -27,18 +28,29 @@ func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error {
 	if s.Version != "" {
 		return nil
 	}
-	msg := "An earlier background host is running. The upgrade will persist all residents, verify their IDs and restart this host. Close the old tray interface after upgrading."
-	script := filepath.Join(filepath.Dir(exe), "Upgrade-Familiar.ps1")
-	if _, e := os.Stat(script); e == nil {
-		if api(user, "MessageBoxW", 0, ptr(u(msg+" Run the included upgrade now?")), ptr(u("Digital Familiar upgrade")), 0x24) == 6 {
-			cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-StateDir", dir)
-			if e = cmd.Start(); e != nil {
-				return e
-			}
-			_ = cmd.Process.Release()
-		}
-	} else {
-		api(user, "MessageBoxW", 0, ptr(u(msg+" Extract the complete release ZIP first.")), ptr(u("Digital Familiar upgrade")), 0x40)
+	msg := "An earlier background host is running. Save all residents and restart this host from the new installation?"
+	if api(user, "MessageBoxW", 0, ptr(u(msg)), ptr(u("Digital Familiar upgrade")), 0x24) != 6 {
+		return errors.New("existing host still running")
 	}
-	return errors.New("existing v0.1 host requires the state-preserving upgrade")
+	f, e := os.CreateTemp(dir, ".familiar-upgrade-*.ps1")
+	if e != nil {
+		return e
+	}
+	if _, e = f.Write(legal.LegacyWindowsUpgrade); e != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return e
+	}
+	if e = f.Close(); e != nil {
+		os.Remove(f.Name())
+		return e
+	}
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", f.Name(),
+		"-StateDir", dir, "-ApplicationDir", filepath.Dir(exe), "-RemoveBootstrap")
+	if e = cmd.Start(); e != nil {
+		os.Remove(f.Name())
+		return e
+	}
+	_ = cmd.Process.Release()
+	return errors.New("the state-preserving upgrade helper is running")
 }

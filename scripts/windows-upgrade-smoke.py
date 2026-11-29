@@ -25,7 +25,11 @@ def run(legacy, products):
         try:
             made = [pc.api("create", Name=name)["ID"] for name in ("Juniper", "Dawn", "Frost")]
             before = {i:pc.api("get", ID=i) for i in made}
-            subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","RemoteSigned","-File",str(script),"-StateDir",str(pc.path),"-NoGui"], check=True, timeout=40)
+            bootstrap=pc.path/".familiar-upgrade-fixture.ps1"
+            shutil.copyfile(script,bootstrap)
+            subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","RemoteSigned","-File",str(bootstrap),"-StateDir",str(pc.path),"-ApplicationDir",str(new),"-RemoveBootstrap","-NoGui"], check=True, timeout=40)
+            assert not bootstrap.exists()
+            assert len(list((pc.path/"update-backups").glob("legacy-*.json")))==1
             pc.ep = json.loads((pc.path/"control.json").read_text())
             assert pc.api("status")["Host"]["ID"] == pc.id
             assert pc.api("status")["Current"] == 3 and pc.api("status")["Version"]=="0.2.1"

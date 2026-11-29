@@ -25,3 +25,10 @@ func About() BuildInfo {
 	}
 	return b
 }
+
+// LegacyWindowsUpgrade is the PowerShell helper shipped inside the verified
+// Windows executable. Native startup materializes this copy in its private
+// directory so Windows can apply its normal local script execution policy.
+//
+//go:embed packaging/Upgrade-Familiar.ps1
+var LegacyWindowsUpgrade []byte
