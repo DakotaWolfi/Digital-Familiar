@@ -14,3 +14,12 @@ The XML Android manifest declares Living's existing application ID at packaging 
 - The original artwork has no collar or accessory layer. The seven supported regions span all existing poses. The original named appearance remains the fallback and survives resetting an edited palette.
 - Desktop updates require a writable per-user executable. The packaged Linux user service `familiar.service` can be restarted without changing its unit. Custom unit names, root-owned installations and hardware-specific wrappers use the verified staging files and the usual service manager.
 - There is no automatic installation. Application updates do not restore old ownership snapshots. If a restart is interrupted, open About on the authoritative host and use **Resolve interrupted upgrade**. Leave the state directory in place.
+
+
+## Published package results
+
+The public tag `v0.2.1` points to `2093f585f58d96bdf9d38704711535c3ab5b1e6c`. Windows x64 and Linux x64 passed the suite, the published v0.2.0 upgrade, checksum rejection, and the three-resident application update and rollback fixtures. Native Linux ARM64 passed its runtime and fault fixtures. The Android API 35 emulator passed its three repeated return trips, restart and the separately signed original-app coexistence test. [Release workflow](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46253876968)
+
+The public Windows ZIP, Linux ZIP and Android APK matched the downloaded SHA256SUMS and GitHub's asset digests. The public Linux x64 and ARM64 and Android ARM64 executables reported their version and project URL offline. A separate desktop test downloaded the public Linux ZIP via the integrated updater, verified it, activated the new binary, and confirmed the same host, three complete resident records and loopback endpoint. [Release assets](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.2.1)
+
+The downloaded Android APK's signing certificate SHA-256 was `e0cfabf3e39d42be899ad94aba0296459d62ebb6336184ef190f7c78a3196789`. It differs from the v0.2.0 Living signer. The build retained the existing package name. Follow the [resident migration procedure](android-signing.md) before replacing that installed app. The five implementation commits and distribution file allowlists were checked for private material. No credentials or personal runtime files were detected.
