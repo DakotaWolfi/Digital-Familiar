@@ -29,10 +29,11 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
-	Texture                     string `json:",omitempty"`
-	Decoration                  []Tile `json:",omitempty"`
-	OwnerLabel                  string `json:",omitempty"`
-	Display                     string `json:",omitempty"`
+	House                       *HomeInterior `json:",omitempty"`
+	Texture                     string        `json:",omitempty"`
+	Decoration                  []Tile        `json:",omitempty"`
+	OwnerLabel                  string        `json:",omitempty"`
+	Display                     string        `json:",omitempty"`
 	ID, Kind, Owner, Host, Name string
 	X, Y, Stage, Work           int
 	Used                        map[string]int
@@ -42,18 +43,26 @@ type Project struct {
 	Shared                      bool `json:",omitempty"`
 }
 type Work struct {
+	Expires                      int64  `json:",omitempty"`
+	ReturnHouse                  string `json:",omitempty"`
+	ReturnState                  string `json:",omitempty"`
 	Object, Project, Kind, Phase string
 	X, Y                         int
 	ToX, ToY                     int
 }
 type WorldView struct {
-	Habitat   HabitatSettings
-	Settings  WorldSettings
-	Projects  []Project
-	Objects   []Toy
-	Inventory []Toy
-	Recipes   map[string]Recipe
-	Positions map[string][2]int
+	Gifts           []GiftOffer
+	PixelCollection PixelCollection
+	Sources         map[string]int
+	Clutter         Clutter
+	Cleanup         CleanupPreview
+	Habitat         HabitatSettings
+	Settings        WorldSettings
+	Projects        []Project
+	Objects         []Toy
+	Inventory       []Toy
+	Recipes         map[string]Recipe
+	Positions       map[string][2]int
 }
 
 var materials = map[string]string{
@@ -158,7 +167,11 @@ func posValid(x, y int) bool     { return x >= 0 && x <= 1000 && y >= 0 && y <= 
 func (h *Host) worldView(fid string) WorldView {
 	var view WorldView
 	h.DB.view(func(d *Durable) {
-		view = WorldView{Habitat: habitatSettings(d), Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions)}
+		view = WorldView{PixelCollection: pixelCollection(d), Sources: map[string]int{}, Clutter: clutter(d), Cleanup: cleanupSelection(d, Command{Name: "all"}), Habitat: habitatSettings(d), Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions)}
+		view.Gifts = listGifts(d)
+		for k, p := range d.ImagePatches {
+			view.Sources[k] = len(p)
+		}
 		for k := range recipes {
 			view.Recipes[k] = copyState(recipe(d, k))
 		}
@@ -180,8 +193,14 @@ func (h *Host) worldView(fid string) WorldView {
 	return view
 }
 func displayObjects(d *Durable, host string) []Toy {
+	if clutter(d).HideObjects {
+		return nil
+	}
 	var out []Toy
 	for _, t := range d.Objects {
+		if t.House != "" || t.Actor != "" && d.Work[t.Actor].ReturnHouse != "" && d.HouseOccupants[t.Actor] == d.Work[t.Actor].ReturnHouse {
+			continue
+		}
 		t.OwnerLabel = ownershipLabel(d, t.Owner, nil, t.Shared)
 		out = append(out, t.normal(host))
 	}
@@ -193,7 +212,7 @@ func displayObjects(d *Durable, host string) []Toy {
 			progress = 100
 		}
 		out = append(out, Toy{ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Texture: tileTexture(p), OwnerLabel: ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter"), Shared: p.Shared || p.Kind == "shelter",
-			X: p.X, Y: p.Y, State: "incorporated", Hidden: p.Hidden, Locked: p.Locked, Structure: true, Progress: progress, Created: p.Started})
+			X: p.X, Y: p.Y, State: "incorporated", Hidden: p.Hidden, Locked: p.Locked, Structure: true, IsHouse: isHouse(p), Progress: progress, Created: p.Started})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
@@ -207,6 +226,14 @@ func (h *Host) world(c Command) (any, error) {
 	}
 	if c.Value == "list" || c.Value == "" {
 		return h.worldView(c.ID), nil
+	}
+	if c.Value == "house" {
+		return h.houseView(c.Other)
+	}
+	if c.Value == "cleanup-preview" {
+		var v CleanupPreview
+		h.DB.view(func(d *Durable) { v = cleanupSelection(d, c) })
+		return v, nil
 	}
 	if c.Value == "inspect" && c.ID == "" {
 		view := h.worldView("")
@@ -226,6 +253,31 @@ func (h *Host) world(c Command) (any, error) {
 	e := h.DB.update(func(d *Durable) error {
 		worldInit(d)
 		switch c.Value {
+		case "gift-respond":
+			return respondGift(d, c)
+		case "clutter-settings":
+			v, e := editableClutter(d, c.Text)
+			result = v
+			return e
+		case "cleanup":
+			v, e := cleanupObjects(d, c)
+			result = v
+			return e
+		case "hide-world-objects":
+			v := clutter(d)
+			v.HideObjects = c.Reserve
+			d.Clutter = &v
+			return nil
+		case "house-config", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
+			v, e := houseCommand(d, c, h.ID)
+			result = v
+			return e
+		case "pixel-config":
+			v, e := pixelCollectConfig(d, c.Text)
+			result = v
+			return e
+		case "pixel-source":
+			return addImagePatches(d, c)
 		case "pixel-import", "pixel-generate", "pixel-screen":
 			v, e := placePixel(d, c, h.ID)
 			result = v
@@ -293,15 +345,17 @@ func (h *Host) world(c Command) (any, error) {
 			if c.Text != "clear virtual workspace" {
 				return errors.New("confirm storing all loose virtual objects")
 			}
-			for k, t := range d.Objects {
-				t = t.normal(h.ID)
-				if !t.Locked && t.State == "available" {
-					t.State = "stored"
-					d.Objects[k] = t
+			v := cleanupSelection(d, Command{Name: "all"})
+			for _, key := range v.IDs {
+				if !storedRoom(d, "") {
+					break
 				}
+				t := d.Objects[key].normal(h.ID)
+				t.State = "stored"
+				d.Objects[key] = t
 			}
 			return nil
-		case "place", "move", "desktop-move", "lock", "unlock", "hide", "show", "store", "restore", "remove":
+		case "place", "move", "desktop-move", "lock", "unlock", "hide", "show", "store", "restore", "remove", "recycle", "favourite":
 			v, e := editWorld(d, h.ID, c)
 			result = v
 			return e
@@ -316,6 +370,8 @@ func (h *Host) world(c Command) (any, error) {
 		switch c.Value {
 		case "eat", "feed", "share-food", "dig", "bury", "retrieve":
 			result, err = ownerHabitat(d, &f, &l, c, h.ID)
+		case "gift-offer":
+			result, err = offerGift(d, &f, &l, c, h.ID)
 		case "desktop-place":
 			if e := placeResident(d, &f, c); e != nil {
 				return e
@@ -446,6 +502,9 @@ func (h *Host) world(c Command) (any, error) {
 		d.Residents[f.ID] = f
 		return nil
 	})
+	if e == nil && c.Value == "gift-respond" && c.Reserve {
+		h.backgroundObservation(c.ID)
+	}
 	return result, e
 }
 
@@ -475,7 +534,7 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 		case "lock", "unlock":
 			p.Locked = c.Value == "lock"
 		case "remove":
-			if p.Locked || c.Text != "remove virtual object" || p.Finished == 0 {
+			if p.Locked || c.Text != "remove virtual object" || p.Finished == 0 || houseHasContents(d, p.ID) {
 				return nil, errors.New("unlock and confirm removal, or cancel the unfinished project")
 			}
 			noticeRestMoved(d, p, true)
@@ -494,7 +553,7 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 	}
 	var t Toy
 	if c.Value == "place" {
-		if materials[c.Name] == "" || c.Name == "pixel" || !fitsObject(d) {
+		if materials[c.Name] == "" || c.Name == "pixel" || !canCreateObject(d, c.Name) {
 			return nil, errors.New("choose a supported object and check the world limit")
 		}
 		t = Toy{ID: id(), Kind: c.Name, Created: now()}.normal(host)
@@ -503,8 +562,15 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 		if t.ID == "" {
 			return nil, errors.New("object is no longer here")
 		}
+		if t.House != "" && !contains([]string{"favourite", "lock", "unlock", "remove"}, c.Value) {
+			return nil, errors.New("use the house inventory to manage this item")
+		}
 		if t.State == "buried" && c.Value != "remove" {
 			return nil, errors.New("retrieve buried objects before changing them")
+		}
+		if t.Actor != "" && c.Value == "remove" && c.Reserve && !t.Locked {
+			cancelObjectTask(d, t)
+			t = d.Objects[t.ID].normal(host)
 		}
 		if t.Actor != "" {
 			w := d.Work[t.Actor]
@@ -533,21 +599,36 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 				}
 			}
 		}
-		t.X, t.Y, t.Display = c.X, c.Y, display
+		t.X, t.Y, t.Display, t.Moved = c.X, c.Y, display, now()
 	case "lock", "unlock":
 		t.Locked = c.Value == "lock"
+	case "favourite":
+		t.Favourite = c.Reserve
 	case "hide", "show":
 		t.Hidden = c.Value == "hide"
 	case "store", "restore":
 		if t.Locked {
 			return nil, errors.New("object is locked")
 		}
-		t.State = "available"
 		if c.Value == "store" {
+			if isLoose(t) && !storedRoom(d, "") {
+				return nil, errors.New("household storage is full")
+			}
 			t.State = "stored"
+		} else {
+			if !looseRoom(d, t.Kind, t.ID) {
+				return nil, errors.New("loose object limit reached")
+			}
+			t.State, t.House = "available", ""
 		}
+	case "recycle":
+		if protectedObject(d, t) || c.Text != "recycle virtual object" {
+			return nil, errors.New("only ordinary loose objects can be recycled")
+		}
+		delete(d.Objects, t.ID)
+		return nil, nil
 	case "remove":
-		if t.Locked || c.Text != "remove virtual object" {
+		if t.Locked || (!c.Reserve && protectedObject(d, t)) || c.Text != "remove virtual object" {
 			return nil, errors.New("unlock and confirm removal of the virtual object")
 		}
 		delete(d.Objects, t.ID)
@@ -568,10 +649,14 @@ func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) er
 	if l.Partner != "" {
 		releasePartner(d, f.ID, l.Partner, l.Session)
 	}
-	t.Actor, t.State = f.ID, "reserved"
+	returnHouse, returnState := t.House, t.State
+	if returnHouse != "" && !houseAccess(d.Projects[returnHouse], f.ID) {
+		return errors.New("object belongs to another household")
+	}
+	t.Actor, t.State, t.House, t.Touched = f.ID, "reserved", "", now()
 	d.Objects[t.ID] = t
 	from := d.Positions[f.ID]
-	d.Work[f.ID] = Work{Object: t.ID, Project: project, Kind: kind, Phase: "approach", X: from[0], Y: from[1], ToX: t.X, ToY: t.Y}
+	d.Work[f.ID] = Work{Object: t.ID, Project: project, Kind: kind, Phase: "approach", ReturnHouse: returnHouse, ReturnState: returnState, X: from[0], Y: from[1], ToX: t.X, ToY: t.Y}
 	chooseActivity(f, l, "collecting", "approach "+t.Name, "I am approaching a reserved virtual object.", 3)
 	return nil
 }
@@ -585,6 +670,11 @@ func interruptWork(d *Durable, fid string) {
 			t.X, t.Y = w.X, w.Y
 		}
 		t.Actor, t.State = "", "available"
+		if w.ReturnHouse != "" {
+			if p, ok := d.Projects[w.ReturnHouse]; ok {
+				t.State, t.House, t.X, t.Y = w.ReturnState, p.ID, p.X, p.Y
+			}
+		}
 		d.Objects[t.ID] = t
 	}
 	delete(d.Work, fid)
@@ -622,7 +712,7 @@ func storePossession(d *Durable, f *Familiar, t Toy) error {
 func transferObject(d *Durable, host string, f *Familiar, c Command) error {
 	if c.Value == "give" {
 		t := d.Objects[c.Other].normal(host)
-		if t.ID == "" || t.Actor != "" || t.Locked || (t.Owner != "" && t.Owner != f.ID) {
+		if t.ID == "" || t.Actor != "" || t.Locked || t.House != "" || t.State == "buried" || (t.Owner != "" && t.Owner != f.ID) {
 			return errors.New("object is unavailable")
 		}
 		return storePossession(d, f, t)
@@ -654,7 +744,7 @@ func transferObject(d *Durable, host string, f *Familiar, c Command) error {
 			}
 			d.Residents[peer.ID] = peer
 		} else {
-			if !fitsObject(d) || !posValid(c.X, c.Y) {
+			if !canCreateObject(d, t.Kind) || !posValid(c.X, c.Y) {
 				return errors.New("world limit or invalid position")
 			}
 			if _, ok := d.Objects[t.ID]; ok {

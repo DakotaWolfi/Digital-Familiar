@@ -34,25 +34,26 @@ import (
 )
 
 type Host struct {
-	desktopHolds sync.Map
-	minds        mindQueue
-	updater      *update.Manager
-	updateMu     sync.Mutex
-	upgradeHooks UpgradeHooks
-	routes       routeBook
-	DB           *Store
-	ID, Dir      string
-	Probe        *Probe
-	cert         tls.Certificate
-	addr, admin  string
-	ctx          context.Context
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
-	wire, local  *http.Server
-	busyMu       sync.Mutex
-	busy         int
-	activeJobs   sync.Map
-	fault        func(string, string) error // test transport fault boundary
+	desktopHolds   sync.Map
+	inferenceStats sync.Map
+	minds          mindQueue
+	updater        *update.Manager
+	updateMu       sync.Mutex
+	upgradeHooks   UpgradeHooks
+	routes         routeBook
+	DB             *Store
+	ID, Dir        string
+	Probe          *Probe
+	cert           tls.Certificate
+	addr, admin    string
+	ctx            context.Context
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
+	wire, local    *http.Server
+	busyMu         sync.Mutex
+	busy           int
+	activeJobs     sync.Map
+	fault          func(string, string) error // test transport fault boundary
 }
 type LocalEndpoint struct{ URL, Token string }
 type reply struct {
@@ -494,7 +495,7 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 	case "owner":
 		var c Command
 		if e = json.Unmarshal(b, &c); e == nil {
-			if c.Action == "world" && strings.HasPrefix(c.Value, "pixel-") {
+			if c.Action == "world" && (strings.HasPrefix(c.Value, "pixel-") || strings.HasPrefix(c.Value, "house-") || c.Value == "house" || strings.HasPrefix(c.Value, "cleanup")) {
 				e = errors.New("manage image fragments on their local host")
 			} else {
 				v, e = h.onResident(ctx, c)

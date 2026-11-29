@@ -556,7 +556,7 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 			}
 		}
 		return nil, h.withFamiliar(c.ID, func(f *Familiar) error { f.RemoteInference = c.Target; return nil })
-	case "mind-settings", "mind-configure", "chat-start", "chat-poll", "chat-cancel":
+	case "mind-settings", "mind-configure", "inference-diagnostics", "language-test", "chat-start", "chat-poll", "chat-cancel":
 		return h.mindCommand(f, c)
 
 	case "summarise", "plan", "social-dialogue":
@@ -710,7 +710,7 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		}
 		v, ok := findHost(all, f.Home)
 		return map[string]any{"Home": f.Home, "Online": ok, "Available": ok && (s.Host.ID == f.Home || h.checkDestination(ctx, v.Host, f.ID, "return-home") == nil), "Summary": v}, nil
-	case "inspect", "engage", "object", "world", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "mind-settings", "mind-configure", "chat-start", "chat-poll", "chat-cancel", "chat", "interact", "summarise", "plan", "social-dialogue":
+	case "inspect", "engage", "object", "world", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "mind-settings", "mind-configure", "inference-diagnostics", "language-test", "chat-start", "chat-poll", "chat-cancel", "chat", "interact", "summarise", "plan", "social-dialogue":
 		if c.Action == "world" && c.ID == "" {
 			return h.world(c)
 		}

@@ -49,6 +49,9 @@ func startFetch(d *Durable, c Command, host string) (FetchGame, error) {
 			return game, errors.New("a participant is busy or needs rest")
 		}
 	}
+	for _, fid := range residents {
+		leaveHouse(d, fid)
+	}
 	game = FetchGame{ID: id(), Ball: ball.ID, Mode: mode, Residents: residents, Ends: now() + 130}
 	if d.Fetch == nil {
 		d.Fetch = map[string]FetchGame{}

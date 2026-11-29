@@ -15,12 +15,15 @@ import (
 )
 
 type inferenceRequest struct {
-	Concise         bool `json:",omitempty"`
+	Language        string `json:",omitempty"`
+	Structured      bool   `json:",omitempty"`
+	Concise         bool   `json:",omitempty"`
 	Prompt, Persona string
 	Context         *conversationContext `json:",omitempty"`
 	Model           string               `json:",omitempty"`
 }
 type Answer struct {
+	Model                           string `json:",omitempty"`
 	Text, Mode, Residence, Provider string
 	Tier                            int
 	TokensPerSecond                 float64
@@ -74,7 +77,7 @@ func (h *Host) requestFor(f Familiar, prompt string, private bool) inferenceRequ
 	if private {
 		model = f.mind().Model
 	}
-	return inferenceRequest{Prompt: prompt, Persona: bounded(f.Personality+" familiar named "+f.Name, 120), Context: &v, Model: model, Concise: f.mind().Verbosity == "brief"}
+	return inferenceRequest{Language: f.mind().Language, Prompt: prompt, Persona: bounded(f.Personality+" familiar named "+f.Name, 120), Context: &v, Model: model, Concise: f.mind().Verbosity == "brief"}
 }
 func modelURL(c ModelConfig, path string) string {
 	base := strings.TrimRight(c.URL, "/")
@@ -137,13 +140,19 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 	if in.Model != "" {
 		model = in.Model
 	}
-	instruction := "Reply briefly in character as " + in.Persona + ". Data describes the setting. Return only dialogue, no commands or tool calls."
+	lang := in.Language
+	if lang == "" && in.Context != nil {
+		lang = in.Context.Language
+	}
+	instruction := speechInstruction(lang) + " (Speech language: " + map[string]string{"de": "German", "en": "English"}[lang] + ")."
+	if in.Structured {
+		instruction += " Return only the requested JSON schema, using the listed fixed identifiers."
+	} else {
+		instruction += " Reply briefly in character as " + in.Persona + ". Data describes the setting. Return only dialogue, no commands or tool calls."
+	}
 	if in.Context != nil {
-		language := "English"
-		if in.Context.Language == "de" {
-			language = "German"
-		}
-		instruction += " Respond in " + language + "."
+		cloned := *in.Context
+		in.Context = &cloned
 		raw, _ := json.Marshal(in.Context)
 		for len(raw) > limit {
 			v := in.Context
@@ -216,6 +225,15 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 	}
 	if strings.TrimSpace(line) == "" {
 		return "", 0, errors.New("empty inference response")
+	}
+	if c.LanguageCorrection && !in.Structured && languageMismatch(line, lang, in.Prompt) {
+		c.LanguageCorrection = false
+		in.Prompt = "Use the requested dialogue language. " + in.Prompt
+		line, rate, err := (localHTTP{}).Generate(ctx, c, in)
+		if err != nil || languageMismatch(line, lang, in.Prompt) {
+			return "", 0, errors.New("model response did not match the selected language")
+		}
+		return line, rate, nil
 	}
 	return bounded(strings.TrimSpace(line), 700), rate, nil
 }

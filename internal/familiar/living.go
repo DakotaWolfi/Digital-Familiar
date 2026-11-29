@@ -23,6 +23,10 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
+	IsHouse                                   bool   `json:",omitempty"`
+	House                                     string `json:",omitempty"`
+	Discovered, Touched, Moved                int64  `json:",omitempty"`
+	Favourite                                 bool   `json:",omitempty"`
 	PixelSize                                 int    `json:",omitempty"`
 	Pixels, PixelSource, Texture              string `json:",omitempty"`
 	PixelPortable                             bool   `json:",omitempty"`
@@ -36,6 +40,7 @@ type Toy struct {
 	Locked, Hidden, Shared, Structure         bool
 }
 type Scene struct {
+	Inside                                        string `json:",omitempty"`
 	DirtParticles                                 bool   `json:",omitempty"`
 	TargetDisplay                                 string `json:",omitempty"`
 	X, Y                                          int

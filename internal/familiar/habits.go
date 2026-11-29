@@ -100,6 +100,9 @@ func sayEvent(f *Familiar, l *Life, en, de string, important bool) {
 	}
 }
 func eatFood(d *Durable, f *Familiar, l *Life, t Toy) {
+	if p := d.Work[f.ID].ReturnHouse; p != "" {
+		logHouse(d, p, f.ID, "ate", t.Name)
+	}
 	delete(d.Objects, t.ID)
 	delete(d.Work, f.ID)
 	l.Appetite = boundNeed(l.Appetite - 42)
@@ -125,11 +128,11 @@ func ownerHabitat(d *Durable, f *Familiar, l *Life, c Command, host string) (any
 		}
 		t := d.Objects[c.Other].normal(host)
 		if c.Value == "feed" {
-			if !food(c.Name) || !fitsObject(d) {
+			if !food(c.Name) || !canCreateObject(d, c.Name) {
 				return nil, errors.New("choose a food and check the world limit")
 			}
 			p := d.Positions[f.ID]
-			t = Toy{ID: id(), Kind: c.Name, X: p[0], Y: p[1], Owner: f.ID, Created: now()}.normal(host)
+			t = Toy{ID: id(), Kind: c.Name, X: p[0], Y: p[1], Owner: f.ID, Created: now(), Discovered: now()}.normal(host)
 		}
 		if !food(t.Kind) {
 			return nil, errors.New("select an available food object")
@@ -165,13 +168,13 @@ func ownerHabitat(d *Durable, f *Familiar, l *Life, c Command, host string) (any
 					count++
 				}
 			}
-			if count >= habitatSettings(d).BuriedLimit {
+			if count >= min(habitatSettings(d).BuriedLimit, clutter(d).Buried) {
 				return nil, errors.New("buried stash limit reached")
 			}
 			t.State, t.Owner, t.Shared = "buried", f.ID, c.Reserve
 			f.remember("buried", "Buried "+t.Name, t.ID, "private")
 		} else {
-			if t.State != "buried" || t.Owner != f.ID && !t.Shared {
+			if !looseRoom(d, t.Kind, t.ID) || t.State != "buried" || t.Owner != f.ID && !t.Shared {
 				return nil, errors.New("this stash is private or unavailable")
 			}
 			t.State = "available"
@@ -190,6 +193,7 @@ func beginDig(d *Durable, f *Familiar, l *Life, x, y int) bool {
 	if _, busy := d.Work[f.ID]; busy {
 		return false
 	}
+	leaveHouse(d, f.ID)
 	start := d.Positions[f.ID]
 	d.Work[f.ID] = Work{Phase: "dig-approach", Kind: "dig", X: start[0], Y: start[1], ToX: x, ToY: y}
 	l.Cooldown["dig"] = now() + int64(cfg.DigInterval)
@@ -270,12 +274,15 @@ func workDig(d *Durable, f *Familiar, l *Life, w Work, host string) {
 					t = v
 				}
 			}
+			if t.ID != "" && !looseRoom(d, t.Kind, t.ID) {
+				t = Toy{}
+			}
 			if t.ID != "" {
 				t.State = "available"
 				d.Objects[t.ID] = t
 			}
-		} else if kind != "empty" && fitsObject(d) {
-			t = Toy{ID: id(), Kind: kind, X: w.ToX, Y: w.ToY, Created: now()}.normal(host)
+		} else if kind != "empty" && canCreateObject(d, kind) {
+			t = Toy{ID: id(), Kind: kind, X: w.ToX, Y: w.ToY, Created: now(), Discovered: now()}.normal(host)
 			d.Objects[t.ID] = t
 		}
 		for fid, task := range d.Work {
@@ -312,7 +319,7 @@ func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 		if l.Appetite >= 45 {
 			var best Toy
 			for _, t := range d.Objects {
-				if !food(t.Kind) || t.Hidden || t.Locked || t.State != "available" || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
+				if !food(t.Kind) || t.Hidden || t.Locked || (t.State != "available" && !(t.State == "stored" && t.House == d.HouseOccupants[f.ID] && houseAccess(d.Projects[t.House], f.ID))) || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
 					continue
 				}
 				if best.ID == "" || l.FoodLikes[t.Kind] > l.FoodLikes[best.Kind] || l.FoodLikes[t.Kind] == l.FoodLikes[best.Kind] && t.ID < best.ID {
@@ -326,6 +333,9 @@ func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 	}
 	if f.Schedule.Activity == "settling" && l.Toy != "" {
 		if p, ok := d.Projects[l.Toy]; ok && hasRestSpace(d, p, f.ID) {
+			if isHouse(p) && enterHouse(d, *f, p) == nil {
+				logHouse(d, p.ID, f.ID, "rested", "")
+			}
 			d.Positions[f.ID] = [2]int{p.X, p.Y}
 			chooseActivity(f, l, "sleeping", "sleep on "+p.Name, "I settled into a comfortable spot.", 80)
 			l.Toy = p.ID
@@ -339,7 +349,7 @@ func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 			return true
 		}
 	}
-	if !cfg.Digging || !worldSettings(d).Autonomous || f.Schedule.Activity != "exploring" {
+	if !cfg.Digging || !worldSettings(d).Autonomous || f.Schedule.Activity != "exploring" || !fitsObject(d) {
 		return false
 	}
 	chance := 14

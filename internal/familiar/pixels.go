@@ -8,7 +8,7 @@ import (
 
 func placePixel(d *Durable, c Command, host string) (Toy, error) {
 	var t Toy
-	if !posValid(c.X, c.Y) || !fitsObject(d) {
+	if !posValid(c.X, c.Y) || !canCreateObject(d, "pixel") {
 		return t, errors.New("choose a valid location or free space for another object")
 	}
 	n := map[string]int{"4": 4, "8": 8, "16": 16, "32": 32}[c.Name]

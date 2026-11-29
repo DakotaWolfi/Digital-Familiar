@@ -202,11 +202,26 @@ func (q *mindQueue) cancel(fid string) {
 }
 func (h *Host) mindCommand(f Familiar, c Command) (any, error) {
 	switch c.Action {
+	case "inference-diagnostics":
+		return h.diagnostic(f), nil
 	case "mind-settings":
 		return f.mind(), nil
 	case "mind-configure":
 		return h.setMind(c)
-	case "chat-start":
+	case "chat-start", "language-test":
+		originalSettings := f.mind().MindSettings
+		test := c.Action == "language-test"
+		if test {
+			if !contains([]string{"", "de", "en"}, c.Value) {
+				return nil, errors.New("choose English or German")
+			}
+			m := f.mind()
+			if c.Value != "" {
+				m.Language = c.Value
+			}
+			f.setMind(m)
+			c.Text = "Describe in one short sentence what you are doing today."
+		}
 		if strings.TrimSpace(c.Text) == "" || len(c.Text) > 4096 {
 			return nil, errors.New("enter a message up to 4096 bytes")
 		}
@@ -273,10 +288,12 @@ func (h *Host) mindCommand(f Familiar, c Command) (any, error) {
 				return
 			}
 			e := h.withFamiliar(f.ID, func(v *Familiar) error {
-				if v.Epoch != j.epoch || v.Schedule.Activity != f.Schedule.Activity || v.mind().MindSettings != f.mind().MindSettings {
+				if v.Epoch != j.epoch || v.Schedule.Activity != f.Schedule.Activity || v.mind().MindSettings != originalSettings {
 					return errors.New("familiar context changed")
 				}
-				h.recordDialogue(v, c.Text, a.Text)
+				if !test {
+					h.recordDialogue(v, c.Text, a.Text)
+				}
 				return nil
 			})
 			if e != nil {

@@ -15,10 +15,11 @@ func nearestDen(d *Durable, fid string) (Project, bool) {
 }
 func worldScene(d *Durable, f Familiar, host string) Scene {
 	s := sceneOf(f)
+	s.Inside = d.HouseOccupants[f.ID]
 	s.DirtParticles = habitatSettings(d).Particles
 	if w, ok := d.Work[f.ID]; ok {
 		s.Work = w.Project + "/" + w.Object + "/" + w.Phase
-		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Kind == "fetch" && w.Phase == "return" {
+		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Phase == "pixel-approach" || w.Phase == "gift-carry" || w.Kind == "fetch" && w.Phase == "return" {
 			s.HasTarget = true
 			s.X, s.Y = w.ToX, w.ToY
 			if w.Phase == "approach" {
@@ -103,6 +104,9 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 	if len(preferred) > 0 && (n/31)%4 < 3 {
 		kind = preferred[(n/100)%uint32(len(preferred))]
 	}
+	if !canCreateObject(d, kind) {
+		return false
+	}
 	if kind == "pixel" {
 		t, e := placePixel(d, Command{Value: "pixel-generate", Name: "8", X: 130 + int(n%715), Y: 310 + int(n/17%545)}, host)
 		if e != nil {
@@ -112,7 +116,7 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 		f.remember("discovery", "Found a pixel fragment.", t.ID, "private")
 		return true
 	}
-	t := Toy{ID: id(), Kind: kind, X: 130 + int(n%715), Y: 310 + int(n/17%545), Created: now()}.normal(host)
+	t := Toy{ID: id(), Kind: kind, X: 130 + int(n%715), Y: 310 + int(n/17%545), Created: now(), Discovered: now()}.normal(host)
 	f.remember("discovery", "Found "+t.Name+" while exploring.", t.ID, "private")
 	if !stateFits(d.Config, *f) {
 		f.Memories = f.Memories[:len(f.Memories)-1]
@@ -123,6 +127,14 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 	return true
 }
 func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
+	if w.Kind == "gift" {
+		tickGift(d, f, l, w, host)
+		return
+	}
+	if w.Kind == "pixel-collect" {
+		collectPixelWork(d, f, l, w, host)
+		return
+	}
 	if w.Kind == "dig" || w.Kind == "dig-help" {
 		workDig(d, f, l, w, host)
 		return
@@ -137,7 +149,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 	}
 	p, has := d.Projects[w.Project]
-	if w.Project != "" && (!has || !canWork(d, f.ID, p)) {
+	if w.Project != "" && (!has || !(w.Kind == "tidy" && houseAccess(p, f.ID) || canWork(d, f.ID, p))) {
 		interruptWork(d, f.ID)
 		return
 	}
@@ -180,6 +192,21 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			w.Phase = "build"
 			d.Work[f.ID] = w
 			taskActivity(f, l, "building", "work on "+p.Name, "The stage materials are in place.")
+			return
+		}
+		if w.Kind == "tidy" {
+			if !storedRoom(d, p.ID) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+				interruptWork(d, f.ID)
+				return
+			}
+			t.State, t.House, t.Actor, t.Owner, t.Touched = "stored", p.ID, "", f.ID, now()
+			d.Objects[t.ID] = t
+			delete(d.Work, f.ID)
+			logHouse(d, p.ID, f.ID, "stored", t.Name)
+			_ = enterHouse(d, *f, p)
+			f.remember("tidied", "Brought "+t.Name+" home.", t.ID, "private")
+			taskActivity(f, l, "sitting", "organise my possessions", "I put something useful in my house.")
+			f.Schedule.Next = now() + 14
 			return
 		}
 		if w.Project != "" {
@@ -234,9 +261,8 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			f.remember("discovery", "Identified an unknown find as "+t.Name+".", t.ID, "private")
 		}
 		if w.Kind == "inspect" {
-			t.Actor, t.State = "", "available"
 			d.Objects[t.ID] = t
-			delete(d.Work, f.ID)
+			interruptWork(d, f.ID)
 			taskActivity(f, l, "thinking", "reflect on "+t.Name, "The object is available again.")
 			return
 		}
@@ -261,6 +287,10 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			delete(d.Work, f.ID)
 			return
 		}
+		if r.Workshop && p.Stage+1 == len(r.Stages) && !looseRoom(d, p.Kind, "") {
+			f.Schedule.Next = now() + 30
+			return
+		}
 		p.Work++
 		if p.Work < 2 {
 			d.Projects[p.ID] = p
@@ -273,6 +303,10 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		delete(d.Work, f.ID)
 		if p.Stage == len(r.Stages) {
 			p.Finished = now()
+			if pid := d.HouseOccupants[f.ID]; pid != "" {
+				logHouse(d, pid, f.ID, "built", p.Name)
+			}
+			sayEvent(f, l, "I finished building "+p.Name+"!", "Ich bin fertig mit dem Bau: "+german(p.Name)+"!", true)
 			if !contains(p.Contributors, f.ID) {
 				p.Contributors = append(p.Contributors, f.ID)
 			}
@@ -352,7 +386,7 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 		var candidates []string
 		for key, t := range d.Objects {
-			if need[t.Kind] > 0 {
+			if need[t.Kind] > 0 && (t.House == "" || t.State == "stored" && houseAccess(d.Projects[t.House], f.ID)) {
 				candidates = append(candidates, key)
 			}
 		}
@@ -413,6 +447,18 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		if f.Schedule.Next <= now() {
 			f.Schedule.Next = now() + 3
 		}
+		return true
+	}
+	if pid := d.HouseOccupants[f.ID]; pid != "" && now()-l.Since >= 12 && !contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) {
+		leaveHouse(d, f.ID)
+	}
+	if socialInitiative(d, f, l, host) {
+		return true
+	}
+	if startTidy(d, f, l, host) {
+		return true
+	}
+	if startPixelWork(d, f, l) {
 		return true
 	}
 	if autoHabits(d, f, l, host) {

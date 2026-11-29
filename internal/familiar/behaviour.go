@@ -94,11 +94,17 @@ func (h *Host) tick() {
 			}
 		}
 	})
+	h.DB.view(func(d *Durable) {
+		if clutter(d).Automatic && now()-d.LastCleanup >= 3600 {
+			due = true
+		}
+	})
 	if !due {
 		return
 	}
 	var observations []Familiar
 	_ = h.DB.update(func(d *Durable) error {
+		pruneAbandoned(d)
 		if worldSettings(d).Paused {
 			return nil
 		}
@@ -233,7 +239,11 @@ func (h *Host) serveInference(ctx context.Context, in inferenceRequest, remote b
 		h.Probe.mu.Unlock()
 	}
 	tier := resources(c, h.Probe.get()).Tier
-	return Answer{Text: s, Mode: c.Model.Engine, Provider: h.ID, Tier: tier, TokensPerSecond: rate}, nil
+	model := c.Model.Model
+	if in.Model != "" {
+		model = in.Model
+	}
+	return Answer{Text: s, Model: model, Mode: c.Model.Engine, Provider: h.ID, Tier: tier, TokensPerSecond: rate}, nil
 }
 func recall(f Familiar, question string, window int) string {
 	words := strings.Fields(strings.ToLower(question))
@@ -257,7 +267,20 @@ func recall(f Familiar, question string, window int) string {
 func (h *Host) offlineAnswer(f Familiar, msg string) Answer {
 	return Answer{Text: h.offline(f, msg), Mode: "local behaviour", Residence: h.ID, Provider: h.ID, Tier: min(1, resources(h.hostConfig(), h.Probe.get()).Tier)}
 }
-func (h *Host) chat(ctx context.Context, f Familiar, msg string) (Answer, error) {
+func (h *Host) chat(ctx context.Context, f Familiar, msg string) (a Answer, err error) {
+	start := time.Now()
+	status := h.diagnostic(f)
+	defer func() {
+		status.Mode, status.LatencyMS, status.Prompt = a.Mode, time.Since(start).Milliseconds(), ""
+		if a.Model != "" {
+			status.Model = a.Model
+		}
+		if a.Mode != "" && a.Mode != "local behaviour" {
+			status.LastSuccess = time.Now()
+			status.Provider = strings.TrimPrefix(a.Mode, "remote ")
+		}
+		h.inferenceStats.Store(f.ID, status)
+	}()
 	if len(msg) > 4096 {
 		return Answer{}, errors.New("message too long")
 	}
@@ -276,6 +299,7 @@ func (h *Host) chat(ctx context.Context, f Familiar, msg string) (Answer, error)
 				a.Mode = "remote " + a.Mode
 				return a, nil
 			}
+			status.LastFailure = "trusted peer generation failed"
 		}
 	}
 	if mind.Inference != "remote" && c.Model.Engine != "" {
@@ -284,6 +308,8 @@ func (h *Host) chat(ctx context.Context, f Familiar, msg string) (Answer, error)
 		if a, e := h.serveInference(ctx, request, false); e == nil {
 			a.Residence = h.ID
 			return a, nil
+		} else {
+			status.LastFailure = e.Error()
 		}
 	}
 	return h.offlineAnswer(f, msg), nil
@@ -310,7 +336,7 @@ func (h *Host) reflective(ctx context.Context, f Familiar, action, other string)
 		summary := strings.Join(texts[max(0, len(texts)-3):], ". ")
 		prompt := "Summarise these memories in two short sentences: " + strings.Join(texts, "\n")
 		if c.Model.Engine != "" && (loopbackModel(c.Model.URL) || c.Model.SharePrivateContext) {
-			if a, e := h.serveInference(ctx, inferenceRequest{Prompt: bounded(prompt, 8000), Persona: f.Personality}, false); e == nil {
+			if a, e := h.serveInference(ctx, h.requestFor(f, bounded(prompt, 8000), true), false); e == nil {
 				summary = bounded(a.Text, 1500)
 			}
 		}
@@ -322,7 +348,7 @@ func (h *Host) reflective(ctx context.Context, f Familiar, action, other string)
 		if perf.Tier == 0 {
 			choice = "rest"
 		} else if c.Model.Engine != "" {
-			a, e := h.serveInference(ctx, inferenceRequest{Prompt: `Return one JSON object exactly in this format: {"activity":"observe"}. Allowed activity values: observe, explore, rest, play. Current mood: ` + f.Emotion, Persona: f.Personality}, false)
+			a, e := h.serveInference(ctx, inferenceRequest{Language: f.mind().Language, Structured: true, Prompt: `Return one JSON object exactly in this format: {"activity":"observe"}. Allowed activity values: observe, explore, rest, play. Current mood: ` + f.Emotion, Persona: f.Personality}, false)
 			if e == nil {
 				var suggestion struct {
 					Activity string `json:"activity"`
@@ -359,7 +385,7 @@ func (h *Host) reflective(ctx context.Context, f Familiar, action, other string)
 		if !c.Model.SocialDialogue {
 			return "", errors.New("AI social dialogue is disabled")
 		}
-		a, e := h.serveInference(ctx, inferenceRequest{Prompt: "Offer a friendly greeting to " + g.Name + ".", Persona: f.Name + ", " + f.Personality}, false)
+		a, e := h.serveInference(ctx, h.requestFor(f, "Offer a friendly greeting to "+g.Name+".", false), false)
 		if e != nil {
 			return "", e
 		}
