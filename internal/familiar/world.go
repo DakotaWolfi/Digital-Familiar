@@ -29,6 +29,7 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
+	Display                     string `json:",omitempty"`
 	ID, Kind, Owner, Host, Name string
 	X, Y, Stage, Work           int
 	Used                        map[string]int
@@ -174,13 +175,19 @@ func displayObjects(d *Durable, host string) []Toy {
 		if p.Finished != 0 {
 			progress = 100
 		}
-		out = append(out, Toy{ID: p.ID, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Shared: p.Kind == "shelter",
+		out = append(out, Toy{ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Shared: p.Kind == "shelter",
 			X: p.X, Y: p.Y, State: "incorporated", Hidden: p.Hidden, Locked: p.Locked, Structure: true, Progress: progress, Created: p.Started})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 func (h *Host) world(c Command) (any, error) {
+	if c.Value == "desktop-hold" || c.Value == "desktop-cancel" {
+		return nil, h.holdResident(c.ID, c.Value == "desktop-hold")
+	}
+	if c.Value == "desktop-place" {
+		defer h.desktopHolds.Delete(c.ID)
+	}
 	if c.Value == "list" || c.Value == "" {
 		return h.worldView(c.ID), nil
 	}
@@ -255,7 +262,7 @@ func (h *Host) world(c Command) (any, error) {
 				}
 			}
 			return nil
-		case "place", "move", "lock", "unlock", "hide", "show", "store", "restore", "remove":
+		case "place", "move", "desktop-move", "lock", "unlock", "hide", "show", "store", "restore", "remove":
 			v, e := editWorld(d, h.ID, c)
 			result = v
 			return e
@@ -268,6 +275,10 @@ func (h *Host) world(c Command) (any, error) {
 		p, project := d.Projects[c.Other]
 		var err error
 		switch c.Value {
+		case "desktop-place":
+			if e := placeResident(d, &f, c); e != nil {
+				return e
+			}
 		case "build":
 			if !fitsObject(d) || !posValid(c.X, c.Y) {
 				return errors.New("world has no space for a project or the position is invalid")
@@ -391,11 +402,20 @@ func (h *Host) world(c Command) (any, error) {
 func editWorld(d *Durable, host string, c Command) (any, error) {
 	if p, ok := d.Projects[c.Other]; ok {
 		switch c.Value {
-		case "move":
+		case "move", "desktop-move":
 			if p.Locked || !posValid(c.X, c.Y) {
 				return nil, errors.New("structure is locked or position invalid")
 			}
-			p.X, p.Y = c.X, c.Y
+			display, e := moveDisplay(c, p.Display)
+			if e != nil {
+				return nil, e
+			}
+			if p.X == c.X && p.Y == c.Y && p.Display == display {
+				return p, nil
+			}
+			p.X, p.Y, p.Display = c.X, c.Y, display
+			retargetProject(d, p)
+			noteRelocation(d, p.Owner, p.ID, p.Name)
 		case "hide", "show":
 			p.Hidden = c.Value == "hide"
 		case "lock", "unlock":
@@ -426,15 +446,33 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 			return nil, errors.New("object is no longer here")
 		}
 		if t.Actor != "" {
-			return nil, errors.New("a familiar is using this object")
+			w := d.Work[t.Actor]
+			if (c.Value != "move" && c.Value != "desktop-move") || t.State != "reserved" || w.Object != t.ID || w.Phase != "approach" {
+				return nil, errors.New("a familiar is using this object")
+			}
 		}
 	}
 	switch c.Value {
-	case "place", "move":
+	case "place", "move", "desktop-move":
 		if t.Locked || !posValid(c.X, c.Y) {
 			return nil, errors.New("object is locked or position invalid")
 		}
-		t.X, t.Y = c.X, c.Y
+		display, e := moveDisplay(c, t.Display)
+		if e != nil {
+			return nil, e
+		}
+		if c.Value != "place" && (t.X != c.X || t.Y != c.Y || t.Display != display) {
+			noteRelocation(d, t.Owner, t.ID, t.Name)
+			if t.Actor != "" {
+				w := d.Work[t.Actor]
+				w.ToX, w.ToY = c.X, c.Y
+				d.Work[t.Actor] = w
+				if t.Actor != t.Owner {
+					noteRelocation(d, t.Actor, t.ID, t.Name)
+				}
+			}
+		}
+		t.X, t.Y, t.Display = c.X, c.Y, display
 	case "lock", "unlock":
 		t.Locked = c.Value == "lock"
 	case "hide", "show":

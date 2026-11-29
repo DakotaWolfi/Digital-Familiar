@@ -84,7 +84,7 @@ func (h *Host) tick() {
 			return
 		}
 		for _, f := range d.Residents {
-			if f.Schedule.Next <= now() {
+			if f.Schedule.Next <= now() && !h.residentHeld(f.ID) {
 				due = true
 				break
 			}
@@ -112,7 +112,7 @@ func (h *Host) tick() {
 		sort.Slice(toys, func(i, j int) bool { return toys[i].ID < toys[j].ID })
 		for i, k := range ids {
 			f := d.Residents[k]
-			if f.Schedule.Next > now() {
+			if f.Schedule.Next > now() || h.residentHeld(k) {
 				continue
 			}
 			l := f.life()

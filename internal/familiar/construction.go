@@ -20,6 +20,13 @@ func worldScene(d *Durable, f Familiar, host string) Scene {
 		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" {
 			s.HasTarget = true
 			s.X, s.Y = w.ToX, w.ToY
+			if w.Phase == "approach" {
+				if t, ok := d.Objects[w.Object]; ok {
+					s.X, s.Y, s.TargetDisplay = t.X, t.Y, t.Display
+				}
+			} else if p, ok := d.Projects[w.Project]; ok {
+				s.X, s.Y, s.TargetDisplay = p.X, p.Y, p.Display
+			}
 		}
 		if t, ok := d.Objects[w.Object]; ok && t.Actor == f.ID && t.State == "carried" {
 			item := t.normal(host)
@@ -29,9 +36,9 @@ func worldScene(d *Durable, f Familiar, host string) Scene {
 	}
 	if f.Schedule.Activity == "settling" && s.Goal == "reach my sleeping spot" {
 		if p, ok := d.Projects[s.Toy]; ok && p.Owner == f.ID && p.Finished != 0 {
-			s.X, s.Y, s.HasTarget = p.X, p.Y, true
+			s.X, s.Y, s.HasTarget, s.TargetDisplay = p.X, p.Y, true, p.Display
 		} else if p, ok := nearestDen(d, f.ID); ok {
-			s.X, s.Y, s.HasTarget = p.X, p.Y, true
+			s.X, s.Y, s.HasTarget, s.TargetDisplay = p.X, p.Y, true, p.Display
 		}
 	}
 	return s
@@ -266,7 +273,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			}
 			if r.Workshop {
 				delete(d.Projects, p.ID)
-				d.Objects[p.ID] = Toy{ID: p.ID, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Created: now(), X: p.X, Y: p.Y, State: "available"}.normal(host)
+				d.Objects[p.ID] = Toy{ID: p.ID, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Created: now(), X: p.X, Y: p.Y, Display: p.Display, State: "available"}.normal(host)
 				taskActivity(f, l, "happy", "finish "+p.Name, "The invention is ready to use.")
 				return
 			}

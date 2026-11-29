@@ -34,6 +34,7 @@ import (
 )
 
 type Host struct {
+	desktopHolds sync.Map
 	updater      *update.Manager
 	updateMu     sync.Mutex
 	upgradeHooks UpgradeHooks

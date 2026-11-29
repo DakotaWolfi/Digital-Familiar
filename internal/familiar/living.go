@@ -21,6 +21,7 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
+	Display                                   string `json:",omitempty"`
 	ID, Kind                                  string
 	X, Y                                      int
 	Name, Host, Owner, State, Material, Actor string
@@ -29,6 +30,7 @@ type Toy struct {
 	Locked, Hidden, Shared, Structure         bool
 }
 type Scene struct {
+	TargetDisplay                                 string `json:",omitempty"`
 	X, Y                                          int
 	HasTarget                                     bool
 	Work                                          string
