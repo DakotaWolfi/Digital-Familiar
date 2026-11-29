@@ -86,6 +86,8 @@ type motion struct {
 	Replan, Deadline, Progress, Turned float64
 	LastProgress                       spot
 	Arrived                            bool
+	PlacedIntent                       string
+	SettleUntil                        float64
 }
 
 func (m *motion) random(id string) float64 {
@@ -100,11 +102,12 @@ func (m *motion) random(id string) float64 {
 }
 
 type world struct {
-	Screens    []area
-	Others     map[string]spot
-	Cursor     *spot
-	Toys       []familiar.Toy
-	Size, Rate float64
+	Screens      []area
+	DisplayNames []string
+	Others       map[string]spot
+	Cursor       *spot
+	Toys         []familiar.Toy
+	Size, Rate   float64
 }
 
 func (a area) point(x, y int, size float64) spot {
@@ -156,6 +159,57 @@ func (m *motion) travel(a area, size, now, dt, speed float64) bool {
 	return true
 }
 
+func movementIntent(f familiar.Resident) string {
+	return f.Activity + "|" + f.Scene.Toy + "|" + f.Scene.Partner + "|" + f.Scene.Session + "|" + f.Scene.Location + "|" + f.Scene.Work
+}
+func (m *motion) putDown(at spot, f familiar.Resident, now float64) {
+	m.Pos, m.Target = at, at
+	m.Deadline, m.Replan, m.Next = 0, 0, 0
+	m.Arrived = false
+	m.PlacedIntent = movementIntent(f)
+	m.Intent = m.PlacedIntent
+	m.SettleUntil = now + .85
+	m.setPose("landing", now)
+}
+func (m *motion) setPose(state string, now float64) {
+	if m.Pose != state {
+		m.Previous, m.PreviousFrame = m.Pose, m.Frame
+		m.Pose = state
+		m.Since = now
+	}
+	m.Mix = min(16, max(0, int((now-m.Since)*16/.18)))
+	if m.Mix == 16 {
+		m.Previous = ""
+	}
+	def := poses.States[m.Pose]
+	m.Frame = int((now-m.Since)*1000/float64(def.MS)) % def.Frames
+	if m.Frame < 0 {
+		m.Frame = 0
+	}
+}
+
+func (w world) display(name string) int {
+	if name != "" {
+		for i, v := range w.DisplayNames {
+			if v == name && i < len(w.Screens) {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
+func heldPose(f familiar.Resident) string {
+	if f.Activity == "sleeping" || f.Activity == "sleep" {
+		return "held sleepy"
+	}
+	p := strings.ToLower(f.Personality)
+	if strings.Contains(p, "shy") || strings.Contains(p, "quiet") {
+		return "held cautious"
+	}
+	return "held"
+}
+
 func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	if len(w.Screens) == 0 {
 		return
@@ -167,7 +221,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	a := w.Screens[m.Monitor]
 	size := w.Size
 	activity := f.Activity
-	intent := activity + "|" + f.Scene.Toy + "|" + f.Scene.Partner + "|" + f.Scene.Session + "|" + f.Scene.Location + "|" + f.Scene.Work
+	intent := movementIntent(f)
 	if m.Intent != intent || a != m.Bounds {
 		m.Intent, m.Bounds = intent, a
 		m.Deadline, m.Replan = 0, 0
@@ -178,6 +232,19 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		m.Target = m.Pos
 	}
 	state := poseOf(activity, f.Emotion)
+	if now < m.SettleUntil {
+		m.Pos = a.clamp(m.Pos, size)
+		m.setPose("landing", now)
+		return
+	}
+	if m.PlacedIntent != intent {
+		m.PlacedIntent = ""
+	}
+	if m.PlacedIntent != "" && !f.Scene.HasTarget && (activity == "settling" || (activity == "playing" && f.Scene.Toy == "")) {
+		m.Pos = a.clamp(m.Pos, size)
+		m.setPose("standing", now)
+		return
+	}
 	dt = min(.15, max(0, dt))
 	speed := 42.0
 	if strings.Contains(strings.ToLower(f.Personality), "quiet") {
@@ -192,8 +259,8 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	moving := false
 	var target spot
 	if f.Scene.HasTarget {
-		m.Monitor = 0
-		a = w.Screens[0]
+		m.Monitor = w.display(f.Scene.TargetDisplay)
+		a = w.Screens[m.Monitor]
 		target = a.point(f.Scene.X, f.Scene.Y, size)
 		speed = max(speed, math.Max(a.Right-a.Left, a.Bottom-a.Top)*.045)
 		moving = activity == "collecting" || activity == "carrying" || activity == "settling"
@@ -248,6 +315,9 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			target = spot{a.Left + (a.Right-a.Left-size)*offset, a.Bottom - size}
 			moving = true
 		case "walking", "running", "exploring", "play", "playing", "explore":
+			if m.PlacedIntent != "" && m.Next == 0 {
+				m.Next = now + 3
+			}
 			if now >= m.Next {
 				if activity == "exploring" && m.Deadline == 0 && m.random(f.ID) < .18 {
 					m.Monitor = (m.Monitor + 1) % len(w.Screens)
@@ -260,8 +330,8 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			}
 			for _, t := range w.Toys {
 				if t.ID == f.Scene.Toy {
-					m.Monitor = 0
-					a = w.Screens[0]
+					m.Monitor = w.display(t.Display)
+					a = w.Screens[m.Monitor]
 					target = a.point(t.X, t.Y, size)
 					break
 				}
@@ -289,20 +359,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		}
 	}
 
-	if m.Pose != state {
-		m.Previous, m.PreviousFrame = m.Pose, m.Frame
-		m.Pose = state
-		m.Since = now
-	}
-	m.Mix = min(16, max(0, int((now-m.Since)*16/.18)))
-	if m.Mix == 16 {
-		m.Previous = ""
-	}
-	def := poses.States[m.Pose]
-	m.Frame = int((now-m.Since)*1000/float64(def.MS)) % def.Frames
-	if m.Frame < 0 {
-		m.Frame = 0
-	}
+	m.setPose(state, now)
 }
 
 // Blend the alpha-keyed Win32 sprite with ordered coverage. Hit testing uses

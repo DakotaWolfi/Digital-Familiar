@@ -88,6 +88,9 @@ func TestNativeDesktop(t *testing.T) {
 		t.Fatalf("default sprite input or layered/nonactivating/topmost styles incorrect: %#x", style)
 	}
 	// Query the real window using desktop coordinates, including transparent pixels.
+	var original point
+	api(user, "GetCursorPos", ptr(&original))
+	defer api(user, "SetCursorPos", uintptr(original.X), uintptr(original.Y))
 	var r rect
 	api(user, "GetWindowRect", pet, ptr(&r))
 	screen := func(x, y int32) uintptr { return uintptr(uint32(uint16(x)) | uint32(uint16(y))<<16) }
@@ -105,10 +108,53 @@ func TestNativeDesktop(t *testing.T) {
 		}
 		return false
 	})
-	api(user, "PostMessageW", pet, 0x201, 1, 0)
+	affection := func() int {
+		v, e := home.Do(ctx, familiar.Command{Action: "inspect", ID: fid})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.(familiar.Inspection).Life.Affection
+	}
+	if send(pet, 0x21, 0, 0) != 3 {
+		t.Fatal("sprite would activate on click")
+	}
+	oldAffection := affection()
+	position := func() [2]int {
+		v, e := home.Do(ctx, familiar.Command{Action: "world", Value: "list", ID: fid})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.(familiar.WorldView).Positions[fid]
+	}
+	oldPosition := position()
+	api(user, "GetWindowRect", pet, ptr(&r))
+	setMouse := func(x, y int32) { api(user, "SetCursorPos", uintptr(x), uintptr(y)) }
+	x, y := r.L+(r.R-r.L)/2, r.T+(r.B-r.T)*3/5
+	setMouse(x, y)
+	send(pet, 0x201, 1, 0)
+	send(pet, 0x200, 1, 0)
+	setMouse(x+115, y-90)
+	send(pet, 0x200, 1, 0)
+	send(pet, 0x202, 0, 0)
+	wait("drop placed familiar inside the authoritative world", func() bool {
+		return position() != oldPosition
+	})
+	var dropped rect
+	api(user, "GetWindowRect", pet, ptr(&dropped))
+	if dropped.L <= r.L || dropped.T >= r.T {
+		t.Fatal("familiar did not move with the pointer", r, dropped)
+	}
+	time.Sleep(time.Duration(api(user, "GetDoubleClickTime")+160) * time.Millisecond)
+	if affection() != oldAffection {
+		t.Fatal("drag triggered petting")
+	}
+	setMouse(dropped.L+(dropped.R-dropped.L)/2, dropped.T+(dropped.B-dropped.T)*3/5)
+	send(pet, 0x201, 1, 0)
+	send(pet, 0x202, 0, 0)
+
 	wait("direct click updates authoritative affection", func() bool {
 		v, e := home.Do(ctx, familiar.Command{Action: "inspect", ID: fid})
-		return e == nil && v.(familiar.Inspection).Life.Affection > 50
+		return e == nil && v.(familiar.Inspection).Life.Affection > oldAffection
 	})
 	v, e = home.Do(ctx, familiar.Command{Action: "create", Name: "Second window"})
 	if e != nil {
@@ -127,17 +173,16 @@ func TestNativeDesktop(t *testing.T) {
 		handle = find("Familiar.Object", "Electronic component")
 		return handle != 0
 	})
-	if send(handle, 0x84, 0, 0) != ^uintptr(0) {
-		t.Fatal("normal display intercepted object input")
-	}
-	send(main, 0x111, 234, 0)
-	if send(handle, 0x84, 0, 0) != 1 {
-		t.Fatal("edit mode did not enable object input")
-	}
-	var original point
-	api(user, "GetCursorPos", ptr(&original))
-	defer api(user, "SetCursorPos", uintptr(original.X), uintptr(original.Y))
 	api(user, "GetWindowRect", handle, ptr(&r))
+	if send(handle, 0x84, 0, screen(r.L, r.T)) != ^uintptr(0) {
+		t.Fatal("transparent pixels intercepted input")
+	}
+	if send(handle, 0x84, 0, screen((r.L+r.R)/2, (r.T+r.B)/2)) != 1 {
+		t.Fatal("component wasn't interactive by default")
+	}
+	if send(handle, 0x21, 0, 0) != 3 {
+		t.Fatal("component would activate on click")
+	}
 	api(user, "SetCursorPos", uintptr(r.L+10), uintptr(r.T+10))
 	send(handle, 0x201, 1, 0)
 	api(user, "SetCursorPos", uintptr(r.L+62), uintptr(r.T+44))
@@ -185,6 +230,10 @@ func TestNativeDesktop(t *testing.T) {
 	})
 	api(user, "PostMessageW", main, 0x10, 0, 0)
 	wait("close to tray", func() bool { return api(user, "IsWindowVisible", main) == 0 })
+	wait("click-through includes objects", func() bool {
+		h := find("Familiar.Object", "Electronic component")
+		return h != 0 && api(user, "GetWindowLongPtrW", h, ^uintptr(19))&0x20 != 0
+	})
 	if home.Summary().Current != 2 {
 		t.Fatal("closing window stopped resident")
 	}

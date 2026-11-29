@@ -5,7 +5,6 @@ package front
 import (
 	"collar.pet/familiar/internal/familiar"
 	"fmt"
-	"math"
 	"strings"
 	"syscall"
 	"time"
@@ -124,12 +123,7 @@ func (d *desk) paintPet(win uintptr) {
 	pixels := d.pixelsFor(p)
 	api(gdi, "StretchDIBits", dc, uintptr(x), 0, uintptr(width), uintptr(s), 0, 0, 32, 32, ptr(&pixels[0]), ptr(&info), 0, 0xcc0020)
 	if t := p.f.Scene.Carry; t != nil {
-		n := int32(s) / 4
-		x := int32(s) / 5
-		if !p.motion.FaceRight {
-			x = 3 * int32(s) / 5
-		}
-		paintObject(dc, rect{x, int32(s) * 11 / 20, x + n, int32(s)*11/20 + n}, *t)
+		paintObject(dc, p.carryRect(), *t)
 	}
 }
 func (d *desk) animate() {
@@ -179,23 +173,29 @@ func (d *desk) animate() {
 			continue
 		}
 		p.size = s
-		w := world{Screens: screens, Others: others, Cursor: &cursor, Toys: d.local.Objects, Size: float64(s), Rate: d.settings.Movement}
-		if !d.local.WorldPaused {
+		if !p.petAt.IsZero() && now.After(p.petAt) {
+			p.petAt = time.Time{}
+			d.petAction(p, "pet")
+		}
+		w := world{Screens: screens, DisplayNames: d.displayNames, Others: others, Cursor: &cursor, Toys: d.local.Objects, Size: float64(s), Rate: d.settings.Movement}
+		held := d.drag.win == p.win
+		if held && d.drag.gesture.dragging {
+			p.motion.setPose(heldPose(p.f), clock)
+		} else if !held && (!d.local.WorldPaused || clock < p.motion.SettleUntil) {
 			p.motion.step(p.f, w, clock, dt)
 		} else {
 			p.motion.Pos = screens[p.motion.Monitor%len(screens)].clamp(p.motion.Pos, float64(s))
 		}
-		p.x, p.y = int(math.Round(p.motion.Pos.X)), int(math.Round(p.motion.Pos.Y))
-		if d.settings.Look && !d.local.WorldPaused && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
+
+		if !held && d.settings.Look && !d.local.WorldPaused && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
 			delta := int(pt.X) - (p.x + s/2)
 			if (delta < -12 || delta > 12) && p.motion.FaceRight != (delta > 0) && clock >= p.motion.Turned {
 				p.motion.FaceRight = delta > 0
 				p.motion.Turned = clock + .52
 			}
 		}
-		api(user, "SetWindowPos", p.win, 0, uintptr(p.x), uintptr(p.y), uintptr(s), uintptr(s), 0x14)
-		api(user, "InvalidateRect", p.win, 0, 0)
-		hovered := p.motion.opaque(int(pt.X)-p.x, int(pt.Y)-p.y, s)
+		d.positionPet(p)
+		hovered := p.opaque(int(pt.X)-p.x, int(pt.Y)-p.y)
 		d.bubble(p, hovered, now)
 	}
 }
@@ -207,8 +207,12 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	if mode == "" {
 		mode = "changes"
 	}
-	if p.lastActivity != p.f.Activity {
-		p.lastActivity = p.f.Activity
+	activity := p.f.Activity
+	if d.drag.win == p.win && d.drag.gesture.dragging {
+		activity = "being carried"
+	}
+	if p.lastActivity != activity {
+		p.lastActivity = activity
 		p.changed = now
 	}
 	speech := p.words
@@ -220,7 +224,7 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	}
 	label := ""
 	if mode == "always" || mode == "changes" && now.Sub(p.changed) < 5*time.Second || mode == "hover" && hover {
-		label = p.f.Name + " · " + p.f.Activity
+		label = p.f.Name + " · " + activity
 	}
 	if mode == "hidden" {
 		label = ""
@@ -296,6 +300,7 @@ func paintBubble(hwnd uintptr, p *companion) {
 	}
 }
 func (d *desk) removePet(p *companion) {
+	captureChanged(d, p.win)
 	if p.bubble != 0 {
 		delete(d.bubbles, p.bubble)
 		api(user, "DestroyWindow", p.bubble)
@@ -305,4 +310,25 @@ func (d *desk) removePet(p *companion) {
 	}
 	api(user, "DestroyWindow", p.win)
 	delete(d.pets, p.win)
+}
+
+func (p *companion) carryRect() rect {
+	s := int32(p.size)
+	n := s / 4
+	x := s / 5
+	if !p.motion.FaceRight {
+		x = 3 * s / 5
+	}
+	y := s * 11 / 20
+	return rect{x, y, x + n, y + n}
+}
+func (p *companion) opaque(x, y int) bool {
+	if p.motion.opaque(x, y, p.size) {
+		return true
+	}
+	if t := p.f.Scene.Carry; t != nil {
+		b := p.carryRect()
+		return objectOpaque(*t, int(b.R-b.L), x-int(b.L), y-int(b.T))
+	}
+	return false
 }

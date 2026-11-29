@@ -99,6 +99,7 @@ type companion struct {
 	layoutWidth, fontSize, size, bw, bh int
 	lines                               []string
 	changed, leaving                    time.Time
+	petAt                               time.Time
 	f                                   familiar.Resident
 	win                                 uintptr
 	x, y, screen                        int
@@ -114,6 +115,7 @@ type choice struct {
 type result struct {
 	scene       *familiar.Summary
 	newUpdate   string
+	placed      string
 	pet, speech string
 	fleet       *familiar.Fleet
 	local       *familiar.Summary
@@ -125,7 +127,10 @@ type result struct {
 type desk struct {
 	blink                         int64
 	pen                           uintptr
-	drag                          toyDrag
+	drag                          desktopDrag
+	placements                    chan familiar.Command
+	pendingToys                   map[string]familiar.Toy
+	displayNames                  []string
 	lastUpdateCheck               time.Time
 	notifiedUpdate                string
 	toys                          map[uintptr]familiar.Toy
@@ -290,12 +295,8 @@ func (d *desk) action(id int) {
 			d.settings.QuietUntil = time.Now().Add(10 * time.Minute).Unix()
 		}
 	case 234:
-		d.settings.EditObjects = !d.settings.EditObjects
-		if d.settings.EditObjects {
-			setText(d.status, "Edit mode: drag or right-click virtual objects.")
-		} else {
-			setText(d.status, "World objects pass clicks through.")
-		}
+		setText(d.status, "Drag visible familiars and virtual objects. Click-through makes overlays passive.")
+		return
 	case 235:
 		if s := d.selected(); s != nil {
 			d.togglePet(s.f.ID)
@@ -381,6 +382,7 @@ func (d *desk) action(id int) {
 		}(s.f.ID, action)
 		return
 	}
+	d.endPointer(false)
 	d.save()
 	for _, p := range d.pets {
 		d.removePet(p)
@@ -436,7 +438,7 @@ func (d *desk) popup(tray bool) {
 		label = "End temporary quiet"
 	}
 	add(233, label, d.mode() == "quiet")
-	add(234, "Edit virtual objects", p.EditObjects)
+	add(234, "Desktop mouse controls", false)
 	add(235, "Show or hide selected familiar", false)
 	add(236, "Show all familiars", false)
 	if d.local.WorldPaused {
@@ -569,9 +571,11 @@ func (d *desk) timer() {
 }
 func (d *desk) screens() {
 	d.monitors = nil
+	d.displayNames = nil
 	api(user, "EnumDisplayMonitors", 0, 0, monitorCB, 0)
 	if len(d.monitors) == 0 {
 		d.monitors = []rect{{0, 0, 800, 600}}
+		d.displayNames = []string{""}
 	}
 }
 
@@ -580,10 +584,12 @@ var monitorCB = syscall.NewCallback(func(mon, dc, rc, data uintptr) uintptr {
 		Size          uint32
 		Monitor, Work rect
 		Flags         uint32
+		Device        [32]uint16
 	}
 	info.Size = uint32(unsafe.Sizeof(info))
 	if api(user, "GetMonitorInfoW", mon, ptr(&info)) != 0 {
 		app.monitors = append(app.monitors, info.Work)
+		app.displayNames = append(app.displayNames, syscall.UTF16ToString(info.Device[:]))
 	}
 	return 1
 })
@@ -706,23 +712,35 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 				return 3
 			case 0x84:
 				p := d.pets[hwnd]
-				pt := point{int32(int16(l & 65535)), int32(int16((l >> 16) & 65535))}
-				api(user, "ScreenToClient", hwnd, ptr(&pt))
-				if !p.leaving.IsZero() || d.settings.ClickThrough || !p.motion.opaque(int(pt.X), int(pt.Y), p.size) {
+				pt := clientPoint(hwnd, l)
+				if !p.leaving.IsZero() || d.settings.ClickThrough || !p.opaque(int(pt.X), int(pt.Y)) {
 					return ^uintptr(0)
 				}
 				return 1
-			case 0x201:
-				if d.pets[hwnd].leaving.IsZero() && !d.settings.ClickThrough {
-					d.petAction(d.pets[hwnd], "pet")
+			case 0x201, 0x203:
+				p := d.pets[hwnd]
+				if p.leaving.IsZero() && !d.settings.ClickThrough {
+					double := m == 0x203 && !p.petAt.IsZero()
+					p.petAt = time.Time{}
+					d.startPointer(hwnd, double)
 				}
 				return 0
-			case 0x203:
-				if d.pets[hwnd].leaving.IsZero() && !d.settings.ClickThrough {
-					d.web(d.pets[hwnd].f.ID)
+			case 0x200:
+				if d.drag.win == hwnd {
+					d.movePointer(mouseAt())
 				}
+				return 0
+			case 0x202:
+				if d.drag.win == hwnd {
+					d.movePointer(mouseAt())
+					d.endPointer(true)
+				}
+				return 0
+			case 0x1f, 0x215:
+				captureChanged(d, hwnd)
 				return 0
 			case 0x205:
+				d.endPointer(false)
 				if d.pets[hwnd].leaving.IsZero() && !d.settings.ClickThrough {
 					d.petMenu(d.pets[hwnd])
 				}
@@ -737,9 +755,14 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 				}
 				return 0
 			case 0x113:
-				d.animate()
+				if w == 2 {
+					d.holdPointer()
+				} else {
+					d.animate()
+				}
 				return 0
 			case 0x7e, 0x1a:
+				d.endPointer(false)
 				d.screens()
 				if d.pen != 0 {
 					api(user, "ShowWindow", d.pen, 0)
@@ -764,6 +787,12 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 			case ownerMsg:
 				select {
 				case r := <-d.ch:
+					if r.placed != "" {
+						delete(d.pendingToys, r.placed)
+						if r.message != "" {
+							setText(d.status, r.message)
+						}
+					}
 					if r.scene != nil {
 						d.local = *r.scene
 						d.syncPets()
@@ -805,7 +834,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	d := &desk{toys: map[uintptr]familiar.Toy{}, dir: dir, exe: exe, ep: ep, pets: map[uintptr]*companion{}, ch: make(chan result, 16), done: make(chan struct{}), bubbles: map[uintptr]*companion{}, pelts: map[string][]byte{}, settings: prefs{Companions: true, ClickThrough: false, Top: true, TextMode: "changes", Movement: 1}}
+	d := &desk{placements: make(chan familiar.Command, 24), pendingToys: map[string]familiar.Toy{}, toys: map[uintptr]familiar.Toy{}, dir: dir, exe: exe, ep: ep, pets: map[uintptr]*companion{}, ch: make(chan result, 16), done: make(chan struct{}), bubbles: map[uintptr]*companion{}, pelts: map[string][]byte{}, settings: prefs{Companions: true, ClickThrough: false, Top: true, TextMode: "changes", Movement: 1}}
 	app = d
 	defer close(d.done)
 	b, _ := os.ReadFile(filepath.Join(dir, "desktop.json"))
@@ -829,6 +858,7 @@ func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 		return fmt.Errorf("desktop window creation failed")
 	}
 	d.configureMain()
+	go d.placeLoop()
 	d.tray = notify{H: d.main, ID: 1, Flags: 7, Callback: trayMsg, Icon: api(user, "LoadIconW", 0, 32512)}
 	d.tray.Size = uint32(unsafe.Sizeof(d.tray))
 	copy(d.tray.Tip[:], syscall.StringToUTF16("Digital Familiar"))

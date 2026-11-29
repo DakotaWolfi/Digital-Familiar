@@ -104,6 +104,7 @@ func (d *desk) penMessage(hwnd, m uintptr) (uintptr, bool) {
 		d.action(232)
 		return 0, true
 	case 0x232:
+		d.endPointer(false)
 		var r rect
 		if api(user, "GetWindowRect", hwnd, ptr(&r)) != 0 {
 			d.settings.Pen = [4]int{int(r.L), int(r.T), int(r.R - r.L), int(r.B - r.T)}

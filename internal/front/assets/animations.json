@@ -126,6 +126,30 @@
       "frames": 4,
       "ms": 215,
       "fallback": "standing"
+    },
+    "held": {
+      "row": 21,
+      "frames": 4,
+      "ms": 155,
+      "fallback": "standing"
+    },
+    "held cautious": {
+      "row": 22,
+      "frames": 4,
+      "ms": 185,
+      "fallback": "standing"
+    },
+    "held sleepy": {
+      "row": 23,
+      "frames": 4,
+      "ms": 215,
+      "fallback": "standing"
+    },
+    "landing": {
+      "row": 24,
+      "frames": 4,
+      "ms": 210,
+      "fallback": "standing"
     }
   },
   "aliases": {

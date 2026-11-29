@@ -5,7 +5,6 @@ type presentation struct {
 	Pen             [4]int
 	QuietUntil      int64
 	HiddenFamiliars map[string]bool
-	EditObjects     bool
 }
 
 func (p presentation) mode(now int64, companions, quiet bool) string {

@@ -13,7 +13,7 @@ states = {
     'thinking': 420, 'recalling a memory': 550, 'playing': 140, 'greeting': 180,
     'being petted': 230, 'happy': 220, 'excited': 130, 'curious': 270,
     'confused': 330, 'stretching': 290, 'waking up': 370, 'migrating': 200,
-    'arriving': 215,
+    'arriving': 215, 'held': 155, 'held cautious': 185, 'held sleepy': 215, 'landing': 210,
 }
 ink=colors['k']
 marks={'sleeping':['111','..1','.1.','111'], 'thinking':['1.1.1'],
@@ -55,6 +55,22 @@ def frame(state,n):
             if state in ('standing','sitting') and y<13:yy+=n//3
             if state=='migrating':xx+=beat
             if state=='arriving':yy-=max(0,3-n)
+            if state.startswith('held'):
+                yy-=3
+                if y>=17 and x<19:
+                    yy+=1+int((y-16)*1.4)
+                    xx+=beat*(1 if x>12 else -1)
+                if y>=14 and x>=19:
+                    xx+=beat
+                    yy+=beat*2
+                if y==10 and ch=='k' and x in (7,12):
+                    if state=='held sleepy':yy+=1
+                    if state=='held cautious':xx+=(-1 if x>10 else 1)
+            elif state=='landing':
+                if n==0:yy-=2
+                if n in (1,2):
+                    yy+=int((20-y)*(.21 if n==1 else .1))
+                    if y>=14:xx+=1 if x>12 else -1
             region={'g':1,'d':2,'h':3,'w':3,'t':4}.get(ch,0)
             if y>=18 and x<19 and ch in 'gd':region=5
             if x>=19 and y>=14 and ch in 'gd':region=6

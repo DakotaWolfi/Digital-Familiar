@@ -9,12 +9,6 @@ import (
 	"time"
 )
 
-type toyDrag struct {
-	Win    uintptr
-	Offset point
-	Pos    spot
-}
-
 func (d *desk) penOwner() uintptr {
 	if d.mode() == "pen" {
 		return d.pen
@@ -40,19 +34,19 @@ func (d *desk) syncToys() {
 	for win, old := range d.toys {
 		t, ok := active[old.ID]
 		if !ok {
-			if d.drag.Win == win {
-				d.drag = toyDrag{}
-				api(user, "ReleaseCapture")
-			}
+			captureChanged(d, win)
 			delete(d.toys, win)
 			api(user, "DestroyWindow", win)
 			continue
+		}
+		if next, waiting := d.pendingToys[t.ID]; waiting {
+			t.X, t.Y, t.Display = next.X, next.Y, next.Display
 		}
 		d.placeToy(win, t)
 		delete(active, t.ID)
 	}
 	for _, t := range active {
-		win := api(user, "CreateWindowExW", 0x080800a0, ptr(u("Familiar.Object")), ptr(u(t.Name)), 0x80000000, 0, 0, 24, 24, d.penOwner(), 0, d.instance, 0)
+		win := api(user, "CreateWindowExW", 0x08080080, ptr(u("Familiar.Object")), ptr(u(t.Name)), 0x80000000, 0, 0, 24, 24, d.penOwner(), 0, d.instance, 0)
 		if win == 0 {
 			continue
 		}
@@ -66,15 +60,18 @@ func (d *desk) placeToy(win uintptr, t familiar.Toy) {
 	if len(areas) == 0 {
 		return
 	}
-	a := areas[0]
-	size := d.toySize(win, t)
-	size = min(size, int(min(a.Right-a.Left, a.Bottom-a.Top)))
+	index := d.displayIndex(t.Display)
+	if d.drag.win == win && d.drag.gesture.dragging {
+		index = d.drag.screen
+	}
+	a := areas[min(index, len(areas)-1)]
+	size := fitSprite(a, d.toySize(win, t))
 	if size < 1 {
 		return
 	}
 	p := a.point(t.X, t.Y, float64(size))
-	if d.drag.Win == win {
-		p = a.clamp(d.drag.Pos, float64(size))
+	if d.drag.win == win && d.drag.gesture.dragging {
+		p = a.clamp(d.drag.pos, float64(size))
 	}
 	z := ^uintptr(1)
 	flags := uintptr(0x08080080)
@@ -82,12 +79,21 @@ func (d *desk) placeToy(win uintptr, t familiar.Toy) {
 		z = ^uintptr(0)
 		flags |= 8
 	}
-	if !d.settings.EditObjects {
+	if d.settings.ClickThrough {
 		flags |= 0x20
 	}
-	api(user, "SetWindowLongPtrW", win, ^uintptr(19), flags)
-	api(user, "SetWindowLongPtrW", win, ^uintptr(7), d.penOwner())
-	api(user, "SetWindowPos", win, z, uintptr(int(p.X)), uintptr(int(p.Y)), uintptr(size), uintptr(size), 0x50)
+	previous := api(user, "GetWindowLongPtrW", win, ^uintptr(19))
+	if previous != flags {
+		api(user, "SetWindowLongPtrW", win, ^uintptr(19), flags)
+	}
+	if api(user, "GetWindowLongPtrW", win, ^uintptr(7)) != d.penOwner() {
+		api(user, "SetWindowLongPtrW", win, ^uintptr(7), d.penOwner())
+	}
+	moveFlags := uintptr(0x50)
+	if previous&8 == flags&8 {
+		moveFlags |= 4
+	}
+	api(user, "SetWindowPos", win, z, uintptr(int(p.X)), uintptr(int(p.Y)), uintptr(size), uintptr(size), moveFlags)
 	if old := d.toys[win]; old != t {
 		setText(win, t.Name)
 		api(user, "InvalidateRect", win, 0, 0)
@@ -107,67 +113,42 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		api(user, "EndPaint", win, ptr(&ps))
 		return 0, true
 	case 0x84:
-		if !d.settings.EditObjects {
+		if d.settings.ClickThrough {
 			return ^uintptr(0), true
 		}
-		return 1, true // The layered colour key also passes transparent pixels through.
+		var rc rect
+		api(user, "GetClientRect", win, ptr(&rc))
+		p := clientPoint(win, l)
+		if !objectOpaque(t, int(rc.R), int(p.X), int(p.Y)) {
+			return ^uintptr(0), true
+		}
+		return 1, true
 	case 0x21:
 		return 3, true
-	case 0x201:
-		if !d.settings.EditObjects {
-			return 0, true
+	case 0x201, 0x203:
+		if !d.settings.ClickThrough {
+			setText(d.status, t.Name+" selected")
+			if t.DesktopMovable() && d.pendingToys[t.ID].ID == "" {
+				d.startPointer(win, false)
+			}
 		}
-		setText(d.status, t.Name+" selected. Right-click for object actions.")
-		if t.Locked || t.Actor != "" {
-			return 0, true
-		}
-		var rc rect
-		var cursor point
-		api(user, "GetWindowRect", win, ptr(&rc))
-		api(user, "GetCursorPos", ptr(&cursor))
-		d.drag = toyDrag{win, point{cursor.X - rc.L, cursor.Y - rc.T}, spot{float64(rc.L), float64(rc.T)}}
-		api(user, "SetCapture", win)
 		return 0, true
 	case 0x200:
-		if d.drag.Win == win {
-			var p point
-			api(user, "GetCursorPos", ptr(&p))
-			d.drag.Pos = spot{float64(p.X - d.drag.Offset.X), float64(p.Y - d.drag.Offset.Y)}
-			d.placeToy(win, t)
+		if d.drag.win == win {
+			d.movePointer(mouseAt())
 		}
 		return 0, true
 	case 0x202:
-		if d.drag.Win != win {
-			return 0, true
-		}
-		from := d.drag.Pos
-		d.drag = toyDrag{}
-		api(user, "ReleaseCapture")
-		areas := d.areas()
-		if len(areas) == 0 {
-			return 0, true
-		}
-		a := areas[0]
-		sz := float64(d.toySize(win, t))
-		p := a.clamp(from, sz)
-		t.X = int(math.Round((p.X - a.Left) * 1000 / max(1, a.Right-a.Left-sz)))
-		t.Y = int(math.Round((p.Y - a.Top) * 1000 / max(1, a.Bottom-a.Top-sz)))
-		d.placeToy(win, t)
-		d.worldCommand(familiar.Command{Value: "move", Other: t.ID, X: t.X, Y: t.Y})
-		return 0, true
-	case 0x215:
-		if d.drag.Win == win {
-			d.drag = toyDrag{}
-			d.placeToy(win, t)
+		if d.drag.win == win {
+			d.movePointer(mouseAt())
+			d.endPointer(true)
 		}
 		return 0, true
-	case 0x203:
-		if d.settings.EditObjects {
-			d.inspectToy(t)
-		}
+	case 0x1f, 0x215:
+		captureChanged(d, win)
 		return 0, true
 	case 0x205:
-		if d.settings.EditObjects {
+		if !d.settings.ClickThrough {
 			d.toyMenu(t)
 		}
 		return 0, true
@@ -223,6 +204,30 @@ func paintObject(dc uintptr, box rect, t familiar.Toy) {
 	block := func(x, y, w, h int32, c uintptr) {
 		fill(dc, rect{box.L + x*s/16, box.T + y*s/16, box.L + (x+w)*s/16, box.T + (y+h)*s/16}, c)
 	}
+	drawObject(t, block, func(color uintptr) {
+		br := api(gdi, "CreateSolidBrush", color)
+		old := api(gdi, "SelectObject", dc, br)
+		api(gdi, "Ellipse", dc, uintptr(box.L+2), uintptr(box.T+2), uintptr(box.R-2), uintptr(box.B-2))
+		api(gdi, "SelectObject", dc, old)
+		api(gdi, "DeleteObject", br)
+	})
+}
+
+func objectOpaque(t familiar.Toy, size, x, y int) bool {
+	if size <= 0 || x < 0 || y < 0 || x >= size || y >= size {
+		return false
+	}
+	hit := false
+	drawObject(t, func(l, top, w, h int32, _ uintptr) {
+		hit = hit || x >= int(l)*size/16 && x < int(l+w)*size/16 && y >= int(top)*size/16 && y < int(top+h)*size/16
+	}, func(_ uintptr) {
+		r := float64(size)/2 - 2
+		hit = hit || r > 0 && math.Hypot(float64(x)+.5-float64(size)/2, float64(y)+.5-float64(size)/2) <= r
+	})
+	return hit
+}
+
+func drawObject(t familiar.Toy, block func(x, y, w, h int32, c uintptr), ellipse func(uintptr)) {
 	colors := map[string]uintptr{
 		"ball": 0x5275d1, "component": 0x699154, "puzzle": 0xa37895, "cushion": 0x84acce, "treat": 0x6195be,
 		"wood": 0x4d83a6, "stone": 0x869392, "metal": 0xb6aaa0, "board": 0x609d67, "crystal": 0xbca473,
@@ -277,11 +282,7 @@ func paintObject(dc uintptr, box rect, t familiar.Toy) {
 	}
 	switch t.Kind {
 	case "ball":
-		br := api(gdi, "CreateSolidBrush", body)
-		old := api(gdi, "SelectObject", dc, br)
-		api(gdi, "Ellipse", dc, uintptr(box.L+2), uintptr(box.T+2), uintptr(box.R-2), uintptr(box.B-2))
-		api(gdi, "SelectObject", dc, old)
-		api(gdi, "DeleteObject", br)
+		ellipse(body)
 		block(5, 4, 3, 2, 0xcfe7fc)
 	case "component", "board", "circuit", "radio":
 		for x := int32(2); x < 15; x += 4 {
