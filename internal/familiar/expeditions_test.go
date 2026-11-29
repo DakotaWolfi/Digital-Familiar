@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+func collectedLED(f Familiar) string {
+	for _, m := range f.Memories {
+		if m.Kind == "expedition" && strings.HasPrefix(m.Text, "Collected LED ") {
+			return m.Other
+		}
+	}
+	return ""
+}
+
 func TestUnattendedLightingExpedition(t *testing.T) {
 	var clock atomic.Int64
 	clock.Store(time.Now().Unix())
@@ -66,6 +75,9 @@ func TestUnattendedLightingExpedition(t *testing.T) {
 		}
 		if v, ok := h.resident(f.ID); ok {
 			seenReturn = seenReturn || tripOf(v).Phase == "Returned"
+			if found := collectedLED(v); found != "" {
+				seenCargo, cargo = true, found
+			}
 		}
 		h.DB.view(func(d *Durable) { finished = contains(condition(d.Projects[home.ID]).Features, "lighting") })
 		if finished {

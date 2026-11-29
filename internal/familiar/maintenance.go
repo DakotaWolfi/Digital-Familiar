@@ -176,7 +176,7 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 			visits++
 		}
 	}
-	if c.Level < 4 && (stored >= max(2, inside.Storage/2) || visits >= c.Level*2 || hasImprovementMaterials(d, p, f.ID, levelPlans[c.Level])) {
+	if c.Level < 4 && (stored >= max(2, inside.Storage/2) || max(visits, inside.Visits) >= c.Level*2 || hasImprovementMaterials(d, p, f.ID, levelPlans[c.Level])) {
 		return "expand"
 	}
 	for _, feature := range []string{"workshop area", "lighting", "sleeping area", "shelves"} {
@@ -293,6 +293,9 @@ func tickRepairSearch(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	}
 	var t Toy
 	if expeditionResource(w.Source) {
+		if !suppliesAdvertised(visitorResources(d, ""), map[string]int{w.Source: 1}) {
+			return
+		}
 		var ok bool
 		t, ok = resourceDraw(d, w.Source, [2]int{w.X, w.Y}, host, f.Name)
 		if !ok {

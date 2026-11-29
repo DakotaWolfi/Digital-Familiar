@@ -13,6 +13,12 @@
 - The combined offline demonstration runs the production scheduler on two paired loopback hosts. Three occupied houses and one vacant house are repaired, a house expands, several builders contribute to a shared building, a real LED comes home in transferable inventory and is used by the original lighting project, and both host stores are reopened to verify persistence.
 - Additional transport tests cover denied visitors, low battery, a permission change after prepare, interrupted release recovery, an unreachable origin, and manual recall. Existing migration, home reservation, Windows/Android interoperability and rendering tests remain in the release workflow.
 
+## Local release-candidate measurements
+
+A 180.3 second real-time Linux x64 sample with three residents and inference disabled observed ten activities, 19.5–27.1 MiB resident memory and 0.21% average CPU measured against one logical core. This was a headless hosted process. It provides a reference for the simulation, with physical PT35 desktop and battery measurements still pending.
+
+A live upgrade from the downloaded v0.4.4 Linux binary preserved the three fixture residents, their ownership epochs, full records and host UUID. The detached updater exercised both verified activation and rollback when the executable checksum was invalid.
+
 ## Limits of the release
 
 - PT35, Collar Pet and personal Windows/Android devices require a physical confirmation pass. The automated portable host models power and supplies for test purposes.

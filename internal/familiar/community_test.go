@@ -103,6 +103,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 		}
 		if f, ok := h.resident(b.ID); ok {
 			returned = returned || tripOf(f).Phase == "Returned"
+			carried = carried || collectedLED(f) != ""
 		}
 		if activeCount(b.ID, h, p) != 1 {
 			t.Fatal("duplicate or missing active resident")
@@ -141,6 +142,13 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 		}
 	}
 	if !repairs || !expanded || !furnished || !departure || !carried || !returned || !commons || !ordinary || !realProgress || vacancyHelper == "" {
+		h.DB.view(func(d *Durable) {
+			for _, p := range d.Projects {
+				if communal(p) {
+					t.Logf("community project before deadline: %s finished=%t stage=%d participants=%d contributes=%v", p.Kind, p.Finished != 0, p.Stage, len(p.Helpers), p.Contributions)
+				}
+			}
+		})
 		t.Fatalf("maintenance=%v expansion=%v lighting=%v trip=%v cargo=%v return=%v communal=%v ordinary=%v progress=%v vacant=%v", repairs, expanded, furnished, departure, carried, returned, commons, ordinary, realProgress, vacancyHelper != "")
 	}
 	require(t, p.move(ctx, away.ID, h.ID, "manual return from test visit"))

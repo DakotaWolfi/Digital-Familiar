@@ -132,7 +132,7 @@ func specialResource(kind string) bool {
 
 func weightedResource(d *Durable, n uint32) string {
 	cfg := resourceProfile(d)
-	offers := resourceOffers(d)
+	offers := visitorResources(d, "")
 	var total uint32
 	for _, item := range offers {
 		if item.Available > 0 {

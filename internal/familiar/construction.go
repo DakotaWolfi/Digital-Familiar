@@ -417,7 +417,12 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host string) bool {
 			ids = append(ids, id)
 		}
 	}
-	sort.Strings(ids)
+	sort.Slice(ids, func(i, j int) bool {
+		if ci, cj := communal(d.Projects[ids[i]]), communal(d.Projects[ids[j]]); ci != cj {
+			return ci
+		}
+		return ids[i] < ids[j]
+	})
 	if len(ids) == 0 {
 		return false
 	}
@@ -446,6 +451,20 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 		if busy {
 			continue
+		}
+		if communal(p) && len(need) > 0 && len(p.Contributions) == 1 && p.Contributions[f.ID] > 0 && now()-p.Started < 360 {
+			partners := append([]string{p.Owner}, p.Helpers...)
+			wait := false
+			for _, id := range partners {
+				g := d.Residents[id]
+				if id != f.ID && g.ID != "" && p.Contributions[id] == 0 {
+					wait = true
+					break
+				}
+			}
+			if wait {
+				continue
+			}
 		}
 		if len(need) == 0 {
 			from := d.Positions[f.ID]
@@ -521,7 +540,22 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if planExpeditionSearch(d, f, l, host) {
 		return true
 	}
+	if !urgentOwnedMaintenance(d, f.ID) {
+		for _, p := range d.Projects {
+			if communal(p) && contains(p.Helpers, f.ID) && canWork(d, f.ID, p) && planConstruction(d, f, l, host) {
+				return true
+			}
+		}
+	}
 	if planImprovement(d, f, l, host) {
+		return true
+	}
+	for _, p := range d.Projects {
+		if communal(p) && canWork(d, f.ID, p) && planConstruction(d, f, l, host) {
+			return true
+		}
+	}
+	if planCommunity(d, f, l, host) {
 		return true
 	}
 	if organiseHouse(d, f, l) {
@@ -566,5 +600,5 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 			}
 		}
 	}
-	return planCommunity(d, f, l, host) || planCommunityDonation(d, f, l) || planPersonal(d, f, l, host)
+	return planCommunityDonation(d, f, l) || planPersonal(d, f, l, host)
 }

@@ -96,6 +96,17 @@ func configureCommunity(d *Durable, text string) error {
 	return nil
 }
 
+func urgentOwnedMaintenance(d *Durable, fid string) bool {
+	for _, p := range d.Projects {
+		if p.Owner == fid && isHouse(p) {
+			if _, value := worstRepair(d, p); value < wearSettings(d).Preventive {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func planCommunity(d *Durable, f *Familiar, l *Life, host string) bool {
 	if !communitySettings(d).Autonomous || !worldSettings(d).Autonomous || len(d.Residents) < 2 || l.Energy < 48 || l.Session != "" || f.Schedule.Steps < 5 || l.Cooldown["community plan"] > now() {
 		return false
@@ -131,18 +142,10 @@ func planCommunity(d *Durable, f *Familiar, l *Life, host string) bool {
 		return false
 	}
 	peer := preferredFriend(d, *f, func(g Familiar) bool {
-		return d.Work[g.ID].Kind == "" && g.life().Energy > 38
+		return d.Work[g.ID].Kind == "" && g.life().Energy > 38 && !urgentOwnedMaintenance(d, g.ID)
 	})
 	if peer.ID == "" {
 		return false
-	}
-	for _, p := range d.Projects {
-		if p.Owner == peer.ID {
-			_, value := worstRepair(d, p)
-			if isHouse(p) && value < wearSettings(d).Urgent {
-				return false
-			}
-		}
 	}
 	for i := range 12 {
 		x, y := 140+(i%4)*235, 370+(i/4)*155
@@ -159,6 +162,10 @@ func planCommunity(d *Durable, f *Familiar, l *Life, host string) bool {
 		r := recipe(d, kind)
 		p := Project{ID: id(), Kind: kind, Name: r.Name, Owner: f.ID, Helpers: []string{peer.ID}, Host: host, X: x, Y: y, Started: now(), Used: map[string]int{}, Shared: true}
 		d.Projects[p.ID] = p
+		if !contains([]string{"resting", "sleeping", "eating"}, peer.Schedule.Activity) {
+			peer.Schedule.Next = now()
+			d.Residents[peer.ID] = peer
+		}
 		logHouse(d, p.ID, peer.ID, "volunteered", r.Name)
 		taskActivity(f, l, "thinking", "plan "+r.Name, "Our household could use a shared building.")
 		return true

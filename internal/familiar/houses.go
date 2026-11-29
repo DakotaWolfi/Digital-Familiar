@@ -10,6 +10,7 @@ import (
 type HomeInterior struct {
 	Storage, Capacity int
 	Visitors          string
+	Visits            int          `json:",omitempty"`
 	Maintenance       string       `json:",omitempty"`
 	History           []HouseEvent `json:",omitempty"`
 }
@@ -121,6 +122,9 @@ func logHouse(d *Durable, pid, actor, action, object string) {
 		}
 	}
 	inside := houseSettings(p)
+	if action == "entered" && actor != p.Owner {
+		inside.Visits = min(1000, inside.Visits+1)
+	}
 	inside.History = append(inside.History, HouseEvent{Actor: actor, Name: d.Residents[actor].Name, Action: action, Object: bounded(object, 75), At: now()})
 	inside.History = inside.History[max(0, len(inside.History)-48):]
 	p.House = &inside
@@ -240,6 +244,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			return nil, errors.New("invalid house settings")
 		}
 		cfg.History = houseSettings(p).History
+		cfg.Visits = houseSettings(p).Visits
 		p.House = &cfg
 		if c.Name != "" {
 			if len(c.Name) > 96 {

@@ -475,6 +475,13 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 		if e = json.Unmarshal(b, &c); e == nil {
 			e = h.admission(c.ID, c.Reason)
 		}
+		if e == nil && c.Reason == expeditionDeparture {
+			p, err := h.peer(from)
+			var source Summary
+			if err != nil || h.call(ctx, p, "status", nil, &source) != nil || source.Protocol != Protocol || source.Host.ID != from {
+				e = errors.New("the expedition return route is unavailable")
+			}
+		}
 	case "prepare":
 		var t Transfer
 		if e = json.Unmarshal(b, &t); e == nil {
