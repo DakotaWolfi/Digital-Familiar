@@ -91,3 +91,30 @@ func TestPairedMovementSeparates(t *testing.T) {
 		t.Fatal(x, y)
 	}
 }
+func TestPostureTransitionPreservesStationaryHitRegion(t *testing.T) {
+	w := world{Screens: []area{{0, 0, 640, 480}}, Size: 64, Rate: 1}
+	f := familiar.Resident{ID: "wolf", Activity: "standing"}
+	m := motion{Pos: spot{50, 70}, FaceRight: true}
+	m.step(f, w, 1, .05)
+	f.Activity = "sleeping"
+	f.Scene = familiar.Scene{Partner: "friend", Session: "old"}
+	w.Others = map[string]spot{"friend": {500, 300}}
+	m.step(f, w, 2, .05)
+	m.step(f, w, 2.09, .09)
+	if m.Previous != "standing" || m.Mix < 1 || m.Mix > 15 || m.Pos != (spot{50, 70}) {
+		t.Fatal("invalid transition", m)
+	}
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			v, n := m.source(x, y)
+			_, _, _, a := sheet.At(n*32+x, v.Row*32+y).RGBA()
+			if m.opaque(x, y, 32) != (a != 0) {
+				t.Fatal("render and input disagree")
+			}
+		}
+	}
+	m.step(f, w, 2.3, .1)
+	if m.Previous != "" || m.Pose != "sleeping" || m.Pos != (spot{50, 70}) {
+		t.Fatal(m)
+	}
+}

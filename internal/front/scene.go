@@ -65,12 +65,14 @@ func (a area) clamp(p spot, size float64) spot {
 }
 
 type motion struct {
-	Pos, Target    spot
-	Monitor, Frame int
-	Pose, Activity string
-	Since, Next    float64
-	FaceRight      bool
-	Serial         uint32
+	Pos, Target        spot
+	Monitor, Frame     int
+	Pose, Activity     string
+	Previous           string
+	PreviousFrame, Mix int
+	Since, Next        float64
+	FaceRight          bool
+	Serial             uint32
 }
 
 func (m *motion) random(id string) float64 {
@@ -213,14 +215,42 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	}
 	m.Pos = a.clamp(m.Pos, size)
 	if m.Pose != state {
+		m.Previous, m.PreviousFrame = m.Pose, m.Frame
 		m.Pose = state
 		m.Since = now
+	}
+	m.Mix = min(16, max(0, int((now-m.Since)*16/.18)))
+	if m.Mix == 16 {
+		m.Previous = ""
 	}
 	def := poses.States[m.Pose]
 	m.Frame = int((now-m.Since)*1000/float64(def.MS)) % def.Frames
 	if m.Frame < 0 {
 		m.Frame = 0
 	}
+}
+
+// Blend the alpha-keyed Win32 sprite with ordered coverage. Hit testing uses
+// exactly the same frame at each source pixel throughout a posture change.
+var coverage = [16]int{0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}
+
+func (m motion) source(x, y int) (pose, int) {
+	if m.Previous != "" && coverage[(y%4)*4+x%4] >= m.Mix {
+		return poses.States[m.Previous], m.PreviousFrame
+	}
+	return poses.States[poseOf(m.Pose, "")], m.Frame
+}
+func (m motion) opaque(x, y, size int) bool {
+	if size < 1 || x < 0 || y < 0 || x >= size || y >= size {
+		return false
+	}
+	sx, sy := x*poses.Size/size, y*poses.Size/size
+	if !m.FaceRight {
+		sx = poses.Size - 1 - sx
+	}
+	v, n := m.source(sx, sy)
+	_, _, _, alpha := sheet.At(n*poses.Size+sx, v.Row*poses.Size+sy).RGBA()
+	return alpha != 0
 }
 func hit(state string, frame, x, y, size int, right bool) bool {
 	if size <= 0 || x < 0 || y < 0 || x >= size || y >= size {

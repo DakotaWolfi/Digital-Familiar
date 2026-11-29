@@ -65,6 +65,9 @@ func (d *desk) pixelsFor(p *companion) []byte {
 	v := poses.States[state]
 	frame := p.motion.Frame % v.Frames
 	key := fmt.Sprintf("%s/%d/%s", state, frame, p.f.Appearance)
+	if p.motion.Previous != "" {
+		key += fmt.Sprintf("/%s/%d/%d", p.motion.Previous, p.motion.PreviousFrame, p.motion.Mix)
+	}
 	if b := d.pelts[key]; b != nil {
 		return b
 	}
@@ -72,7 +75,8 @@ func (d *desk) pixelsFor(p *companion) []byte {
 	a := strings.ToLower(p.f.Appearance)
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 32; x++ {
-			r, g, bl, alpha := sheet.At(frame*32+x, v.Row*32+y).RGBA()
+			v, n := p.motion.source(x, y)
+			r, g, bl, alpha := sheet.At(n*32+x, v.Row*32+y).RGBA()
 			if alpha == 0 {
 				r, g, bl = 65535, 0, 65535
 			} else if g>>8 > 70 && g>>8 < 225 {
@@ -163,7 +167,7 @@ func (d *desk) animate() {
 		}
 		api(user, "SetWindowPos", p.win, 0, uintptr(p.x), uintptr(p.y), uintptr(s), uintptr(s), 0x14)
 		api(user, "InvalidateRect", p.win, 0, 0)
-		hovered := hit(p.motion.Pose, p.motion.Frame, int(pt.X)-p.x, int(pt.Y)-p.y, s, p.motion.FaceRight)
+		hovered := p.motion.opaque(int(pt.X)-p.x, int(pt.Y)-p.y, s)
 		d.bubble(p, hovered, now)
 	}
 }

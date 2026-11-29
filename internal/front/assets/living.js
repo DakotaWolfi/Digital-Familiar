@@ -97,10 +97,13 @@ function drawHabitat(ts){
        if(['lying down','sitting'].includes(state)||['settling','following'].includes(r.Activity))state='walking';
      }else if(['walking','running','exploring'].includes(state))state='looking around';
    }
-   if(m.pose!==state){m.pose=state;m.since=t}
+   if(m.pose!==state){m.previous=m.pose;m.previousFrame=m.frame||0;m.pose=state;m.since=t}
    const def=spriteMeta.states[state],n=Math.floor((t-m.since)*1000/def.ms)%def.frames;
    c.save();c.translate(m.x*w,m.y*h);c.scale(m.right?1:-1,1);
-   c.imageSmoothingEnabled=false;c.drawImage(atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();
+   c.imageSmoothingEnabled=false;
+   const mix=Math.max(0,Math.min(1,(t-m.since)/.18)),prev=spriteMeta.states[m.previous];
+   if(prev&&mix<1){c.globalAlpha=1-mix;c.drawImage(atlas,m.previousFrame*32,prev.row*32,32,32,-43,-76,86,86);c.globalAlpha=mix}
+   c.drawImage(atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();m.frame=n;
  }
 }
 function drawToy(c,toy,w,h){

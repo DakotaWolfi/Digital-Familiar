@@ -595,7 +595,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 				p := d.pets[hwnd]
 				pt := point{int32(int16(l & 65535)), int32(int16((l >> 16) & 65535))}
 				api(user, "ScreenToClient", hwnd, ptr(&pt))
-				if !p.leaving.IsZero() || d.settings.ClickThrough || !hit(p.motion.Pose, p.motion.Frame, int(pt.X), int(pt.Y), p.size, p.motion.FaceRight) {
+				if !p.leaving.IsZero() || d.settings.ClickThrough || !p.motion.opaque(int(pt.X), int(pt.Y), p.size) {
 					return ^uintptr(0)
 				}
 				return 1
