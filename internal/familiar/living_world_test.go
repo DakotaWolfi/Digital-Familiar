@@ -150,6 +150,12 @@ func TestAutonomousSourcePixelEntersHouseOnce(t *testing.T) {
 	h := machine(t, "Household", "desktop")
 	f := born(t, h, "Fox")
 	perform(t, h, Command{Value: "settings", Text: `{"Limit":48,"Discovery":0,"Carry":1,"Storage":16,"Autonomous":true}`})
+	require(t, h.DB.update(func(d *Durable) error {
+		cfg := habitatSettings(d)
+		cfg.Digging = false
+		d.Habitat = &cfg
+		return nil
+	}))
 	p := completeHouse(t, h, f, "den", 350, 760)
 	rgb := strings.Repeat("aad083", 16)
 	data, _ := json.Marshal([]ImagePatch{{RGB: rgb, Size: 4, X: 580, Y: 640}})
