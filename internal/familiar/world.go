@@ -1,0 +1,565 @@
+package familiar
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+const inventoryPreference = "digital-familiar/inventory/1"
+
+type WorldSettings struct {
+	Limit, Discovery, Carry, Storage int
+	Autonomous, Paused               bool
+}
+
+func defaultWorld() WorldSettings {
+	return WorldSettings{Limit: 48, Discovery: 26, Carry: 1, Storage: 16, Autonomous: true}
+}
+
+type BuildStage struct {
+	Name      string
+	Materials map[string]int
+}
+type Recipe struct {
+	Name     string
+	Stages   []BuildStage
+	Workshop bool
+}
+type Project struct {
+	ID, Kind, Owner, Host, Name string
+	X, Y, Stage, Work           int
+	Used                        map[string]int
+	Helpers, Contributors       []string
+	Started, Finished           int64
+	Paused, Hidden, Locked      bool
+}
+type Work struct {
+	Object, Project, Kind, Phase string
+	X, Y                         int
+	ToX, ToY                     int
+}
+type WorldView struct {
+	Settings  WorldSettings
+	Projects  []Project
+	Objects   []Toy
+	Inventory []Toy
+	Recipes   map[string]Recipe
+	Positions map[string][2]int
+}
+
+var materials = map[string]string{
+	"component": "Electronic component", "board": "Circuit board", "wood": "Wood", "stone": "Stone", "metal": "Metal", "crystal": "Crystal",
+	"unknown": "Unidentified find", "decoration": "Decoration", "ball": "Ball", "puzzle": "Puzzle", "cushion": "Cushion", "treat": "Treat",
+	"led": "LED decoration", "radio": "Toy radio", "circuit": "Decorative circuit board", "robot": "Robot toy", "sign": "Illuminated den sign",
+}
+
+func stages(a string, x map[string]int, b string, y map[string]int) []BuildStage {
+	return []BuildStage{{a, x}, {b, y}}
+}
+
+var recipes = map[string]Recipe{
+	"den":       {"Personal den", stages("Frame", map[string]int{"wood": 2}, "Roof", map[string]int{"wood": 1, "stone": 1}), false},
+	"bed":       {"Sleeping bed", stages("Base", map[string]int{"wood": 1}, "Cushion", map[string]int{"cushion": 1}), false},
+	"chest":     {"Storage chest", stages("Box", map[string]int{"wood": 2}, "Hinge", map[string]int{"metal": 1}), false},
+	"workbench": {"Electronics workbench", stages("Bench", map[string]int{"wood": 2}, "Tools", map[string]int{"metal": 1, "component": 1}), false},
+	"ornament":  {"Garden ornament", stages("Plinth", map[string]int{"stone": 1}, "Inlay", map[string]int{"crystal": 1}), false},
+	"shelter":   {"Shared shelter", stages("Frame", map[string]int{"wood": 3}, "Cover", map[string]int{"wood": 1, "metal": 1}), false},
+	"led":       {"LED decoration", stages("Circuit", map[string]int{"component": 1}, "Lens", map[string]int{"crystal": 1}), true},
+	"radio":     {"Toy radio", stages("Circuit", map[string]int{"board": 1, "component": 1}, "Case", map[string]int{"wood": 1}), true},
+	"circuit":   {"Decorative circuit board", stages("Board", map[string]int{"board": 1}, "Traces", map[string]int{"metal": 1}), true},
+	"robot":     {"Robot toy", stages("Frame", map[string]int{"metal": 1}, "Control", map[string]int{"board": 1, "component": 1}), true},
+	"sign":      {"Illuminated den sign", stages("Sign", map[string]int{"wood": 1}, "Lights", map[string]int{"component": 1, "crystal": 1}), true},
+}
+
+func worldSettings(d *Durable) WorldSettings {
+	if d.WorldSettings != nil {
+		return *d.WorldSettings
+	}
+	return defaultWorld()
+}
+func recipe(d *Durable, kind string) Recipe {
+	if r, ok := d.Recipes[kind]; ok {
+		return r
+	}
+	return recipes[kind]
+}
+func worldInit(d *Durable) {
+	if d.Objects == nil {
+		d.Objects = map[string]Toy{}
+	}
+	if d.Projects == nil {
+		d.Projects = map[string]Project{}
+	}
+	if d.Work == nil {
+		d.Work = map[string]Work{}
+	}
+	if d.Positions == nil {
+		d.Positions = map[string][2]int{}
+	}
+}
+func (t Toy) normal(host string) Toy {
+	if t.State == "" {
+		t.State = "available"
+	}
+	if t.Host == "" {
+		t.Host = host
+	}
+	if t.Name == "" {
+		t.Name = materials[t.Kind]
+		if t.Name == "" {
+			t.Name = t.Kind
+		}
+	}
+	if t.Owner == "" {
+		t.Shared = true
+	}
+	if t.Material == "" && contains([]string{"wood", "stone", "metal", "component", "board", "crystal", "cushion"}, t.Kind) {
+		t.Material = t.Kind
+	}
+	if t.Durability == 0 {
+		t.Durability = 100
+	}
+	return t
+}
+func inventory(f Familiar) []Toy {
+	var out []Toy
+	if raw := f.Preferences[inventoryPreference]; len(raw) == 1 {
+		_ = json.Unmarshal([]byte(raw[0]), &out)
+	}
+	return out
+}
+func setInventory(f *Familiar, items []Toy) {
+	if len(items) == 0 {
+		delete(f.Preferences, inventoryPreference)
+		return
+	}
+	raw, _ := json.Marshal(items)
+	f.Preferences[inventoryPreference] = []string{string(raw)}
+}
+func fitsObject(d *Durable) bool { return len(d.Objects)+len(d.Projects) < worldSettings(d).Limit }
+func posValid(x, y int) bool     { return x >= 0 && x <= 1000 && y >= 0 && y <= 1000 }
+func (h *Host) worldView(fid string) WorldView {
+	var view WorldView
+	h.DB.view(func(d *Durable) {
+		view = WorldView{Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions)}
+		for k := range recipes {
+			view.Recipes[k] = copyState(recipe(d, k))
+		}
+		for _, p := range d.Projects {
+			view.Projects = append(view.Projects, copyState(p))
+		}
+		for _, t := range d.Objects {
+			view.Objects = append(view.Objects, t.normal(h.ID))
+		}
+		if f, ok := d.Residents[fid]; ok {
+			view.Inventory = inventory(f)
+		}
+	})
+	sort.Slice(view.Objects, func(i, j int) bool { return view.Objects[i].ID < view.Objects[j].ID })
+	sort.Slice(view.Projects, func(i, j int) bool { return view.Projects[i].ID < view.Projects[j].ID })
+	return view
+}
+func displayObjects(d *Durable, host string) []Toy {
+	var out []Toy
+	for _, t := range d.Objects {
+		out = append(out, t.normal(host))
+	}
+	for _, p := range d.Projects {
+		r := recipe(d, p.Kind)
+		count := len(r.Stages)
+		progress := min(99, (100*p.Stage+min(90, 30*p.Work))/max(1, count))
+		if p.Finished != 0 {
+			progress = 100
+		}
+		out = append(out, Toy{ID: p.ID, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Shared: p.Kind == "shelter",
+			X: p.X, Y: p.Y, State: "incorporated", Hidden: p.Hidden, Locked: p.Locked, Structure: true, Progress: progress, Created: p.Started})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+func (h *Host) world(c Command) (any, error) {
+	if c.Value == "list" || c.Value == "" {
+		return h.worldView(c.ID), nil
+	}
+	if c.Value == "inspect" && c.ID == "" {
+		view := h.worldView("")
+		for _, t := range view.Objects {
+			if t.ID == c.Other {
+				return t, nil
+			}
+		}
+		for _, p := range view.Projects {
+			if p.ID == c.Other {
+				return p, nil
+			}
+		}
+		return nil, errors.New("object is no longer here")
+	}
+	var result any
+	e := h.DB.update(func(d *Durable) error {
+		worldInit(d)
+		switch c.Value {
+		case "settings":
+			cfg := worldSettings(d)
+			if json.Unmarshal([]byte(c.Text), &cfg) != nil || cfg.Limit < 1 || cfg.Limit > 128 || cfg.Discovery < 0 || cfg.Discovery > 100 || (cfg.Carry < 0 || cfg.Carry > 1) || cfg.Storage < 1 || cfg.Storage > 48 {
+				return errors.New("invalid world limits; 0–1 carried objects and up to 48 stored possessions")
+			}
+			d.WorldSettings = &cfg
+			return nil
+		case "pause-world", "resume-world":
+			cfg := worldSettings(d)
+			cfg.Paused = c.Value == "pause-world"
+			d.WorldSettings = &cfg
+			return nil
+		case "recipe":
+			if _, ok := recipes[c.Name]; !ok {
+				return errors.New("unknown project recipe")
+			}
+			for _, p := range d.Projects {
+				if p.Kind == c.Name && p.Finished == 0 {
+					return errors.New("finish active projects before changing their recipe")
+				}
+			}
+			var r Recipe
+			if json.Unmarshal([]byte(c.Text), &r) != nil || strings.TrimSpace(r.Name) == "" || len(r.Name) > 64 || len(r.Stages) < 1 || len(r.Stages) > 6 {
+				return errors.New("invalid recipe")
+			}
+			r.Workshop = recipes[c.Name].Workshop
+			for _, stage := range r.Stages {
+				if len(stage.Name) == 0 || len(stage.Name) > 48 || len(stage.Materials) == 0 || len(stage.Materials) > 8 {
+					return errors.New("invalid recipe stage")
+				}
+				for k, n := range stage.Materials {
+					if materials[k] == "" || n < 1 || n > 8 {
+						return errors.New("unsupported material or quantity")
+					}
+				}
+			}
+			if d.Recipes == nil {
+				d.Recipes = map[string]Recipe{}
+			}
+			d.Recipes[c.Name] = r
+			return nil
+		case "clear":
+			if c.Text != "clear virtual workspace" {
+				return errors.New("confirm storing all loose virtual objects")
+			}
+			for k, t := range d.Objects {
+				t = t.normal(h.ID)
+				if !t.Locked && t.State == "available" {
+					t.State = "stored"
+					d.Objects[k] = t
+				}
+			}
+			return nil
+		case "place", "move", "lock", "unlock", "hide", "show", "store", "restore", "remove":
+			v, e := editWorld(d, h.ID, c)
+			result = v
+			return e
+		}
+		f, ok := d.Residents[c.ID]
+		if !ok {
+			return errAbsent
+		}
+		l := f.life()
+		p, project := d.Projects[c.Other]
+		var err error
+		switch c.Value {
+		case "build":
+			if !fitsObject(d) || !posValid(c.X, c.Y) {
+				return errors.New("world has no space for a project or the position is invalid")
+			}
+			k := c.Name
+			r := recipe(d, k)
+			if len(r.Stages) == 0 {
+				return errors.New("choose a known project")
+			}
+			if r.Workshop {
+				found := false
+				for _, bench := range d.Projects {
+					if bench.Kind == "workbench" && bench.Finished != 0 {
+						c.X, c.Y = bench.X, bench.Y
+						found = true
+						break
+					}
+				}
+				if !found {
+					return errors.New("a completed workbench is needed")
+				}
+			}
+			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, X: c.X, Y: c.Y, Started: now(), Used: map[string]int{}}
+			d.Projects[p.ID] = p
+			if k == "den" || k == "bed" {
+				f.Preferences["den-project/"+h.ID] = []string{p.ID}
+			}
+			f.Schedule.Next = now()
+			result = p
+		case "invite", "pause", "resume", "cancel":
+			if !project || p.Owner != f.ID || p.Finished != 0 {
+				return errors.New("select an unfinished project owned by this familiar")
+			}
+			if c.Value == "invite" {
+				if _, ok := d.Residents[c.Target]; !ok || c.Target == f.ID {
+					return errors.New("choose another local familiar")
+				}
+				if !contains(p.Helpers, c.Target) {
+					p.Helpers = append(p.Helpers, c.Target)
+					helper := d.Residents[c.Target]
+					if _, busy := d.Work[c.Target]; !busy {
+						helper.Schedule.Next = now()
+						d.Residents[c.Target] = helper
+					}
+				}
+			} else if c.Value == "cancel" {
+				if c.Text != "cancel project" {
+					return errors.New("confirm cancelling the project")
+				}
+				interruptProject(d, p.ID)
+				delete(d.Projects, p.ID)
+				return nil
+			} else {
+				p.Paused = c.Value == "pause"
+				if p.Paused {
+					interruptProject(d, p.ID)
+				} else {
+					f.Schedule.Next = now()
+				}
+			}
+			d.Projects[p.ID] = p
+			return nil
+		case "inspect", "collect", "carry":
+			t := d.Objects[c.Other].normal(h.ID)
+			if _, busy := d.Work[f.ID]; busy {
+				return errors.New("this familiar is already handling an object")
+			}
+			err = beginWork(d, &f, &l, t, "", c.Value)
+		case "suggest":
+			chooseActivity(&f, &l, "exploring", "look for useful materials", "The owner suggested gathering supplies.", 24)
+		case "drop", "stow", "carry-to":
+			work, ok := d.Work[f.ID]
+			t, exists := d.Objects[work.Object]
+			if !ok || !exists || t.State != "carried" {
+				return errors.New("this familiar is not carrying an object")
+			}
+			if c.Value == "carry-to" {
+				if !posValid(c.X, c.Y) {
+					return errors.New("invalid carrying destination")
+				}
+				work.ToX, work.ToY, work.Phase, work.Kind = c.X, c.Y, "transport", "manual"
+				d.Work[f.ID] = work
+				taskActivity(&f, &l, "carrying", "move "+t.Name, "I am taking this object where you asked.")
+				break
+			}
+			if c.Value == "stow" {
+				err = storePossession(d, &f, t)
+			} else {
+				interruptWork(d, f.ID)
+			}
+			if err == nil {
+				chooseActivity(&f, &l, "sitting", "set down my find", "I have finished carrying my find.", 8)
+			}
+		case "give", "gift", "take":
+			err = transferObject(d, h.ID, &f, c)
+		case "rest-den":
+			if !project || p.Owner != f.ID || p.Finished == 0 || !(p.Kind == "den" || p.Kind == "bed") {
+				return errors.New("choose a completed den or bed")
+			}
+			chooseActivity(&f, &l, "settling", "reach my sleeping spot", "I am heading to my familiar den.", 15)
+			l.Toy = p.ID
+		default:
+			return errors.New("unknown world action")
+		}
+		if err != nil {
+			return err
+		}
+		f.setLife(l)
+		if !stateFits(d.Config, f) {
+			return errors.New("possession would exceed resident storage quota")
+		}
+		d.Residents[f.ID] = f
+		return nil
+	})
+	return result, e
+}
+
+func editWorld(d *Durable, host string, c Command) (any, error) {
+	if p, ok := d.Projects[c.Other]; ok {
+		switch c.Value {
+		case "move":
+			if p.Locked || !posValid(c.X, c.Y) {
+				return nil, errors.New("structure is locked or position invalid")
+			}
+			p.X, p.Y = c.X, c.Y
+		case "hide", "show":
+			p.Hidden = c.Value == "hide"
+		case "lock", "unlock":
+			p.Locked = c.Value == "lock"
+		case "remove":
+			if p.Locked || c.Text != "remove virtual object" || p.Finished == 0 {
+				return nil, errors.New("unlock and confirm removal, or cancel the unfinished project")
+			}
+			delete(d.Projects, p.ID)
+			return nil, nil
+		case "store", "restore":
+			p.Hidden = c.Value == "store"
+		default:
+			return nil, errors.New("unsupported structure operation")
+		}
+		d.Projects[p.ID] = p
+		return p, nil
+	}
+	var t Toy
+	if c.Value == "place" {
+		if materials[c.Name] == "" || !fitsObject(d) {
+			return nil, errors.New("choose a supported object and check the world limit")
+		}
+		t = Toy{ID: id(), Kind: c.Name, Created: now()}.normal(host)
+	} else {
+		t = d.Objects[c.Other].normal(host)
+		if t.ID == "" {
+			return nil, errors.New("object is no longer here")
+		}
+		if t.Actor != "" {
+			return nil, errors.New("a familiar is using this object")
+		}
+	}
+	switch c.Value {
+	case "place", "move":
+		if t.Locked || !posValid(c.X, c.Y) {
+			return nil, errors.New("object is locked or position invalid")
+		}
+		t.X, t.Y = c.X, c.Y
+	case "lock", "unlock":
+		t.Locked = c.Value == "lock"
+	case "hide", "show":
+		t.Hidden = c.Value == "hide"
+	case "store", "restore":
+		if t.Locked {
+			return nil, errors.New("object is locked")
+		}
+		t.State = "available"
+		if c.Value == "store" {
+			t.State = "stored"
+		}
+	case "remove":
+		if t.Locked || c.Text != "remove virtual object" {
+			return nil, errors.New("unlock and confirm removal of the virtual object")
+		}
+		delete(d.Objects, t.ID)
+		return nil, nil
+	}
+	d.Objects[t.ID] = t
+	return t, nil
+}
+
+func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) error {
+	if kind != "inspect" && worldSettings(d).Carry == 0 {
+		return errors.New("carrying is disabled on this host")
+	}
+	if t.ID == "" || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID) ||
+		(t.State != "available" && t.State != "stored") {
+		return errors.New("object is not available to this familiar")
+	}
+	if l.Partner != "" {
+		releasePartner(d, f.ID, l.Partner, l.Session)
+	}
+	t.Actor, t.State = f.ID, "reserved"
+	d.Objects[t.ID] = t
+	from := d.Positions[f.ID]
+	d.Work[f.ID] = Work{Object: t.ID, Project: project, Kind: kind, Phase: "approach", X: from[0], Y: from[1], ToX: t.X, ToY: t.Y}
+	chooseActivity(f, l, "collecting", "approach "+t.Name, "I am approaching a reserved virtual object.", 3)
+	return nil
+}
+func interruptWork(d *Durable, fid string) {
+	w, ok := d.Work[fid]
+	if !ok {
+		return
+	}
+	if t, ok := d.Objects[w.Object]; ok && t.Actor == fid {
+		if t.State == "carried" {
+			t.X, t.Y = w.X, w.Y
+		}
+		t.Actor, t.State = "", "available"
+		d.Objects[t.ID] = t
+	}
+	delete(d.Work, fid)
+}
+func interruptProject(d *Durable, pid string) {
+	for fid, w := range d.Work {
+		if w.Project == pid {
+			interruptWork(d, fid)
+		}
+	}
+}
+func storePossession(d *Durable, f *Familiar, t Toy) error {
+	items := inventory(*f)
+	if len(items) >= worldSettings(d).Storage {
+		return errors.New("personal inventory is full")
+	}
+	for _, i := range items {
+		if i.ID == t.ID {
+			return errors.New("object already belongs to this inventory")
+		}
+	}
+	t.Owner, t.Host, t.State, t.Actor, t.Shared = f.ID, "", "stored", "", false
+	t.Hidden, t.Locked = false, false
+	setInventory(f, append(items, t))
+	if !stateFits(d.Config, *f) {
+		return errors.New("personal inventory exceeds this resident's storage quota")
+	}
+	delete(d.Objects, t.ID)
+	delete(d.Work, f.ID)
+	return nil
+}
+func transferObject(d *Durable, host string, f *Familiar, c Command) error {
+	if c.Value == "give" {
+		t := d.Objects[c.Other].normal(host)
+		if t.ID == "" || t.Actor != "" || t.Locked || (t.Owner != "" && t.Owner != f.ID) {
+			return errors.New("object is unavailable")
+		}
+		return storePossession(d, f, t)
+	}
+	items := inventory(*f)
+	for i, t := range items {
+		if t.ID != c.Other {
+			continue
+		}
+		if c.Value == "gift" {
+			peer, ok := d.Residents[c.Target]
+			if !ok || peer.ID == f.ID {
+				return errors.New("choose another local resident")
+			}
+			theirs := inventory(peer)
+			if len(theirs) >= worldSettings(d).Storage {
+				return errors.New("their inventory is full")
+			}
+			for _, item := range theirs {
+				if item.ID == t.ID {
+					return errors.New("that object is already in their inventory")
+				}
+			}
+			t.Owner = peer.ID
+			setInventory(&peer, append(theirs, t))
+			peer.remember("gift", "Received "+t.Name+" from "+f.Name, f.ID, "private")
+			if !stateFits(d.Config, peer) {
+				return errors.New("their state quota is full")
+			}
+			d.Residents[peer.ID] = peer
+		} else {
+			if !fitsObject(d) || !posValid(c.X, c.Y) {
+				return errors.New("world limit or invalid position")
+			}
+			if _, ok := d.Objects[t.ID]; ok {
+				return errors.New("object is already in the world")
+			}
+			t.Host, t.State, t.X, t.Y = host, "available", c.X, c.Y
+			d.Objects[t.ID] = t
+		}
+		setInventory(f, append(items[:i], items[i+1:]...))
+		return nil
+	}
+	return fmt.Errorf("object is not in this familiar's inventory")
+}

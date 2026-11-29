@@ -30,6 +30,12 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 			return errors.New("one familiar is resting or already doing something with another companion")
 		}
 	}
+	if _, busy := d.Work[a]; busy && kind != "welcome" {
+		return errors.New("a familiar is working with an object")
+	}
+	if _, busy := d.Work[b]; busy && kind != "welcome" {
+		return errors.New("a familiar is working with an object")
+	}
 	f, g = copyState(f), copyState(g)
 	if kind == "share" {
 		allowed := f.Sharing == "allowlist" && contains(f.ShareWith, b) || f.Sharing == "friends" && f.Relationships[b] >= 3
@@ -74,6 +80,9 @@ func (h *Host) tick() {
 	hw := h.Probe.get()
 	due := false
 	h.DB.view(func(d *Durable) {
+		if worldSettings(d).Paused {
+			return
+		}
 		for _, f := range d.Residents {
 			if f.Schedule.Next <= now() {
 				due = true
@@ -85,6 +94,9 @@ func (h *Host) tick() {
 		return
 	}
 	_ = h.DB.update(func(d *Durable) error {
+		if worldSettings(d).Paused {
+			return nil
+		}
 		perf := resources(d.Config, hw)
 		ids := make([]string, 0, len(d.Residents))
 		for k := range d.Residents {
@@ -93,7 +105,9 @@ func (h *Host) tick() {
 		sort.Strings(ids)
 		toys := make([]Toy, 0, len(d.Objects))
 		for _, v := range d.Objects {
-			toys = append(toys, v)
+			if t := v.normal(h.ID); t.State == "available" && !t.Hidden {
+				toys = append(toys, t)
+			}
 		}
 		sort.Slice(toys, func(i, j int) bool { return toys[i].ID < toys[j].ID })
 		for i, k := range ids {
@@ -102,6 +116,20 @@ func (h *Host) tick() {
 				continue
 			}
 			l := f.life()
+			if worldTick(d, &f, &l, h.ID) {
+				f.setLife(l)
+				if stateFits(d.Config, f) {
+					d.Residents[k] = f
+				} else {
+					// A resident's quota also caps new construction memories.
+					original := d.Residents[k]
+					f.Memories = original.Memories
+					if stateFits(d.Config, f) {
+						d.Residents[k] = f
+					}
+				}
+				continue
+			}
 			if finishApproach(d, f, l) {
 				continue
 			}

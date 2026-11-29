@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"sort"
 	"strings"
 )
 
@@ -22,20 +21,29 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
-	ID, Kind string
-	X, Y     int
+	ID, Kind                                  string
+	X, Y                                      int
+	Name, Host, Owner, State, Material, Actor string
+	Durability, Progress                      int
+	Created                                   int64
+	Locked, Hidden, Shared, Structure         bool
 }
 type Scene struct {
+	X, Y                                          int
+	HasTarget                                     bool
+	Work                                          string
+	Carry                                         *Toy
 	Since, Until, SpokenAt                        int64
 	Goal, Partner, Session, Location, Toy, Speech string
 }
 
 func sceneOf(f Familiar) Scene {
 	l := f.life()
-	return Scene{l.Since, l.Until, l.SpokenAt, l.Goal, l.Partner, l.Session, l.Location, l.Toy, l.Speech}
+	return Scene{Since: l.Since, Until: l.Until, SpokenAt: l.SpokenAt, Goal: l.Goal, Partner: l.Partner, Session: l.Session, Location: l.Location, Toy: l.Toy, Speech: l.Speech}
 }
 
 type Inspection struct {
+	WorldPaused    bool
 	Familiar       Familiar
 	Life           Life
 	Residence      Peer
@@ -223,59 +231,25 @@ func finishApproach(d *Durable, f Familiar, l Life) bool {
 	return true
 }
 func (h *Host) objects() []Toy {
-	var toys []Toy
-	h.DB.view(func(d *Durable) {
-		for _, v := range d.Objects {
-			toys = append(toys, v)
-		}
-	})
-	sort.Slice(toys, func(i, j int) bool { return toys[i].ID < toys[j].ID })
-	return toys
+	var out []Toy
+	h.DB.view(func(d *Durable) { out = displayObjects(d, h.ID) })
+	return out
 }
 func (h *Host) toy(c Command) (any, error) {
 	if c.Value == "list" {
 		return h.objects(), nil
 	}
-	var t Toy
-	e := h.DB.update(func(d *Durable) error {
-		if d.Objects == nil {
-			d.Objects = map[string]Toy{}
-		}
-		if c.Value == "place" {
-			if !contains([]string{"ball", "component", "puzzle", "cushion", "treat"}, c.Name) || len(d.Objects) >= 32 {
-				return errors.New("choose a supported toy; at most 32 objects per host")
-			}
-			t = Toy{ID: id(), Kind: c.Name}
-		} else {
-			var ok bool
-			t, ok = d.Objects[c.Other]
-			if !ok {
-				return errors.New("toy is no longer here")
-			}
-		}
-		switch c.Value {
-		case "remove":
-			delete(d.Objects, t.ID)
-			return nil
-		case "place", "move":
-			if c.X < 0 || c.X > 1000 || c.Y < 0 || c.Y > 1000 {
-				return errors.New("object position must be within the scene")
-			}
-			t.X, t.Y = c.X, c.Y
-			d.Objects[t.ID] = t
-			return nil
-		default:
-			return errors.New("unknown object action")
-		}
-	})
-	return t, e
+	if c.Value == "remove" && c.Text == "" {
+		return nil, errors.New("confirm removal of this virtual object")
+	}
+	return h.world(c)
 }
 func (h *Host) inspect(f Familiar) Inspection {
 	s := h.Summary()
 	var budget ResidentBudget
 	h.DB.view(func(d *Durable) { budget = d.Config.budgetFor(f.ID) })
 	raw, _ := json.Marshal(f)
-	return Inspection{f, f.life(), s.Host, s.Performance, budget, len(raw), h.objects(), s.Residents}
+	return Inspection{WorldPaused: s.WorldPaused, Familiar: f, Life: f.life(), Residence: s.Host, Performance: s.Performance, Budget: budget, StateBytes: len(raw), Objects: s.Objects, LocalResidents: s.Residents}
 }
 func (h *Host) engage(c Command) (string, error) {
 	var reply string
@@ -363,6 +337,7 @@ func (h *Host) engage(c Command) (string, error) {
 			return errors.New("unknown interaction")
 		}
 		if act != "" {
+			interruptWork(d, f.ID)
 			if l.Partner != "" {
 				releasePartner(d, f.ID, l.Partner, l.Session)
 			}

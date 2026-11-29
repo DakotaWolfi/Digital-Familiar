@@ -107,6 +107,8 @@ func forget(d *Durable, m Deletion) {
 		d.Deletions = map[string]Deletion{}
 	}
 	d.Deletions[m.ID] = m
+	interruptWork(d, m.ID)
+	delete(d.Positions, m.ID)
 	delete(d.Residents, m.ID)
 	delete(d.Reservations, m.ID)
 	delete(d.Config.ResidentLimits, m.ID)

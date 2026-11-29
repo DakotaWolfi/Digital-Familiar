@@ -1,0 +1,414 @@
+package familiar
+
+import (
+	"sort"
+)
+
+func nearestDen(d *Durable, fid string) (Project, bool) {
+	var best Project
+	for _, p := range d.Projects {
+		if p.Owner == fid && p.Finished > 0 && (p.Kind == "den" || p.Kind == "bed") && (best.ID == "" || p.Finished > best.Finished || p.Finished == best.Finished && p.ID < best.ID) {
+			best = p
+		}
+	}
+	return best, best.ID != ""
+}
+func worldScene(d *Durable, f Familiar, host string) Scene {
+	s := sceneOf(f)
+	if w, ok := d.Work[f.ID]; ok {
+		s.Work = w.Project + "/" + w.Object + "/" + w.Phase
+		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" {
+			s.HasTarget = true
+			s.X, s.Y = w.ToX, w.ToY
+		}
+		if t, ok := d.Objects[w.Object]; ok && t.Actor == f.ID && t.State == "carried" {
+			item := t.normal(host)
+			s.Carry = &item
+		}
+		return s
+	}
+	if f.Schedule.Activity == "settling" && s.Goal == "reach my sleeping spot" {
+		if p, ok := d.Projects[s.Toy]; ok && p.Owner == f.ID && p.Finished != 0 {
+			s.X, s.Y, s.HasTarget = p.X, p.Y, true
+		} else if p, ok := nearestDen(d, f.ID); ok {
+			s.X, s.Y, s.HasTarget = p.X, p.Y, true
+		}
+	}
+	return s
+}
+func approach(x, y int) (int, bool) {
+	gap := y - x
+	if gap >= -105 && gap <= 105 {
+		return y, true
+	}
+	if gap < 0 {
+		return x - 105, false
+	}
+	return x + 105, false
+}
+func wantedMaterials(p Project, r Recipe) map[string]int {
+	need := map[string]int{}
+	if p.Stage < len(r.Stages) {
+		for k, n := range r.Stages[p.Stage].Materials {
+			if p.Used[k] < n {
+				need[k] = n - p.Used[k]
+			}
+		}
+	}
+	return need
+}
+func canWork(d *Durable, fid string, p Project) bool {
+	if p.Paused || p.Finished != 0 || !(p.Owner == fid || contains(p.Helpers, fid)) {
+		return false
+	}
+	_, active := d.Residents[p.Owner]
+	return active || p.Kind == "shelter"
+}
+func taskActivity(f *Familiar, l *Life, act, goal, reason string) {
+	if f.Schedule.Activity == act && l.Goal == goal {
+		f.Schedule.Next = now() + 3
+		return
+	}
+	chooseActivity(f, l, act, goal, reason, 3)
+}
+func discover(d *Durable, f *Familiar, host, environment string, preferred []string) bool {
+	cfg := worldSettings(d)
+	if !fitsObject(d) || cfg.Discovery == 0 || now()-d.LastDiscovery < 20 {
+		return false
+	}
+	chance := cfg.Discovery
+	if character(*f, "curious", "neugierig", "technical", "technisch", "engineer") {
+		chance = min(100, chance+15)
+	}
+	n := seedOf(f.ID, now()/3+f.Schedule.Steps)
+	if int(n%100) >= chance {
+		return false
+	}
+	kinds := []string{"wood", "stone", "metal", "crystal", "component", "board", "decoration", "unknown", "ball", "cushion"}
+	if character(*f, "engineer", "technical", "technik") || environment == "desktop" {
+		kinds = append(kinds, "component", "board", "metal")
+	}
+	if environment == "portable" || environment == "collar" {
+		kinds = append(kinds, "wood", "stone")
+	}
+	kind := kinds[(n/100)%uint32(len(kinds))]
+	if len(preferred) > 0 && (n/31)%4 < 3 {
+		kind = preferred[(n/100)%uint32(len(preferred))]
+	}
+	t := Toy{ID: id(), Kind: kind, X: 130 + int(n%715), Y: 310 + int(n/17%545), Created: now()}.normal(host)
+	f.remember("discovery", "Found "+t.Name+" while exploring.", t.ID, "private")
+	if !stateFits(d.Config, *f) {
+		f.Memories = f.Memories[:len(f.Memories)-1]
+		return false
+	}
+	d.Objects[t.ID] = t
+	d.LastDiscovery = now()
+	return true
+}
+func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
+	var t Toy
+	if w.Object != "" {
+		var ok bool
+		t, ok = d.Objects[w.Object]
+		if !ok || t.Actor != f.ID {
+			delete(d.Work, f.ID)
+			return
+		}
+	}
+	p, has := d.Projects[w.Project]
+	if w.Project != "" && (!has || !canWork(d, f.ID, p)) {
+		interruptWork(d, f.ID)
+		return
+	}
+	switch w.Phase {
+	case "approach", "transport", "site":
+		if w.Phase == "approach" {
+			w.ToX, w.ToY = t.X, t.Y
+		}
+		if w.Project != "" && w.Phase != "approach" {
+			w.ToX, w.ToY = p.X, p.Y
+		}
+		var x, y bool
+		w.X, x = approach(w.X, w.ToX)
+		w.Y, y = approach(w.Y, w.ToY)
+		d.Positions[f.ID] = [2]int{w.X, w.Y}
+		d.Work[f.ID] = w
+		if t.State == "carried" {
+			t.X, t.Y = w.X, w.Y
+			d.Objects[t.ID] = t
+		}
+		if !(x && y) {
+			if w.Phase == "transport" {
+				taskActivity(f, l, "carrying", "carry "+t.Name, "I am transporting virtual material.")
+			} else if w.Phase == "site" {
+				taskActivity(f, l, "collecting", "walk to "+p.Name, "The next construction stage is ready.")
+			} else {
+				taskActivity(f, l, "collecting", "approach "+t.Name, "I am approaching a reserved virtual object.")
+			}
+			return
+		}
+		if w.Phase == "approach" {
+			w.Phase = "inspection"
+			d.Work[f.ID] = w
+			t.State = "inspecting"
+			d.Objects[t.ID] = t
+			taskActivity(f, l, "inspecting object", "inspect "+t.Name, "I want to find out what this object is.")
+			return
+		}
+		if w.Phase == "site" {
+			w.Phase = "build"
+			d.Work[f.ID] = w
+			taskActivity(f, l, "building", "work on "+p.Name, "The stage materials are in place.")
+			return
+		}
+		if w.Project != "" {
+			need := wantedMaterials(p, recipe(d, p.Kind))
+			if need[t.Kind] > 0 {
+				if p.Used == nil {
+					p.Used = map[string]int{}
+				}
+				p.Used[t.Kind]++
+				if !contains(p.Contributors, f.ID) {
+					p.Contributors = append(p.Contributors, f.ID)
+				}
+				d.Projects[p.ID] = p
+				delete(d.Objects, t.ID)
+				delete(d.Work, f.ID)
+				l.Energy = boundNeed(l.Energy - 3)
+				taskActivity(f, l, "inspecting object", "deliver "+t.Name, "I delivered material to "+p.Name+".")
+				return
+			}
+			interruptWork(d, f.ID)
+			return
+		}
+		if w.Kind == "collect" {
+			old := *f
+			if e := storePossession(d, f, t); e != nil {
+				*f = old
+				interruptWork(d, f.ID)
+			} else {
+				f.remember("collected", "Collected and stored "+t.Name+".", t.ID, "private")
+			}
+			taskActivity(f, l, "sitting", "put away my find", "I finished transporting the object.")
+			return
+		}
+		w.Phase = "holding"
+		d.Work[f.ID] = w
+		taskActivity(f, l, "standing", "hold "+t.Name, "I am holding this object until it is put down.")
+	case "inspection":
+		if t.Kind == "unknown" {
+			choices := []string{"stone", "metal", "crystal", "component", "board"}
+			t.Kind = choices[seedOf(t.ID, 0)%uint32(len(choices))]
+			t.Name = ""
+			t = t.normal(host)
+			f.remember("discovery", "Identified an unknown find as "+t.Name+".", t.ID, "private")
+		}
+		if w.Kind == "inspect" {
+			t.Actor, t.State = "", "available"
+			d.Objects[t.ID] = t
+			delete(d.Work, f.ID)
+			taskActivity(f, l, "thinking", "reflect on "+t.Name, "The object is available again.")
+			return
+		}
+		t.State = "carried"
+		t.X, t.Y = w.X, w.Y
+		d.Objects[t.ID] = t
+		w.Phase = "transport"
+		w.ToX, w.ToY = 180, 795
+		if den, ok := nearestDen(d, f.ID); ok {
+			w.ToX, w.ToY = den.X, den.Y
+		}
+		if w.Project != "" {
+			w.ToX, w.ToY = p.X, p.Y
+		}
+		d.Work[f.ID] = w
+		taskActivity(f, l, "carrying", "carry "+t.Name, "I picked up a real virtual object.")
+	case "holding":
+		f.Schedule.Next = now() + 12
+	case "build":
+		r := recipe(d, p.Kind)
+		if p.Stage >= len(r.Stages) || len(wantedMaterials(p, r)) != 0 {
+			delete(d.Work, f.ID)
+			return
+		}
+		p.Work++
+		if p.Work < 2 {
+			d.Projects[p.ID] = p
+			taskActivity(f, l, "building", "work on "+p.Name, "I am assembling "+r.Stages[p.Stage].Name+".")
+			return
+		}
+		p.Stage++
+		p.Work = 0
+		p.Used = map[string]int{}
+		delete(d.Work, f.ID)
+		if p.Stage == len(r.Stages) {
+			p.Finished = now()
+			if !contains(p.Contributors, f.ID) {
+				p.Contributors = append(p.Contributors, f.ID)
+			}
+			members := append([]string{p.Owner}, p.Contributors...)
+			seen := map[string]bool{}
+			for _, fid := range members {
+				if seen[fid] {
+					continue
+				}
+				seen[fid] = true
+				if fid == f.ID {
+					f.remember("achievement", "Built "+p.Name+".", p.ID, "private")
+					continue
+				}
+				if other, ok := d.Residents[fid]; ok {
+					other.remember("achievement", "Helped complete "+p.Name+".", p.ID, "private")
+					if stateFits(d.Config, other) {
+						d.Residents[fid] = other
+					}
+				}
+			}
+			if r.Workshop {
+				delete(d.Projects, p.ID)
+				d.Objects[p.ID] = Toy{ID: p.ID, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Created: now(), X: p.X, Y: p.Y, State: "available"}.normal(host)
+				taskActivity(f, l, "happy", "finish "+p.Name, "The invention is ready to use.")
+				return
+			}
+		}
+		d.Projects[p.ID] = p
+		l.Energy = boundNeed(l.Energy - 5)
+		taskActivity(f, l, "happy", "complete construction stage", "I finished working on "+p.Name+".")
+	}
+}
+
+func planConstruction(d *Durable, f *Familiar, l *Life, host string) bool {
+	var ids []string
+	for id, p := range d.Projects {
+		if canWork(d, f.ID, p) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	if len(ids) == 0 {
+		return false
+	}
+	if l.Energy < 26 {
+		l.Energy = boundNeed(l.Energy + 10)
+		taskActivity(f, l, "resting", "rest before working", "I will return to the project after a break.")
+		f.Schedule.Next = now() + 15
+		return true
+	}
+	for _, id := range ids {
+		p := d.Projects[id]
+		r := recipe(d, p.Kind)
+		need := wantedMaterials(p, r)
+		busy := false
+		for _, w := range d.Work {
+			if w.Project != p.ID {
+				continue
+			}
+			if w.Object == "" {
+				busy = true
+				break
+			}
+			if t, ok := d.Objects[w.Object]; ok {
+				need[t.Kind]--
+			}
+		}
+		if busy {
+			continue
+		}
+		if len(need) == 0 {
+			from := d.Positions[f.ID]
+			d.Work[f.ID] = Work{Project: p.ID, Phase: "site", X: from[0], Y: from[1], ToX: p.X, ToY: p.Y}
+			taskActivity(f, l, "collecting", "visit "+p.Name, "I am ready to assemble the next stage.")
+			return true
+		}
+		var candidates []string
+		for key, t := range d.Objects {
+			if need[t.Kind] > 0 {
+				candidates = append(candidates, key)
+			}
+		}
+		sort.Strings(candidates)
+		for _, key := range candidates {
+			if beginWork(d, f, l, d.Objects[key].normal(host), p.ID, "deliver") == nil {
+				return true
+			}
+		}
+		if fitsObject(d) {
+			items := inventory(*f)
+			for i, t := range items {
+				if need[t.Kind] <= 0 {
+					continue
+				}
+				t.X, t.Y = d.Positions[f.ID][0], d.Positions[f.ID][1]
+				t.Host, t.State, t.Owner = host, "stored", f.ID
+				if beginWork(d, f, l, t, p.ID, "deliver") == nil {
+					setInventory(f, append(items[:i], items[i+1:]...))
+					return true
+				}
+			}
+		}
+		if f.Schedule.Activity != "exploring" {
+			taskActivity(f, l, "exploring", "find materials for "+p.Name, "The project needs more supplies.")
+		} else {
+			preferred := make([]string, 0, len(need))
+			for k, count := range need {
+				if count > 0 {
+					preferred = append(preferred, k)
+				}
+			}
+			sort.Strings(preferred)
+			discover(d, f, host, d.Config.Role, preferred)
+		}
+		f.Schedule.Next = now() + 12
+		return true
+	}
+	return false
+}
+
+func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
+	if d.WorldSettings != nil && d.WorldSettings.Paused {
+		return true
+	}
+	worldInit(d)
+	if _, ok := d.Positions[f.ID]; !ok {
+		d.Positions[f.ID] = [2]int{160 + int(seedOf(f.ID, 0)%700), 825}
+	}
+	if work, ok := d.Work[f.ID]; ok {
+		applyTask(d, f, l, work, host)
+		if f.Schedule.Next <= now() {
+			f.Schedule.Next = now() + 3
+		}
+		return true
+	}
+	if planConstruction(d, f, l, host) {
+		return true
+	}
+	cfg := worldSettings(d)
+	if f.Schedule.Activity == "exploring" {
+		discovered := discover(d, f, host, d.Config.Role, nil)
+		if discovered && cfg.Autonomous && l.Energy > 38 {
+			best := Toy{}
+			for _, t := range d.Objects {
+				if t.Created == d.LastDiscovery && (best.ID == "" || t.ID < best.ID) {
+					best = t
+				}
+			}
+			if best.ID != "" && beginWork(d, f, l, best.normal(host), "", "inspect") == nil {
+				return true
+			}
+		}
+	}
+	if cfg.Autonomous && f.Schedule.Steps > 5 && f.Schedule.Steps%13 == 0 && l.Energy > 54 && fitsObject(d) {
+		for _, p := range d.Projects {
+			if p.Owner == f.ID {
+				return false
+			}
+		}
+		x := 220 + int(seedOf(f.ID, 0)%560)
+		p := Project{ID: id(), Kind: "den", Name: recipe(d, "den").Name, Host: host, Owner: f.ID, X: x, Y: 735, Started: now(), Used: map[string]int{}}
+		d.Projects[p.ID] = p
+		f.Preferences["den-project/"+host] = []string{p.ID}
+		taskActivity(f, l, "exploring", "build my own den", "I chose a spot for my den and will look for wood.")
+		return true
+	}
+	return false
+}

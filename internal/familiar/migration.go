@@ -80,11 +80,10 @@ func (h *Host) Summary() Summary {
 			s.SupportedInference = append(s.SupportedInference, c.Model.Engine)
 			s.ModelReady = hw.InferenceTokensPerSecond > 0
 		}
-		for _, t := range d.Objects {
-			s.Objects = append(s.Objects, t)
-		}
+		s.Objects = displayObjects(d, h.ID)
+		s.WorldPaused = worldSettings(d).Paused
 		for _, f := range d.Residents {
-			s.Residents = append(s.Residents, Resident{ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: sceneOf(f), Palette: PaletteOf(f)})
+			s.Residents = append(s.Residents, Resident{ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Palette: PaletteOf(f)})
 		}
 		for id, st := range d.Staged {
 			s.Transfers = append(s.Transfers, Handover{id, st.Familiar.ID, st.Source, st.Target, "prepared"})
@@ -301,6 +300,8 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 		if (reason == "home" || reason == "return-home") && f.Home != to {
 			return errors.New("designated home changed before handover")
 		}
+		interruptWork(d, fid)
+		delete(d.Positions, fid)
 		t = Transfer{id(), h.ID, to, reason, f}
 		delete(d.Residents, fid)
 		d.Out[t.ID] = Outbox{t, "offering"}

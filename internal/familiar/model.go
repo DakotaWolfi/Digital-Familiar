@@ -99,6 +99,13 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
+	LastDiscovery int64              `json:",omitempty"`
+	WorldSettings *WorldSettings     `json:",omitempty"`
+	Projects      map[string]Project `json:",omitempty"`
+	Work          map[string]Work    `json:",omitempty"`
+	Positions     map[string][2]int  `json:",omitempty"`
+	Recipes       map[string]Recipe  `json:",omitempty"`
+
 	UpdateResidents                 []string            `json:",omitempty"`
 	UpdateHost                      string              `json:",omitempty"`
 	UpdateLocked, UpdateWasDraining bool                `json:",omitempty"`
@@ -130,6 +137,7 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	WorldPaused                                                                                          bool
 	Version                                                                                              string
 	Deletions                                                                                            []Deletion
 	Objects                                                                                              []Toy

@@ -480,6 +480,8 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 		return h.engage(c)
 	case "object":
 		return h.toy(c)
+	case "world":
+		return h.world(c)
 	case "move", "set-home":
 		if _, loaded := h.activeJobs.LoadOrStore(c.ID, true); loaded {
 			return nil, errors.New("another owner operation is in progress")
@@ -694,7 +696,10 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		}
 		v, ok := findHost(all, f.Home)
 		return map[string]any{"Home": f.Home, "Online": ok, "Available": ok && (s.Host.ID == f.Home || h.checkDestination(ctx, v.Host, f.ID, "return-home") == nil), "Summary": v}, nil
-	case "inspect", "engage", "object", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "chat", "interact", "summarise", "plan", "social-dialogue":
+	case "inspect", "engage", "object", "world", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "chat", "interact", "summarise", "plan", "social-dialogue":
+		if c.Action == "world" && c.ID == "" {
+			return h.world(c)
+		}
 		if _, ok := h.resident(c.ID); ok {
 			return h.onResident(ctx, c)
 		}
