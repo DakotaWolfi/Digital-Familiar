@@ -36,8 +36,19 @@ def run(legacy, products):
             pc.close()
             # Restrict process cleanup to this test's uniquely named temporary directory.
             import os
-            env=dict(os.environ, FAMILIAR_TEST_EXE=str(new / "familiar-cli.exe"))
-            subprocess.run(["pwsh","-NoProfile","-Command","Get-Process -Name familiar-cli -ErrorAction SilentlyContinue | Where-Object Path -EQ $env:FAMILIAR_TEST_EXE | Stop-Process -Force"],env=env)
+            ep=json.loads((pc.path/"control.json").read_text())
+            port=str(int(ep["URL"].rsplit(":",1)[1]))
+            env=dict(os.environ,FAMILIAR_TEST_PORT=port,FAMILIAR_TEST_BINARY=str(new/"familiar-cli.exe"))
+            script = """
+                $s = Get-NetTCPConnection -State Listen -LocalPort $env:FAMILIAR_TEST_PORT -ErrorAction SilentlyContinue | Where-Object LocalAddress -EQ '127.0.0.1' | Select-Object -First 1
+                if ($s) {
+                    $p = Get-Process -Id $s.OwningProcess
+                    if ($p.ProcessName -ne 'familiar-cli' -or (Get-FileHash $p.Path).Hash -ne (Get-FileHash $env:FAMILIAR_TEST_BINARY).Hash) { throw 'Unexpected test listener' }
+                    $p.Kill()
+                    if (!$p.WaitForExit(9000)) { throw 'Test host did not close' }
+                }
+            """
+            subprocess.run(["pwsh","-NoProfile","-Command",script],env=env,check=True,timeout=20)
 
 if __name__ == "__main__":
     run(*sys.argv[1:3])

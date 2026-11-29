@@ -3,6 +3,7 @@
 import hashlib
 import io
 import os
+import platform
 from pathlib import Path
 import sys
 import urllib.request
@@ -15,5 +16,6 @@ url="https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/Di
 with urllib.request.urlopen(url,timeout=90) as response:data=response.read()
 if hashlib.sha256(data).hexdigest()!=expected:raise SystemExit("v0.1 fixture checksum mismatch")
 with ZipFile(io.BytesIO(data)) as archive:
-    binary=archive.read("familiar-cli.exe" if windows else "familiar-linux-amd64")
+    arch="arm64" if platform.machine().lower() in {"arm64","aarch64"} else "amd64"
+    binary=archive.read("familiar-cli.exe" if windows else "familiar-linux-"+arch)
 out=Path(sys.argv[1]);out.write_bytes(binary);out.chmod(0o755)
