@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Test-only debuggable APK. Run on an Android emulator with a Linux host and a Windows PE host."""
+"""API 35 application lifecycle and repeated empty-phone migration on emulator NAT."""
 import contextlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,55 +9,115 @@ import tempfile
 import time
 from demo import Device, port
 
+APP = "ch.collarpet.familiar.living"
+ACTIVITY = APP + "/ch.collarpet.familiar.MainActivity"
+
 def adb(*args):
-    return subprocess.check_output(["adb",*args],stderr=subprocess.STDOUT,text=True).strip()
+    return subprocess.check_output(["adb", *args], stderr=subprocess.STDOUT, text=True).strip()
+
+def until(label, test, seconds=45):
+    end = time.monotonic() + seconds
+    error = None
+    while time.monotonic() < end:
+        try:
+            value = test()
+            if value:
+                return value
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as e:
+            error = e
+        time.sleep(.4)
+    raise RuntimeError(label + " timed out: " + str(error))
 
 class Phone:
     api = Device.api
     name = "Android"
-    def __init__(self,apk):
-        self.app="ch.collarpet.familiar"
-        adb("install","-r",apk)
-        adb("shell","am","start","-n",self.app+"/.MainActivity")
-        for _ in range(60):
-            try:
-                endpoint=json.loads(adb("shell","run-as",self.app,"cat","files/host/control.json"))
-                break
-            except (subprocess.CalledProcessError,ValueError):time.sleep(1)
-        else:raise RuntimeError("Android control endpoint did not start")
-        service=adb("shell","dumpsys","activity","services",self.app)
-        assert "HostService" in service
-        remote=int(endpoint["URL"].rsplit(":",1)[1]);self.control=port();self.wire=port()
-        adb("forward","tcp:"+str(self.control),"tcp:"+str(remote))
-        adb("forward","tcp:"+str(self.wire),"tcp:47440")
-        self.ep=dict(endpoint,URL="http://127.0.0.1:"+str(self.control))
-        cfg=self.api("config");cfg["Advertise"]="127.0.0.1:"+str(self.wire);cfg["ReserveRAMMiB"]=128
-        self.api("configure",Settings=cfg);s=self.api("status");self.id=s["Host"]["ID"]
-        assert s["Hardware"]["OS"]=="android",s
+    def __init__(self, apk):
+        self.control = port()
+        adb("install", "-r", apk)
+        self.start()
+        cfg = self.api("config")
+        cfg.update(ReserveRAMMiB=128, AutoCapacity=False, MaxResidents=4, Discover=False)
+        self.api("configure", Settings=cfg)
+        self.id = self.api("status")["Host"]["ID"]
+
+    def start(self):
+        adb("shell", "am", "start", "-n", ACTIVITY)
+        def ready():
+            ep = json.loads(adb("shell", "run-as", APP, "cat", "files/host/control.json"))
+            guest = ep["URL"].rsplit(":",1)[1]
+            adb("forward", "tcp:"+str(self.control), "tcp:"+guest)
+            self.ep = dict(ep, URL="http://127.0.0.1:"+str(self.control))
+            return self.api("status")["Hardware"]["OS"] == "android"
+        until("Android foreground host", ready, 75)
+        assert "HostService" in adb("shell", "dumpsys", "activity", "services", APP)
+
     def close(self):
-        adb("forward","--remove","tcp:"+str(self.control))
-        adb("forward","--remove","tcp:"+str(self.wire))
-        adb("shell","am","force-stop",self.app)
+        adb("forward", "--remove", "tcp:"+str(self.control))
+        adb("shell", "am", "force-stop", APP)
 
 def main():
-    apk,binary,pe,wine=sys.argv[1:]
-    with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as cleanup:
-        collar=Device(Path(d),"Collar","collar",[str(Path(binary).resolve())]);cleanup.callback(collar.close)
-        pc=Device(Path(d),"Desktop","desktop",[wine,str(Path(pe).resolve())]);cleanup.callback(pc.close)
-        phone=Phone(apk);cleanup.callback(phone.close)
-        assert pc.api("status")["Hardware"]["OS"]=="windows"
-        for h in (collar,pc):
-            portarg="tcp:"+str(h.port)
-            adb("reverse",portarg,portarg);cleanup.callback(adb,"reverse","--remove",portarg)
-        pc.api("join",Invitation=collar.api("invite"));phone.api("join",Invitation=collar.api("invite"))
-        a=collar.api("create",Name="Aster")["ID"];b=pc.api("create",Name="Bramble")["ID"]
-        assert collar.api("migrate",ID=a,Target=pc.id)["Ready"]
-        pc.api("interact",ID=a,Other=b,Value="play")
-        assert phone.api("return-home",ID=a)["Ready"]
-        assert pc.api("migrate",ID=b,Target=phone.id)["Ready"]
-        assert pc.api("evacuate",Value="home")["SafeShutdown"]
+    apk, binary, pe, wine = sys.argv[1:]
+    with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
+        pc = Device(Path(tmp),"Windows","desktop",[wine,str(Path(pe).resolve())])
+        cleanup.callback(pc.close)
+        linux = Device(Path(tmp),"Linux","general",[str(Path(binary).resolve())])
+        cleanup.callback(linux.close)
+        phone = Phone(apk)
+        cleanup.callback(phone.close)
+        assert pc.api("status")["Hardware"]["OS"] == "windows"
+        # ADB supplies the phone-to-Windows route across emulator NAT. There
+        # is deliberately no ADB peer forward from Windows to the phone.
+        hostport = "tcp:"+str(pc.port)
+        adb("reverse", hostport, hostport)
+        cleanup.callback(adb, "reverse", "--remove", hostport)
+        invite = pc.api("invite")
+        invite["Host"]["Address"] = "192.0.2.100:1"
+        phone.api("join", Invitation=invite, Target="127.0.0.1:"+str(pc.port))
+        linux.api("join", Invitation=pc.api("invite"))
+        # Direct enrollment is required only once. Hosting is independent of residents.
+        b = pc.api("create", Name="Birch")["ID"]
+        c = pc.api("create", Name="Copper")["ID"]
+        f = phone.api("create", Name="Traveller")["ID"]
+        phone.api("remember", ID=f, Text="Synthetic round-trip marker", Value="private")
+        beginning = phone.api("get", ID=f)
+        def phone_up():
+            return next((p for p in pc.api("diagnostics")["Peers"] if p["ID"]==phone.id and p["ReturnPath"]>0 and p["Compatible"]), None)
+        until("authenticated Android callback",phone_up)
+        net = phone.api("diagnostics")
+        assert net["Addresses"] and "47440" in net["Listener"] and net["Available"]>0,net["Listener"]
+        for i in range(3):
+            report=phone.api("migrate", ID=f, Target=pc.id)
+            assert report["Ready"],report
+            assert {x["ID"] for x in pc.api("status")["Residents"]} == {b,c,f}
+            assert phone.api("status")["Current"] == 0
+            dest=next(d for d in pc.api("destinations",ID=f) if d["Host"]["ID"]==phone.id)
+            assert dest["Available"],dest
+            if i==0:
+                adb("shell","input","keyevent","KEYCODE_HOME")
+                adb("shell","input","keyevent","KEYCODE_SLEEP")
+                assert phone.api("status")["Host"]["ID"]==phone.id
+                adb("shell","input","keyevent","KEYCODE_WAKEUP")
+                adb("shell","wm","dismiss-keyguard")
+                phone.start()
+            if i==1:
+                adb("shell","settings","put","system","accelerometer_rotation","0")
+                adb("shell","settings","put","system","user_rotation","1")
+                adb("shell","svc","wifi","disable");time.sleep(2);adb("shell","svc","wifi","enable")
+                until("host after Wi-Fi and rotation",phone_up)
+            report=pc.api("return-home",ID=f)
+            assert report["Ready"],report
+            residents={x["ID"] for x in pc.api("status")["Residents"]}
+            assert residents=={b,c}
+            returned=phone.api("get",ID=f)
+            assert returned["ID"]==f and returned["Home"]==phone.id and returned["Epoch"]==3+i*2
+            assert returned["Memories"][:len(beginning["Memories"])]==beginning["Memories"]
+        # Relaunch the installed app after a forced process termination; keep its private data.
+        adb("shell","am","force-stop",APP);phone.start()
+        recovered=phone.api("get",ID=f)
+        assert recovered["Epoch"]==7 and recovered["Home"]==phone.id
+        phone.api("engage",ID=f,Value="pet")
         pc.stop()
-        assert phone.api("chat",ID=b,Text="Hello")["Residence"]==phone.id
-        assert collar.api("get",ID=a)["Relationships"][b]>0
-        print("Linux → Windows → Linux and Windows → Android transfers passed, including offline desktop.")
-if __name__=="__main__":main()
+        assert phone.api("chat",ID=f,Text="What are you doing?")["Residence"]==phone.id
+        print("Three Android → Windows → empty Android round trips passed with a single authority, two permanent PC residents, NAT callback, Wi-Fi toggle, lock, background, rotation, process restart and offline interaction.")
+if __name__=="__main__":
+    main()
