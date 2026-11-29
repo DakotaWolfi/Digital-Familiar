@@ -41,14 +41,25 @@ class Phone:
         self.id = self.api("status")["Host"]["ID"]
 
     def start(self):
-        adb("shell", "am", "start", "-n", ACTIVITY)
+        adb("shell", "am", "start", "-W", "-n", ACTIVITY)
         def ready():
             ep = json.loads(adb("shell", "run-as", APP, "cat", "files/host/control.json"))
             guest = ep["URL"].rsplit(":",1)[1]
             adb("forward", "tcp:"+str(self.control), "tcp:"+guest)
             self.ep = dict(ep, URL="http://127.0.0.1:"+str(self.control))
             return self.api("status")["Hardware"]["OS"] == "android"
-        until("Android foreground host", ready, 75)
+        try:
+            until("Android foreground host", ready, 60)
+        except RuntimeError:
+            # Report only lifecycle symptoms. The endpoint file contains a credential.
+            logs=adb("logcat","-d","-t","1600","-s","AndroidRuntime:E","DigitalFamiliar:W")
+            print("Activity/service log:", logs[-4000:], flush=True)
+            print("Service running:", "HostService" in adb("shell","dumpsys","activity","services",APP))
+            try:
+                msg=adb("shell","run-as",APP,"tail","-n","2","files/host/startup.log")
+                print("Runtime startup:", "listening" if "listening" in msg else msg[:240])
+            except subprocess.CalledProcessError: pass
+            raise
         assert "HostService" in adb("shell", "dumpsys", "activity", "services", APP)
 
     def close(self):
@@ -111,6 +122,7 @@ def main():
             returned=phone.api("get",ID=f)
             assert returned["ID"]==f and returned["Home"]==phone.id and returned["Epoch"]==3+i*2
             assert returned["Memories"][:len(beginning["Memories"])]==beginning["Memories"]
+        print("Three round trips, empty-phone admission, network toggle and lock/unlock passed.", flush=True)
         # Relaunch the installed app after a forced process termination; keep its private data.
         adb("shell","am","force-stop",APP);phone.start()
         recovered=phone.api("get",ID=f)

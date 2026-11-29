@@ -42,6 +42,7 @@ public final class HostService extends Service {
             }
             sample.put("At", System.currentTimeMillis()/1000);
             sample.put("Addresses", addresses);
+            sample.put("Multicast", discovery != null && discovery.isHeld());
             writeSample("network.json", sample);
         } catch (Exception e) { android.util.Log.w("DigitalFamiliar", "LAN address update unavailable"); }
     }
@@ -69,20 +70,36 @@ public final class HostService extends Service {
         return ep;
     }
 
-    private boolean responding() {
-        HttpURLConnection c = null;
+    static JSONObject request(JSONObject ep, String action, String value) throws Exception {
+        HttpURLConnection c = (HttpURLConnection)new URL(ep.getString("URL") + "/local").openConnection();
         try {
-            JSONObject ep = endpoint(this);
-            c = (HttpURLConnection)new URL(ep.getString("URL") + "/local").openConnection();
             c.setRequestMethod("POST"); c.setInstanceFollowRedirects(false); c.setDoOutput(true);
-            c.setConnectTimeout(700); c.setReadTimeout(1000);
+            c.setConnectTimeout(1000); c.setReadTimeout(2500);
             c.setRequestProperty("Authorization", "Bearer " + ep.getString("Token"));
-            try (OutputStream o = c.getOutputStream()) { o.write("{\"Action\":\"status\"}".getBytes(StandardCharsets.UTF_8)); }
-            return c.getResponseCode() == 200;
-        } catch (Exception e) { return false; }
-        finally { if (c != null) c.disconnect(); }
+            c.setRequestProperty("Content-Type", "application/json");
+            JSONObject command = new JSONObject().put("Action", action).put("Value", value);
+            try (OutputStream o=c.getOutputStream()) { o.write(command.toString().getBytes(StandardCharsets.UTF_8)); }
+            if(c.getResponseCode()!=200) throw new IOException("Local host request failed");
+            try (BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))) {
+                StringBuilder body = new StringBuilder();
+                String line;
+                while((line=in.readLine())!=null) body.append(line);
+                JSONObject data=new JSONObject(body.toString()).optJSONObject("Data");
+                return data==null ? new JSONObject() : data;
+            }
+        } finally { c.disconnect(); }
     }
-
+    private Notification notification(JSONObject status) {
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder n = new Notification.Builder(this, "residence").setSmallIcon(android.R.drawable.ic_menu_myplaces)
+            .setContentTitle("Digital Familiar Living").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true);
+        if (status == null) return n.setContentText("Starting the local residence…").build();
+        boolean paused = status.optBoolean("Draining");
+        String action = paused ? "resume" : "pause";
+        PendingIntent change = PendingIntent.getService(this, paused ? 2 : 1, new Intent(this,HostService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
+        n.addAction(android.R.drawable.ic_menu_manage, paused ? "Resume arrivals" : "Pause arrivals", change);
+        return n.setContentText(status.optInt("Current")+" resident(s) · "+(paused ? "arrivals paused" : status.optInt("Available")+" available slot(s)")).build();
+    }
     private void samplePower() throws Exception {
         Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (b == null) return;
@@ -102,11 +119,11 @@ public final class HostService extends Service {
         super.onCreate();
         NotificationManager n = getSystemService(NotificationManager.class);
         n.createNotificationChannel(new NotificationChannel("residence", "Familiar residence", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        startForeground(31, new Notification.Builder(this, "residence").setSmallIcon(android.R.drawable.ic_menu_myplaces)
-            .setContentTitle("Digital Familiar is running").setContentText("Open residents, hosting controls and network diagnostics").setContentIntent(open).setOngoing(true).build());
+        startForeground(31, notification(null));
         WifiManager wifi = (WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
-        if (wifi != null) { discovery = wifi.createMulticastLock("familiar-discovery"); discovery.setReferenceCounted(false); discovery.acquire(); }
+        try {
+            if (wifi != null) { discovery = wifi.createMulticastLock("familiar-discovery"); discovery.setReferenceCounted(false); discovery.acquire(); }
+        } catch (SecurityException e) { android.util.Log.w("DigitalFamiliar","Multicast lock unavailable; direct pairing available"); }
         state(this).mkdirs();
         connectivity = (ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
         callback = new ConnectivityManager.NetworkCallback() {
@@ -119,7 +136,11 @@ public final class HostService extends Service {
             try {
                 try { samplePower(); } catch (Exception ignored) { android.util.Log.w("DigitalFamiliar","Power sample unavailable"); }
                 sampleNetwork();
-                if ((child == null || !child.isAlive()) && !responding()) {
+                JSONObject live = null;
+                try { live=request(endpoint(this),"status",""); } catch (Exception unavailable) { /* supervisor retries */ }
+                if (live != null) {
+                    getSystemService(NotificationManager.class).notify(31, notification(live));
+                } else if (child == null || !child.isAlive()) {
                     File exe = new File(getApplicationInfo().nativeLibraryDir, "libfamiliar.so");
                     ProcessBuilder builder = new ProcessBuilder(exe.getAbsolutePath(), "--dir", state(this).getAbsolutePath(), "serve", "--role", "portable", "--listen", ":" + wirePort());
                     builder.environment().put("HOME", getFilesDir().getAbsolutePath());
@@ -128,9 +149,19 @@ public final class HostService extends Service {
                     child = builder.start();
                 }
             } catch (Exception e) { android.util.Log.e("DigitalFamiliar", "Host service", e); }
-        }, 0, 10, TimeUnit.SECONDS);
+        }, 0, 4, TimeUnit.SECONDS);
     }
-    @Override public int onStartCommand(Intent intent, int flags, int id) { return START_STICKY; }
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        String action=intent==null ? null : intent.getAction();
+        if ("pause".equals(action) || "resume".equals(action)) worker.execute(() -> {
+            try {
+                JSONObject ep=endpoint(this);
+                request(ep, "pause".equals(action) ? "evacuate" : "resume","pause".equals(action) ? "persist" : "");
+                getSystemService(NotificationManager.class).notify(31,notification(request(ep,"status","")));
+            } catch(Exception e) { android.util.Log.w("DigitalFamiliar","Hosting control unavailable"); }
+        });
+        return START_STICKY;
+    }
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public void onDestroy() {
         if (connectivity!=null && callback!=null) connectivity.unregisterNetworkCallback(callback);

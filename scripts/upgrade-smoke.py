@@ -32,5 +32,5 @@ def run(old,new):
         assert phone.api("get",ID=f)["Memories"][:len(snapshots[f]["Memories"])]==snapshots[f]["Memories"]
         assert phone.api("migrate",ID=f,Target=desktop.id)["Ready"]
         assert desktop.api("inspect",ID=f)["Life"]["Affection"]>50
-        print("The unmodified v0.1 runtime upgraded with three residents, stable host ID, identical private backup, pairing and full resident records. A v0.2 → v0.1 → v0.2 round trip preserved living state.")
+        print("The unmodified v0.1 runtime upgraded with three residents, stable host ID, identical private backup, pairing and full resident records. A v0.2 -> v0.1 -> v0.2 round trip preserved living state.")
 if __name__=="__main__":run(*sys.argv[1:3])

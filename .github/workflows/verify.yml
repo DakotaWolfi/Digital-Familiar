@@ -71,7 +71,21 @@ jobs:
           test -x "$sdkmanager"
           "$sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-      - run: env -u ANDROID_NDK_HOME scripts/build-android.sh
+      - name: Build and verify ARM64 APK
+        env:
+          RELEASE_KEYSTORE: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_KEYSTORE_B64 || '' }}
+          RELEASE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_SIGNING_PASSWORD || '' }}
+          RELEASE_ALIAS: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_SIGNING_ALIAS || '' }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE" ]; then
+            test -n "$RELEASE_PASSWORD" && test -n "$RELEASE_ALIAS"
+            umask 077
+            export FAMILIAR_KEYSTORE="$RUNNER_TEMP/familiar-signing.jks"
+            printf '%s' "$RELEASE_KEYSTORE" | base64 -d > "$FAMILIAR_KEYSTORE"
+            export FAMILIAR_KEYPASS="$RELEASE_PASSWORD" FAMILIAR_KEY_ALIAS="$RELEASE_ALIAS"
+            trap 'rm -f "$FAMILIAR_KEYSTORE"' EXIT
+          fi
+          env -u ANDROID_NDK_HOME scripts/build-android.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Familiar-Android

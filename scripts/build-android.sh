@@ -34,4 +34,4 @@ if [ ! -f "$key" ]; then
 fi
 export FAMILIAR_KEYPASS=${FAMILIAR_KEYPASS:-android}
 "$bt/apksigner" sign --ks "$key" --ks-pass env:FAMILIAR_KEYPASS --ks-key-alias "${FAMILIAR_KEY_ALIAS:-androiddebugkey}" --out "$out/Familiar-android.apk" "$work/aligned.apk"
-"$bt/apksigner" verify --verbose "$out/Familiar-android.apk"
+"$bt/apksigner" verify --verbose --print-certs "$out/Familiar-android.apk"
