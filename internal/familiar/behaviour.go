@@ -19,10 +19,16 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 	if !ok || !other || a == b {
 		return errors.New("two distinct local residents required")
 	}
-	phrases := map[string]string{"greet": "Greeted", "play": "Played with", "share": "Shared a discovery with", "observe": "Watched", "explore": "Explored with", "sleep": "Curled up beside", "goodbye": "Said goodbye to", "welcome": "Welcomed"}
+	phrases := map[string]string{"greet": "Greeted", "play": "Played with", "share": "Shared a discovery with", "observe": "Watched", "sit": "Sat beside", "explore": "Explored with", "sleep": "Curled up beside", "goodbye": "Said goodbye to", "welcome": "Welcomed"}
 	verb, ok := phrases[kind]
 	if !ok {
 		return errors.New("unknown interaction")
+	}
+	if (kind == "play" || kind == "explore" || kind == "sit" || kind == "sleep") && (!availableForPair(f, kind) || !availableForPair(g, kind)) {
+		// A welcome can be followed by an owner's invitation with the same partner.
+		if (f.life().Session != "" && f.life().Partner != b) || (g.life().Session != "" && g.life().Partner != a) || kind != "sleep" && (f.Schedule.Activity == "sleeping" || g.Schedule.Activity == "sleeping" || f.Schedule.Activity == "resting" || g.Schedule.Activity == "resting") {
+			return errors.New("one familiar is resting or already doing something with another companion")
+		}
 	}
 	f, g = copyState(f), copyState(g)
 	if kind == "share" {
@@ -53,6 +59,11 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 		f.Schedule.Activity = kind
 		g.Schedule.Activity = kind
 	}
+	if f.life().Partner == "" || f.life().Partner == b || f.life().Until <= now() {
+		if g.life().Partner == "" || g.life().Partner == a || g.life().Until <= now() {
+			coordinate(&f, &g, kind)
+		}
+	}
 	if !stateFits(d.Config, f) || !stateFits(d.Config, g) {
 		return errors.New("interaction exceeds state quota")
 	}
@@ -80,32 +91,32 @@ func (h *Host) tick() {
 			ids = append(ids, k)
 		}
 		sort.Strings(ids)
+		toys := make([]Toy, 0, len(d.Objects))
+		for _, v := range d.Objects {
+			toys = append(toys, v)
+		}
+		sort.Slice(toys, func(i, j int) bool { return toys[i].ID < toys[j].ID })
 		for i, k := range ids {
 			f := d.Residents[k]
 			if f.Schedule.Next > now() {
 				continue
 			}
-			choices := []string{"observing", "resting"}
-			if perf.Tier >= 1 {
-				choices = append(choices, "exploring", "playing")
-				if f.Personality == "quiet" {
-					choices = append(choices, "resting")
-				}
-				if len(f.Memories) > 3 {
-					choices = append(choices, "recalling a discovery")
-				}
+			l := f.life()
+			if l.Partner != "" {
+				releasePartner(d, k, l.Partner, l.Session)
 			}
-			f.Schedule.Steps++
-			f.Schedule.Activity = choices[int(f.Schedule.Steps%int64(len(choices)))]
-			f.Schedule.Next = now() + int64(perf.TickSeconds) + int64(i%7)
+			planActivity(&f, &l, perf, len(ids), toys)
+			f.setLife(l)
+			if !stateFits(d.Config, f) {
+				continue
+			}
 			d.Residents[k] = f
-			if len(ids) > 1 && f.Schedule.Steps%4 == 1 {
-				other := ids[(i+1)%len(ids)]
-				kind := "observe"
-				if perf.Tier > 0 {
-					kind = []string{"greet", "play", "explore", "sleep"}[(f.Schedule.Steps/4)%4]
+			if len(ids) > 1 && (f.Schedule.Activity == "socialising" || f.Schedule.Steps%5 == 0) {
+				mate := ids[(i+1)%len(ids)]
+				kind := []string{"greet", "play", "explore", "sit", "sleep"}[(f.Schedule.Steps/5)%5]
+				if availableForPair(f, kind) && availableForPair(d.Residents[mate], kind) {
+					_ = eventPair(d, k, mate, kind, "")
 				}
-				_ = eventPair(d, k, other, kind, "")
 			}
 		}
 		return nil
@@ -289,11 +300,9 @@ func (h *Host) chat(ctx context.Context, f Familiar, msg string) (Answer, error)
 			return a, nil
 		}
 	}
-	line := "I'm " + f.Emotion + " here. I'm " + f.Schedule.Activity + "."
-	if assoc != "" {
-		line = "I remember: " + assoc
-	} else if perf.Tier >= 1 {
-		line = fmt.Sprintf("I've been %s on %s. %s", f.Schedule.Activity, c.Name, []string{"Want to explore together?", "I'll keep you company.", "I wonder who we'll meet next."}[f.Schedule.Steps%3])
+	line := h.offline(f, msg)
+	if f.RemoteInference == "" && c.Model.Engine == "" {
+		_ = h.withFamiliar(f.ID, func(v *Familiar) error { l := v.life(); l.Turns++; v.setLife(l); return nil })
 	}
 	return Answer{Text: line, Mode: "local behaviour", Residence: h.ID, Provider: h.ID, Tier: min(1, perf.Tier)}, nil
 }

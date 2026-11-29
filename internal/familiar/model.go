@@ -99,6 +99,8 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
+	Edition                     int            `json:",omitempty"`
+	Objects                     map[string]Toy `json:",omitempty"`
 	Version                     int
 	PrivateKey, RealmKey, Token string
 	Config                      Config
@@ -114,11 +116,14 @@ type Durable struct {
 	Draining, ResumeOnRestart   bool
 }
 type Resident struct {
+	Scene                                         Scene
+	Personality                                   string
 	ID, Name, Home, Appearance, Activity, Emotion string
 	Epoch                                         uint64
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	Objects                                                                                              []Toy
 	ReturnPath                                                                                           bool
 	Stages                                                                                               []StageEvent
 	ResidentLimits                                                                                       map[string]ResidentBudget
@@ -150,6 +155,7 @@ type Report struct {
 	Ready, SafeShutdown bool
 }
 type Command struct {
+	X, Y                                                 int
 	Via                                                  string
 	Action, ID, Other, Target, Reason, Name, Text, Value string
 	Hosts                                                []string

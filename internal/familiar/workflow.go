@@ -446,6 +446,12 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 	switch c.Action {
 	case "get":
 		return f, nil
+	case "inspect":
+		return h.inspect(f), nil
+	case "engage":
+		return h.engage(c)
+	case "object":
+		return h.toy(c)
 	case "move", "set-home":
 		if _, loaded := h.activeJobs.LoadOrStore(c.ID, true); loaded {
 			return nil, errors.New("another owner operation is in progress")
@@ -566,6 +572,8 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		return h.directTest(ctx, c.ID, c.Target)
 	case "destinations":
 		return h.destinationList(ctx, c.ID), nil
+	case "objects":
+		return h.toy(c)
 	case "stages":
 		return h.stages(), nil
 	case "peer":
@@ -647,7 +655,7 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		}
 		v, ok := findHost(all, f.Home)
 		return map[string]any{"Home": f.Home, "Online": ok, "Available": ok && (s.Host.ID == f.Home || h.checkDestination(ctx, v.Host, f.ID, "return-home") == nil), "Summary": v}, nil
-	case "get", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "chat", "interact", "summarise", "plan", "social-dialogue":
+	case "inspect", "engage", "object", "get", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "chat", "interact", "summarise", "plan", "social-dialogue":
 		if _, ok := h.resident(c.ID); ok {
 			return h.onResident(ctx, c)
 		}

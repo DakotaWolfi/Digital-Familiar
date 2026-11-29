@@ -42,7 +42,7 @@ func Open(dir string) (*Store, error) {
 			return nil, e
 		}
 		name, _ := os.Hostname()
-		s.data = Durable{Version: Protocol, PrivateKey: hex.EncodeToString(key), RealmKey: id() + id(), Token: id() + id(), Config: defaults(name),
+		s.data = Durable{Edition: 2, Version: Protocol, PrivateKey: hex.EncodeToString(key), RealmKey: id() + id(), Token: id() + id(), Config: defaults(name),
 			Peers: map[string]Peer{}, Residents: map[string]Familiar{}, Out: map[string]Outbox{}, Staged: map[string]Transfer{}, Receipts: map[string]Receipt{}, Seen: map[string]uint64{}, Reservations: map[string]string{}}
 		if e = s.persist(&s.data); e != nil {
 			return nil, e
@@ -55,6 +55,23 @@ func Open(dir string) (*Store, error) {
 	k, e := hex.DecodeString(s.data.PrivateKey)
 	if s.data.Version != Protocol || e != nil || len(k) != ed25519.PrivateKeySize || len(s.data.RealmKey) != 64 || len(s.data.Token) != 64 || s.data.Residents == nil || s.data.Out == nil || s.data.Receipts == nil || s.data.Staged == nil || s.data.Peers == nil || s.data.Reservations == nil || s.data.Seen == nil {
 		return nil, errors.New("invalid or unsupported host state")
+	}
+	if s.data.Edition > 2 {
+		return nil, errors.New("this host file needs a newer application")
+	}
+	if s.data.Edition < 2 {
+		backup := filepath.Join(dir, "host.pre-v020.json")
+		if _, err := os.Stat(backup); errors.Is(err, os.ErrNotExist) {
+			if err = atomicWrite(backup, b); err != nil {
+				return nil, fmt.Errorf("private upgrade backup: %w", err)
+			}
+		} else if err != nil {
+			return nil, err
+		}
+		s.data.Edition = 2
+		if e = s.persist(&s.data); e != nil {
+			return nil, e
+		}
 	}
 	ok = true
 	return s, nil

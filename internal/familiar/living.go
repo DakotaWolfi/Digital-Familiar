@@ -1,0 +1,422 @@
+package familiar
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"sort"
+	"strings"
+)
+
+// Protocol v1 already preserves unknown preference entries through a handover.
+// Keeping the extension here also preserves a v0.1 in-flight transfer hash.
+const lifePreference = "digital-familiar/living/2"
+
+type Life struct {
+	Energy, Interest, Affection                           int
+	Since, Until, SpokenAt                                int64
+	Goal, Reason, Partner, Session, Toy, Location, Speech string
+	Cooldown                                              map[string]int64
+	Turns                                                 uint64
+}
+type Toy struct {
+	ID, Kind string
+	X, Y     int
+}
+type Scene struct {
+	Since, Until, SpokenAt                        int64
+	Goal, Partner, Session, Location, Toy, Speech string
+}
+
+func sceneOf(f Familiar) Scene {
+	l := f.life()
+	return Scene{l.Since, l.Until, l.SpokenAt, l.Goal, l.Partner, l.Session, l.Location, l.Toy, l.Speech}
+}
+
+type Inspection struct {
+	Familiar       Familiar
+	Life           Life
+	Residence      Peer
+	Performance    Performance
+	Budget         ResidentBudget
+	StateBytes     int
+	Objects        []Toy
+	LocalResidents []Resident
+}
+
+func (f Familiar) life() Life {
+	l := Life{Energy: 68, Interest: 55, Affection: 50, Location: "home", Cooldown: map[string]int64{}}
+	if a := f.Preferences[lifePreference]; len(a) == 1 {
+		_ = json.Unmarshal([]byte(a[0]), &l)
+	}
+	if l.Cooldown == nil {
+		l.Cooldown = map[string]int64{}
+	}
+	return l
+}
+func (f *Familiar) setLife(l Life) {
+	if f.Preferences == nil {
+		f.Preferences = map[string][]string{}
+	}
+	b, _ := json.Marshal(l)
+	f.Preferences[lifePreference] = []string{string(b)}
+}
+func chooseActivity(f *Familiar, l *Life, act, goal, reason string, duration int64) {
+	f.Schedule.Activity = act
+	l.Since = now()
+	l.Until = l.Since + duration
+	f.Schedule.Next = l.Until
+	l.Goal, l.Reason, l.Partner, l.Session, l.Toy = goal, reason, "", "", ""
+}
+func boundNeed(v int) int         { return min(100, max(0, v)) }
+func (l *Life) speak(text string) { l.Speech = text; l.SpokenAt = now(); l.Turns++ }
+func character(f Familiar, words ...string) bool {
+	for _, w := range words {
+		if strings.Contains(strings.ToLower(f.Personality), w) {
+			return true
+		}
+	}
+	return false
+}
+func seedOf(id string, n int64) uint32 {
+	h := fnv.New32a()
+	fmt.Fprintf(h, "%s/%d", id, n)
+	return h.Sum32()
+}
+func planActivity(f *Familiar, l *Life, perf Performance, peers int, toys []Toy) {
+	f.Schedule.Steps++
+	switch f.Schedule.Activity {
+	case "sleeping", "resting", "sleep", "sitting":
+		l.Energy = boundNeed(l.Energy + 18)
+	case "playing", "play", "exploring", "following":
+		l.Energy = boundNeed(l.Energy - 8)
+	default:
+		l.Energy = boundNeed(l.Energy - 2)
+	}
+	choices := []string{"standing", "sitting", "thinking", "observing hardware", "seeking attention", "looking around", "resting", "exploring"}
+	if len(f.Memories) > 0 {
+		choices = append(choices, "recalling a memory")
+	}
+	if peers > 1 {
+		choices = append(choices, "socialising")
+	}
+	if len(toys) > 0 {
+		choices = append(choices, "playing", "playing")
+	}
+	if character(*f, "quiet", "shy", "thoughtful", "ruhig") {
+		choices = append(choices, "thinking", "recalling a memory", "resting", "sitting")
+	}
+	if character(*f, "curious", "neugierig", "bold") {
+		choices = append(choices, "exploring", "looking around", "observing hardware")
+	}
+	if character(*f, "play", "energet", "verspielt") {
+		choices = append(choices, "playing", "running", "playing", "exploring")
+	}
+	n := seedOf(f.ID, f.Schedule.Steps)
+	act := choices[int(n%uint32(len(choices)))]
+	if l.Energy < 27 || perf.Tier == 0 && l.Energy < 43 {
+		act = "sleeping"
+	} else if f.Schedule.Activity == "sleeping" {
+		act = "waking up"
+	} else if f.Schedule.Activity == "waking up" {
+		act = "stretching"
+	}
+	goals := map[string]string{"sleeping": "restore energy", "resting": "take a quiet break", "exploring": "visit a new spot", "observing hardware": "listen to this host", "thinking": "consider a discovery", "playing": "spend some energy", "recalling a memory": "revisit a remembered moment", "socialising": "look for a companion", "seeking attention": "spend time with the owner", "waking up": "get ready to move", "stretching": "loosen up"}
+	dur := int64(max(25, perf.TickSeconds)) + int64(n%40)
+	if act == "sleeping" {
+		dur = max(100, dur*2)
+	} else if act == "waking up" || act == "stretching" {
+		dur = 6
+	}
+	reason := fmt.Sprintf("My %s personality, energy %d and the things around me led me here.", f.Personality, l.Energy)
+	if act == "sleeping" {
+		reason = "I used energy and chose to sleep."
+	}
+	chooseActivity(f, l, act, goals[act], reason, dur)
+	if act == "playing" && len(toys) > 0 {
+		l.Toy = toys[int(n)%len(toys)].ID
+		l.Goal = "play with " + toys[int(n)%len(toys)].Kind
+	}
+}
+func availableForPair(f Familiar, kind string) bool {
+	l := f.life()
+	if l.Until <= now() {
+		return true
+	}
+	if l.Session != "" {
+		return false
+	}
+	return kind == "sleep" || !(f.Schedule.Activity == "sleeping" || f.Schedule.Activity == "resting")
+}
+func coordinate(f, g *Familiar, kind string) {
+	a, b := f.life(), g.life()
+	act := map[string]string{"greet": "greeting", "play": "playing", "explore": "exploring", "sleep": "resting", "sit": "sitting", "welcome": "arriving", "goodbye": "saying goodbye", "observe": "looking around", "share": "thinking"}[kind]
+	if act == "" {
+		return
+	}
+	session := id()
+	duration := int64(45)
+	if kind == "welcome" || kind == "goodbye" || kind == "greet" {
+		duration = 10
+	}
+	chooseActivity(f, &a, act, "spend time with "+g.Name, "We agreed to "+kind+" together.", duration)
+	chooseActivity(g, &b, act, "spend time with "+f.Name, "We agreed to "+kind+" together.", duration)
+	a.Partner, b.Partner = g.ID, f.ID
+	a.Session, b.Session = session, session
+	f.setLife(a)
+	g.setLife(b)
+}
+func (h *Host) objects() []Toy {
+	var toys []Toy
+	h.DB.view(func(d *Durable) {
+		for _, v := range d.Objects {
+			toys = append(toys, v)
+		}
+	})
+	sort.Slice(toys, func(i, j int) bool { return toys[i].ID < toys[j].ID })
+	return toys
+}
+func (h *Host) toy(c Command) (any, error) {
+	if c.Value == "list" {
+		return h.objects(), nil
+	}
+	var t Toy
+	e := h.DB.update(func(d *Durable) error {
+		if d.Objects == nil {
+			d.Objects = map[string]Toy{}
+		}
+		if c.Value == "place" {
+			if !contains([]string{"ball", "component", "puzzle", "cushion", "treat"}, c.Name) || len(d.Objects) >= 32 {
+				return errors.New("choose a supported toy; at most 32 objects per host")
+			}
+			t = Toy{ID: id(), Kind: c.Name}
+		} else {
+			var ok bool
+			t, ok = d.Objects[c.Other]
+			if !ok {
+				return errors.New("toy is no longer here")
+			}
+		}
+		switch c.Value {
+		case "remove":
+			delete(d.Objects, t.ID)
+			return nil
+		case "place", "move":
+			if c.X < 0 || c.X > 1000 || c.Y < 0 || c.Y > 1000 {
+				return errors.New("object position must be within the scene")
+			}
+			t.X, t.Y = c.X, c.Y
+			d.Objects[t.ID] = t
+			return nil
+		default:
+			return errors.New("unknown object action")
+		}
+	})
+	return t, e
+}
+func (h *Host) inspect(f Familiar) Inspection {
+	s := h.Summary()
+	var budget ResidentBudget
+	h.DB.view(func(d *Durable) { budget = d.Config.budgetFor(f.ID) })
+	raw, _ := json.Marshal(f)
+	return Inspection{f, f.life(), s.Host, s.Performance, budget, len(raw), h.objects(), s.Residents}
+}
+func (h *Host) engage(c Command) (string, error) {
+	var reply string
+	e := h.DB.update(func(d *Durable) error {
+		f, ok := d.Residents[c.ID]
+		if !ok {
+			return errAbsent
+		}
+		l := f.life()
+		verb := c.Value
+		if l.Cooldown[verb] > now() {
+			return fmt.Errorf("Give %s %d seconds before doing that again.", f.Name, l.Cooldown[verb]-now())
+		}
+		act, goal, reason := "", "", "The owner invited me."
+		switch verb {
+		case "pet", "attention":
+			act = "being petted"
+			goal = "enjoy attention"
+			l.Affection = boundNeed(l.Affection + 6)
+			f.Emotion = "happy"
+			reply = "That spot behind my ears!"
+			if verb == "attention" {
+				act = "greeting"
+				reply = "I like having you here."
+			}
+		case "play":
+			act = "playing"
+			goal = "play with the owner"
+			l.Energy = boundNeed(l.Energy - 5)
+			f.Emotion = "excited"
+			reply = "Your turn to chase me!"
+		case "toy":
+			t, ok := d.Objects[c.Other]
+			if !ok {
+				return errors.New("place or select a toy on the resident's host first")
+			}
+			act = "playing"
+			goal = "investigate the " + t.Kind
+			l.Interest = boundNeed(l.Interest + 7)
+			f.Emotion = "curious"
+			reply = "Let's try the " + t.Kind + "."
+			if t.Kind == "cushion" {
+				act = "resting"
+				reply = "A soft spot for a nap."
+			}
+			if t.Kind == "puzzle" || t.Kind == "component" {
+				act = "thinking"
+			}
+			if t.Kind == "treat" {
+				act = "happy"
+				f.Emotion = "happy"
+			}
+		case "follow":
+			act = "following"
+			goal = "approach the invited cursor"
+			f.Emotion = "curious"
+			reply = "Lead the way."
+		case "rest":
+			act = "resting"
+			goal = "rest where I am"
+			reply = "I'll curl up here for a while."
+			f.Emotion = "calm"
+		case "sleep":
+			act = "sleeping"
+			goal = "restore energy"
+			reply = "Wake me when it's time to go."
+			f.Emotion = "calm"
+		case "location":
+			if !contains([]string{"home", "left", "right", "corner", "next monitor"}, c.Text) {
+				return errors.New("unknown desktop location")
+			}
+			l.Location = c.Text
+			act = "settling"
+			goal = "walk to my preferred spot"
+			reply = "I'll settle over there."
+		case "recall":
+			act = "recalling a memory"
+			goal = "recall a private discovery"
+			reply = lastMemory(f)
+		case "mood":
+			reply = fmt.Sprintf("I feel %s. My energy is %d out of 100.", f.Emotion, l.Energy)
+		case "activity":
+			reply = fmt.Sprintf("I'm %s. %s", f.Schedule.Activity, l.Reason)
+		default:
+			return errors.New("unknown interaction")
+		}
+		if act != "" {
+			if l.Partner != "" {
+				releasePartner(d, f.ID, l.Partner, l.Session)
+			}
+			chooseActivity(&f, &l, act, goal, reason, 35)
+			if verb == "toy" {
+				l.Toy = c.Other
+			}
+			if verb == "sleep" || verb == "rest" {
+				l.Until = now() + 120
+				f.Schedule.Next = l.Until
+			}
+			f.remember(verb, goal, "", "private")
+		}
+		if verb != "activity" && verb != "mood" {
+			l.Cooldown[verb] = now() + 3
+		}
+		l.speak(reply)
+		f.setLife(l)
+		if !stateFits(d.Config, f) {
+			return errors.New("interaction exceeds the familiar's state quota")
+		}
+		d.Residents[f.ID] = f
+		return nil
+	})
+	return reply, e
+}
+func releasePartner(d *Durable, id, other, session string) {
+	f, ok := d.Residents[other]
+	if !ok {
+		return
+	}
+	l := f.life()
+	if l.Partner == id && l.Session == session {
+		l.Partner = ""
+		l.Session = ""
+		f.setLife(l)
+		d.Residents[other] = f
+	}
+}
+func lastMemory(f Familiar) string {
+	for i := len(f.Memories) - 1; i >= 0; i-- {
+		m := f.Memories[i]
+		if m.Kind == "discovery" || m.Kind == "shared-discovery" {
+			return m.Text
+		}
+	}
+	if len(f.Memories) > 0 {
+		return f.Memories[len(f.Memories)-1].Text
+	}
+	return "I'm ready for my first discovery."
+}
+func (h *Host) offline(f Familiar, msg string) string {
+	l := f.life()
+	q := strings.ToLower(msg)
+	has := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(q, w) {
+				return true
+			}
+		}
+		return false
+	}
+	s := h.Summary()
+	switch {
+	case has("remember", "memory", "erinner", "discover", "entdeckt"):
+		if found := recall(f, msg, 48); found != "" {
+			return "I remember " + found
+		}
+		return lastMemory(f)
+	case has("tired", "feel", "müde", "fühl"):
+		return fmt.Sprintf("I feel %s. My energy is %d/100 after %s.", f.Emotion, l.Energy, f.Schedule.Activity)
+	case has("doing", "activity", "machst", "warum"):
+		return fmt.Sprintf("I'm %s on %s. %s", f.Schedule.Activity, s.Host.Name, l.Reason)
+	case has("friend", "freund", "who"):
+		best := -1
+		name := ""
+		for _, r := range s.Residents {
+			if n, ok := f.Relationships[r.ID]; ok && n > best {
+				best = n
+				name = r.Name
+			}
+		}
+		if name != "" {
+			return "I've been spending time with " + name + "."
+		}
+		for i := len(f.Memories) - 1; i >= 0; i-- {
+			if f.Memories[i].Other != "" && f.Memories[i].Kind == "play" {
+				return f.Memories[i].Text
+			}
+		}
+		return "I'd like to meet another familiar."
+	case has("where", "wohin", "travel", "reise", "pt35"):
+		if len(f.History) > 0 {
+			return fmt.Sprintf("I've made %d journeys. I remember arriving here after %s.", len(f.History), f.History[len(f.History)-1].Reason)
+		}
+		return "I like exploring from " + s.Host.Name + "."
+	case has("hardware", "computer", "device"):
+		return fmt.Sprintf("I can see %d CPU cores here on %s.", s.Hardware.Cores, s.Host.Name)
+	case has("play", "spiel"):
+		if l.Energy < 30 {
+			return "A little rest first, then I'd love to play."
+		}
+		return "Yes! Offer me a ball or invite another wolf."
+	}
+	if v := recall(f, msg, s.Performance.MemoryWindow); v != "" {
+		return "I remember: " + v
+	}
+	if l.SpokenAt > 0 && now()-l.SpokenAt < 180 && l.Turns%3 == 1 {
+		return "I'm still thinking about our last interaction. " + l.Speech
+	}
+	return []string{"I've been " + f.Schedule.Activity + " on " + s.Host.Name + ".", "I feel " + f.Emotion + " here. What have you discovered?", "My " + f.Personality + " side wants to explore with you."}[l.Turns%3]
+}

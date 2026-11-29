@@ -74,8 +74,11 @@ func (h *Host) Summary() Summary {
 			s.SupportedInference = append(s.SupportedInference, c.Model.Engine)
 			s.ModelReady = hw.InferenceTokensPerSecond > 0
 		}
+		for _, t := range d.Objects {
+			s.Objects = append(s.Objects, t)
+		}
 		for _, f := range d.Residents {
-			s.Residents = append(s.Residents, Resident{f.ID, f.Name, f.Home, f.Appearance, f.Schedule.Activity, f.Emotion, f.Epoch})
+			s.Residents = append(s.Residents, Resident{ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: sceneOf(f)})
 		}
 		for id, st := range d.Staged {
 			s.Transfers = append(s.Transfers, Handover{id, st.Familiar.ID, st.Source, st.Target, "prepared"})
@@ -150,7 +153,9 @@ func arrival(t Transfer) Familiar {
 	f.Epoch++
 	f.History = append(f.History, Journey{t.ID, t.Source, t.Target, t.Reason, f.Epoch, now()})
 	f.remember("arrival", "Arrived after "+t.Reason, t.Source, "private")
-	f.Schedule.Activity = "exploring"
+	l := f.life()
+	chooseActivity(&f, &l, "arriving", "get to know this host", "I have just arrived.", 12)
+	f.setLife(l)
 	return f
 }
 func (h *Host) stage(from string, t Transfer) error {
@@ -320,6 +325,11 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 		o.Phase = "released"
 		d.Out[t.ID] = o
 		for k, other := range d.Residents {
+			l := other.life()
+			if l.Partner == fid || l.Session == "" {
+				chooseActivity(&other, &l, "saying goodbye", "wave goodbye", "My companion is moving to another host.", 9)
+				other.setLife(l)
+			}
 			other.remember("goodbye", "Said goodbye to "+t.Familiar.Name, fid, "private")
 			if stateFits(d.Config, other) {
 				d.Residents[k] = other
