@@ -32,6 +32,32 @@ func TestNeighboursDemonstration(t *testing.T) {
 	}
 	perform(t, h, Command{Value: "house-outside", ID: f.ID, Other: b.ID})
 
+	ball := supply(t, h, "ball", 240, 780)
+	perform(t, h, Command{Value: "house-store", Other: a.ID, Target: ball.ID})
+	perform(t, h, Command{Value: "visit-neighbour", ID: f.ID, Other: b.ID, Target: ball.ID})
+	for range 25 {
+		runWorldStep(t, h, f.ID)
+	}
+	view, e = h.houseView(b.ID)
+	require(t, e)
+	carried := false
+	for _, v := range view.Occupants {
+		if v.ID == f.ID && v.Scene.Carry != nil && v.Scene.Carry.ID == ball.ID && v.Scene.Carry.Owner == f.ID {
+			carried = true
+		}
+	}
+	if !carried {
+		t.Fatal("visitor did not bring its own ball inside")
+	}
+	if _, err := h.world(Command{Value: "house-visit-store", Other: b.ID, ID: f.ID}); err == nil {
+		t.Fatal("ordinary visitors cannot access personal storage")
+	}
+	perform(t, h, Command{Value: "house-outside", ID: f.ID, Other: b.ID})
+	got := perform(t, h, Command{Value: "inspect", Other: ball.ID}).(Toy)
+	if got.Owner != f.ID || got.House != a.ID || got.Actor != "" {
+		t.Fatal(got)
+	}
+
 	cookie := supply(t, h, "cookie", 300, 700)
 	perform(t, h, Command{Value: "house-store", Other: a.ID, Target: cookie.ID})
 	perform(t, h, Command{Value: "gift-offer", ID: f.ID, Other: cookie.ID, Target: g.ID})

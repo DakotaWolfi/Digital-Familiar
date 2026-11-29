@@ -8,7 +8,7 @@ The native overlay uses physical desktop coordinates and each monitor's usable w
 
 ## Visit a neighbour
 
-Open the resident's den from **Virtual workspace → Look inside**, or double-click its exterior on Windows. Set **Visitor permissions** to **Local visitors**. Select a familiar and click **Walk over for a visit** to watch it approach. Familiars also sometimes initiate a visit on their own when an eligible resident is inside. Admission checks occupancy and permission again upon arrival.
+Open the resident's den from **Virtual workspace → Look inside**, or double-click its exterior on Windows. Set **Visitor permissions** to **Local visitors**. Select a familiar and click **Walk over for a visit** to watch it approach. Choose an optional possession to carry on the visit. It remains the visitor’s property and returns to its original storage or is put down outside when the visitor leaves. In a house where the visitor has storage access, **Store carried item here** puts that same object away. Familiars also sometimes initiate a visit on their own when an eligible resident is inside. Admission checks occupancy and permission again upon arrival.
 
 To deliver a cookie, place it and store it in the giver’s house. In the giver’s workspace, select the cookie and the other resident, then choose **Offer gift**. The giver retrieves and carries that object. The recipient can accept the gift while both familiars are inside. Acceptance preserves the object’s UUID and transfers just that item. If storage is available, the gift goes into the recipient’s house. Use the house inventory to select it and choose **Eat selected object** with the recipient selected. Ordinary local visitors can eat explicitly shared food while inside. Private goods remain protected.
 

@@ -2,7 +2,7 @@
 const locationArgs=new URLSearchParams(location.search);
 const houseID=locationArgs.get('house');
 const cleanupOpen=locationArgs.get('cleanup');
-let currentHouse, currentCleanup, itemRegions=[], houseRecipes={}, lastInspection="";
+let currentHouse, currentWorld, currentCleanup, itemRegions=[], houseRecipes={}, lastInspection="";
 const houseLabels={built:'Built',stored:'Stored',retrieved:'Retrieved',arranged:'Arranged',entered:'Entered',left:'Left',ate:'Ate',rested:'Rested','received gift':'Received gift','used material':'Used material',crafted:'Crafted'};
 const hostWorld=(Value,extra={})=>call('world',{Value,...extra});
 const houseLink=id=>'/?house='+encodeURIComponent(id)+'#key='+encodeURIComponent(key);
@@ -27,6 +27,7 @@ function paintInterior(h){
  for(const [i,f] of (h.Occupants||[]).entries()){
   const image=spriteFor(f),pose=spriteMetaReady()?.states['sitting'],x=12+i%8*54,y=height-75-Math.floor(i/8)*52;
   if(image&&pose){c.imageSmoothingEnabled=false;c.drawImage(image,0,pose.row*32,32,32,x,y,48,48);}
+  if(f.Scene?.Carry)window.drawWorldObject(c,{...f.Scene.Carry,State:'available'},x+39,y+32,performance.now()/1000);
   c.fillStyle='#3c3050';c.fillText(f.Name,x,y+52,53);
  }
 }
@@ -37,7 +38,8 @@ function showHouseItem(id){
  $('house-items').value=id;
  const purposes=Object.values(houseRecipes).filter(r=>r.Stages.some(s=>item.Kind in s.Materials)).map(r=>tr(r.Name));
  const source=item.PixelSource|| (item.Discovered?'World discovery':item.CraftedBy?'Workshop':'Placed in the world');
- const rows=[['Display name',tr(item.Name)],['Object type',tr(item.Kind)],['Quantity','1'],['Owner',item.OwnerLabel||tr('Unoccupied')],['State',tr(item.Actor?'reserved':item.State)],['Discovery source',tr(source)]];
+ const description=item.Structure?'Virtual structure':item.PixelSize?'Decorative image fragment':item.Material?'Virtual crafting material':/cookie|fruit|biscuit|moonberry|treat/.test(item.Kind)?'Virtual food':'Virtual possession';
+ const rows=[['Description',tr(description)],['Display name',tr(item.Name)],['Object type',tr(item.Kind)],['Quantity','1'],['Owner',item.OwnerLabel||tr('Unoccupied')],['State',tr(item.Actor?'reserved':item.State)],['Discovery source',tr(source)]];
  if(item.PixelSize)rows.push(['Dimensions',item.PixelSize+' × '+item.PixelSize]);
  if(item.FoundBy)rows.push(['Discovered by',item.FoundBy]);
  if(item.CraftedBy)rows.push(['Crafted by',item.CraftedBy]);
@@ -68,9 +70,11 @@ async function updateHouse(fill=false){
  $('house-owner').textContent=tr('Owner')+' · '+(p.OwnerLabel||tr('Unoccupied'))+' · '+p.X+', '+p.Y;
  $('house-usage').textContent=tr('Storage')+' · '+itemsInside().length+'/'+h.Interior.Storage;
  const view=await hostWorld('list');
+ currentWorld=view;
  houseRecipes=view.Recipes||{};
  const localResidents=(await call('status')).Residents||[];
  chooseOptions($('house-visitor'),localResidents.map(f=>[f.ID,f.Name]));
+ visitChoices();
  chooseOptions($('house-loose'),(view.Objects||[]).filter(t=>!t.Actor&&!t.House&&t.State!=='buried').map(t=>[t.ID,t.Name]));
  chooseOptions($('house-items'),itemsInside().map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)]));
  chooseOptions($('house-transfer'),(view.Projects||[]).filter(q=>q.ID!==p.ID&&houseProject(q)).map(q=>[q.ID,q.Name]));
@@ -89,6 +93,12 @@ async function updateHouse(fill=false){
  historyItems();
  paintInterior(h);
 }
+function visitChoices(){
+ const who=$('house-visitor').value;
+ const choices=(currentWorld?.Objects||[]).filter(t=>!t.Hidden&&!t.Locked&&!t.Actor&&(!t.Owner||t.Owner===who)&&['available','stored'].includes(t.State));
+ chooseOptions($('house-bring'),[['','None'],...choices.map(t=>[t.ID,t.Name])]);
+}
+$('house-visitor').onchange=visitChoices;
 async function houseAction(Value,extra={}){
  await hostWorld(Value,{Other:houseID,...extra});
  await updateHouse();
@@ -97,7 +107,8 @@ $('house-filter').oninput=()=>{if(currentHouse)historyItems()};
 wire('house-refresh',()=>updateHouse(true));
 wire('house-save',()=>houseAction('house-config',{Name:$('house-name').value,Text:JSON.stringify({Storage:Number($('house-limit').value),Capacity:Number($('house-capacity').value),Visitors:$('house-permission').value})}));
 wire('house-enter',()=>houseAction('house-visit',{ID:workspaceChoice('house-visitor')}));
-wire('visit-neighbour',()=>houseAction('visit-neighbour',{ID:workspaceChoice('house-visitor')}));
+wire('visit-neighbour',()=>houseAction('visit-neighbour',{ID:workspaceChoice('house-visitor'),Target:$('house-bring').value}));
+wire('house-store-visit',()=>houseAction('house-visit-store',{ID:workspaceChoice('house-visitor')}));
 wire('bench-allow',()=>houseAction('house-workshop-access',{Target:workspaceChoice('house-visitor'),Reserve:true}));
 wire('bench-revoke',()=>houseAction('house-workshop-access',{Target:workspaceChoice('house-visitor')}));
 wire('bench-build',()=>hostWorld('build',{ID:workspaceChoice('house-visitor'),Name:workspaceChoice('bench-recipe'),Target:houseID}).then(()=>updateHouse()));

@@ -179,7 +179,7 @@ func socialInitiative(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 	}
 	if pid := d.HouseOccupants[other.ID]; pid != "" && seedOf(f.ID, f.Schedule.Steps)%2 == 0 {
-		if startVisit(d, f, l, d.Projects[pid]) == nil {
+		if startVisit(d, f, l, d.Projects[pid], "") == nil {
 			return true
 		}
 	}

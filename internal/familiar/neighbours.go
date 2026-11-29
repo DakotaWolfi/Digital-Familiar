@@ -21,7 +21,7 @@ func canVisit(d *Durable, f Familiar, p Project) error {
 	return nil
 }
 
-func startVisit(d *Durable, f *Familiar, l *Life, p Project) error {
+func startVisit(d *Durable, f *Familiar, l *Life, p Project, item string) error {
 	if err := canVisit(d, *f, p); err != nil {
 		return err
 	}
@@ -30,29 +30,80 @@ func startVisit(d *Durable, f *Familiar, l *Life, p Project) error {
 	}
 	leaveHouse(d, f.ID)
 	at := d.Positions[f.ID]
-	d.Work[f.ID] = Work{Kind: "visit", Phase: "visit-approach", Project: p.ID, X: at[0], Y: at[1], ToX: p.X, ToY: p.Y, Expires: now() + 75}
-	taskActivity(f, l, "approaching", "visit "+p.Name, "I am walking over to visit.")
+	w := Work{Kind: "visit", Phase: "visit-approach", Project: p.ID, X: at[0], Y: at[1], ToX: p.X, ToY: p.Y}
+	if item != "" {
+		t := d.Objects[item].normal("")
+		if err := beginWork(d, f, l, t, p.ID, "visit"); err != nil {
+			return err
+		}
+		w = d.Work[f.ID]
+		w.Phase = "visit-pickup"
+	} else {
+		taskActivity(f, l, "approaching", "visit "+p.Name, "I am walking over to visit.")
+	}
+	w.Expires = now() + 100
+	d.Work[f.ID] = w
 	return nil
 }
 func tickVisit(d *Durable, f *Familiar, l *Life, w Work) {
 	p := d.Projects[w.Project]
-	if canVisit(d, *f, p) != nil || now() >= w.Expires {
-		delete(d.Work, f.ID)
+	t := d.Objects[w.Object]
+	if w.Phase == "visit-inside" {
+		if now() < w.Expires && canVisit(d, *f, p) == nil && d.HouseOccupants[f.ID] == p.ID && t.Actor == f.ID {
+			f.Schedule.Next = now() + 3
+			return
+		}
+		if d.HouseOccupants[f.ID] == p.ID {
+			leaveHouse(d, f.ID)
+		}
+		// A visitor leaves with the item it brought. Return the original
+		// object to its storage or put it down at the exterior position.
+		at := d.Positions[f.ID]
+		w.X, w.Y = at[0], at[1]
+		d.Work[f.ID] = w
+		interruptWork(d, f.ID)
+		chooseActivity(f, l, "sitting", "finish the visit", "I took my possession with me.", 8)
+		return
+	}
+	if canVisit(d, *f, p) != nil || now() >= w.Expires || w.Object != "" && t.Actor != f.ID {
+		interruptWork(d, f.ID)
 		chooseActivity(f, l, "sitting", "finish the visit", "The house is unavailable.", 7)
 		return
 	}
-	var x, y bool
-	w.X, x = approach(w.X, p.X)
-	w.Y, y = approach(w.Y, p.Y)
-	d.Positions[f.ID] = [2]int{w.X, w.Y}
 	w.ToX, w.ToY = p.X, p.Y
+	if w.Phase == "visit-pickup" {
+		w.ToX, w.ToY = t.X, t.Y
+	}
+	var x, y bool
+	w.X, x = approach(w.X, w.ToX)
+	w.Y, y = approach(w.Y, w.ToY)
+	d.Positions[f.ID] = [2]int{w.X, w.Y}
+	if t.State == "carried" {
+		t.X, t.Y = w.X, w.Y
+		d.Objects[t.ID] = t
+	}
 	if !x || !y {
 		d.Work[f.ID] = w
 		return
 	}
-	delete(d.Work, f.ID)
-	if enterHouse(d, *f, p) != nil {
+	if w.Phase == "visit-pickup" {
+		w.Phase = "visit-approach"
+		w.ToX, w.ToY = p.X, p.Y
+		d.Work[f.ID] = w
+		t.State = "carried"
+		d.Objects[t.ID] = t
+		taskActivity(f, l, "carrying", "bring "+t.Name+" to "+p.Name, "I picked up something to bring along.")
 		return
+	}
+	if enterHouse(d, *f, p) != nil {
+		interruptWork(d, f.ID)
+		return
+	}
+	if w.Object != "" {
+		w.Phase, w.Expires = "visit-inside", now()+24
+		d.Work[f.ID] = w
+	} else {
+		delete(d.Work, f.ID)
 	}
 	chooseActivity(f, l, "greeting", "visit "+p.Name, "I came to see a neighbour.", 18)
 	sayEvent(f, l, "Hello! May I sit with you?", "Hallo! Darf ich mich zu dir setzen?", true)
@@ -67,6 +118,26 @@ func tickVisit(d *Durable, f *Familiar, l *Life, w Work) {
 			f.Relationships[host.ID] = min(100, f.Relationships[host.ID]+1)
 		}
 	}
+}
+
+func storeVisitItem(d *Durable, c Command, p Project) error {
+	w := d.Work[c.ID]
+	t := d.Objects[w.Object]
+	if d.HouseOccupants[c.ID] != p.ID || !houseAccess(p, c.ID) || w.Kind != "visit" || w.Phase != "visit-inside" || t.Actor != c.ID || t.State != "carried" {
+		return errors.New("only the visitor can store its carried item in an accessible house")
+	}
+	if !storedRoom(d, p.ID) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+		return errors.New("house storage is full")
+	}
+	if t.Owner == "" {
+		t.Owner = c.ID
+	}
+	t.House, t.State, t.Actor, t.Touched = p.ID, "stored", "", now()
+	t.X, t.Y, t.Display = p.X, p.Y, p.Display
+	d.Objects[t.ID] = t
+	delete(d.Work, c.ID)
+	logHouse(d, p.ID, c.ID, "stored", t.Name)
+	return nil
 }
 
 func residentHouse(d *Durable, visitor, recipient string) Project {

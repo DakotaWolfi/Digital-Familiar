@@ -22,10 +22,10 @@ func worldScene(d *Durable, f Familiar, host string) Scene {
 	s.DirtParticles = habitatSettings(d).Particles
 	if w, ok := d.Work[f.ID]; ok {
 		s.Work = w.Project + "/" + w.Object + "/" + w.Phase
-		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Phase == "pixel-approach" || w.Phase == "gift-carry" || w.Phase == "visit-approach" || w.Kind == "fetch" && w.Phase == "return" {
+		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Phase == "pixel-approach" || w.Phase == "gift-carry" || w.Phase == "visit-approach" || w.Phase == "visit-pickup" || w.Kind == "fetch" && w.Phase == "return" {
 			s.HasTarget = true
 			s.X, s.Y = w.ToX, w.ToY
-			if w.Phase == "approach" {
+			if w.Phase == "approach" || w.Phase == "visit-pickup" {
 				if t, ok := d.Objects[w.Object]; ok {
 					s.X, s.Y, s.TargetDisplay = t.X, t.Y, t.Display
 				}

@@ -278,7 +278,7 @@ func (h *Host) world(c Command) (any, error) {
 			v.HideObjects = c.Reserve
 			d.Clutter = &v
 			return nil
-		case "house-config", "house-workshop-access", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
+		case "house-config", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
 			v, e := houseCommand(d, c, h.ID)
 			result = v
 			return e
@@ -383,7 +383,7 @@ func (h *Host) world(c Command) (any, error) {
 		case "pixel-request":
 			err = requestPixelWork(d, &f, &l, true)
 		case "visit-neighbour":
-			err = startVisit(d, &f, &l, p)
+			err = startVisit(d, &f, &l, p, c.Target)
 		case "gift-offer":
 			result, err = offerGift(d, &f, &l, c, h.ID)
 		case "desktop-place":

@@ -107,7 +107,7 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 		}
 		for fid, id := range d.HouseOccupants {
 			if f, ok := d.Residents[fid]; ok && id == pid {
-				v.Occupants = append(v.Occupants, Resident{ID: fid, Name: f.Name, Species: f.mind().Species, Activity: f.Schedule.Activity, Appearance: f.Appearance, Palette: PaletteOf(f), Collar: CollarOf(f)})
+				v.Occupants = append(v.Occupants, Resident{ID: fid, Name: f.Name, Species: f.mind().Species, Activity: f.Schedule.Activity, Appearance: f.Appearance, Scene: Scene{Carry: worldScene(d, f, h.ID).Carry}, Palette: PaletteOf(f), Collar: CollarOf(f)})
 			}
 		}
 		for _, q := range d.Projects {
@@ -161,6 +161,8 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		}
 		d.Projects[p.ID] = p
 		return nil, nil
+	case "house-visit-store":
+		return nil, storeVisitItem(d, c, p)
 	case "house-workshop-access":
 		if p.Kind != "workbench" || p.Owner == "" || c.Target == p.Owner || d.Residents[c.Target].ID == "" {
 			return nil, errors.New("choose another local familiar for this workshop")
@@ -222,6 +224,12 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 				return nil, errors.New("familiar is not inside this house")
 			}
 			leaveHouse(d, f.ID)
+			if w := d.Work[f.ID]; w.Kind == "visit" && w.Phase == "visit-inside" {
+				at := d.Positions[f.ID]
+				w.X, w.Y = at[0], at[1]
+				d.Work[f.ID] = w
+				interruptWork(d, f.ID)
+			}
 		} else {
 			if c.Value == "house-enter" && !houseAccess(p, f.ID) {
 				return nil, errors.New("visitor permission is required")
