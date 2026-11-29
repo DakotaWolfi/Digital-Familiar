@@ -1,9 +1,8 @@
-# Digital Familiar v0.3.0 · Little Engineers
+# Digital Familiar v0.3.1 · Pick Up & Play
 
-Your familiar can find useful materials, carry them home, build a den and invite others to help. Construction consumes actual virtual materials and can continue after a restart or a round trip to another device. Personal possessions travel with the familiar.
+- On Windows, click and release a familiar to pet it, drag to pick it up, and release to put it down. Double-click opens its familiar window. Right-click opens its usual menu.
+- Picked-up familiars dangle and move their tails, with sleepy or cautious expressions. They settle briefly when put down.
+- Drag virtual components, toys, materials and unlocked structures directly. Positions persist after release. An approaching familiar can replan for an object you move. Existing reservations and world data are preserved.
+- Transparent pixels pass clicks through. The tray's **Click through** option can make the desktop overlays passive. The familiar pen keeps dragged objects and familiars inside its boundaries.
 
-- **Windows desktop** gains stable corner arrival, a resizable pen, fully hidden mode, temporary quiet and separate simulation pause. Edit mode lets you drag and manage virtual objects directly.
-- **Virtual workspace** on Windows, Linux and Android tracks object ownership, inventory and project stages. Build dens, beds, chests, workbenches, ornaments and shared shelters. Use a workbench to make fictional electronics.
-- **Continuity** preserves existing familiar records, colour customisation, host pairing and migration. Legacy virtual objects keep their positions. The update workflow and Android package name are retained.
-
-[Little Engineers guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.0/docs/little-engineers.md) · [Upgrade](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.0/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.0/docs/verification-v030.md)
+[Desktop controls](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.1/docs/little-engineers.md) · [Upgrade](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.1/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.3.1/docs/verification-v031.md)

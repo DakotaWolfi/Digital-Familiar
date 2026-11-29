@@ -2,7 +2,7 @@
 
 On Windows, open **Companion options** in the main window or tray to choose **Free roam**, **Confined pen**, or **Hide desktop world**. Drag or resize the pen using its title bar and frame. **Quiet for 10 minutes** restores the prior view when it expires. Hiding a familiar leaves its simulation and migrations active. **Pause simulation** is a separate host setting.
 
-Turn on **Edit virtual objects** to drag objects and structures. Right-click an object to inspect, lock, hide, store or remove it. Removal needs confirmation. With editing off, world objects pass clicks through to your desktop. Open **Virtual workspace** to restore a hidden or stored object, move it with coordinates or edit it on the workspace map. You can also store all loose objects in one operation.
+Drag a visible familiar, object or unlocked structure directly. A short click pets a familiar. Right-click an object to inspect, lock, hide, store or remove it. Removal needs confirmation. Enable **Click through** to make every companion and world object passive. Open **Virtual workspace** to restore a hidden or stored object, move it with coordinates or edit it on the workspace map. You can also store all loose objects in one operation.
 
 ## Build something
 

@@ -16,7 +16,7 @@ version=(root/"VERSION").read_text().strip()
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version):raise ValueError("invalid release version")
 args.output.mkdir(parents=True,exist_ok=True)
 base="Digital-Familiar-"+version
-docs=["README.md","LICENSE","THIRD_PARTY_NOTICES.txt","docs/architecture.md","docs/hardware.md","docs/licensing.md","docs/verification.md","docs/upgrade.md","docs/troubleshooting.md","docs/verification-v020.md","docs/verification-v021.md","docs/verification-v030.md","docs/little-engineers.md","docs/android-signing.md","docs/release-notes.md"]
+docs=["README.md","LICENSE","THIRD_PARTY_NOTICES.txt","docs/architecture.md","docs/hardware.md","docs/licensing.md","docs/verification.md","docs/upgrade.md","docs/troubleshooting.md","docs/verification-v020.md","docs/verification-v021.md","docs/verification-v030.md","docs/verification-v031.md","docs/little-engineers.md","docs/android-signing.md","docs/release-notes.md"]
 def archive(name,binaries,extras=()):
     path=args.output/(base+"-"+name+".zip")
     with ZipFile(path,"w",compression=ZIP_DEFLATED,compresslevel=8) as z:

@@ -54,7 +54,7 @@ def main():
             expect(page.locator("#notice")).to_have_text("Appearance saved.",timeout=12000)
             assert host.api("get",ID=f)["Preferences"]["digital-familiar/palette/1"][0]=="#10df40"
             page.locator("#about summary").click()
-            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.3.0",timeout=12000)
+            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.3.1",timeout=12000)
             assert page.get_by_role("link",name="GitHub repository").get_attribute("href")=="https://github.com/DakotaWolfi/Digital-Familiar"
             page.locator("#worldview > summary").click()
             expect(page.locator("#worldsummary")).to_contain_text("objects",timeout=12000)

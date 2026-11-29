@@ -1,5 +1,9 @@
 # Upgrade an inhabited household
 
+## v0.3.1
+
+Select **About → Check for updates** from v0.3.0 and confirm the verified update. You can also start the new Windows executable from the full ZIP. Familiar identities, construction and inventories stay in your existing state directory. The Android APK's certificate fingerprint is shown on its release page. Before replacing a differently signed installation, [move residents to a trusted host](android-signing.md).
+
 ## v0.3.0
 
 On v0.2.1, open **About → Check for updates**, download the verified package and confirm installation. If installing manually on Windows, extract the full ZIP and open Familiar.exe. The existing background host is detected and its state is backed up before the replacement takes over. Linux also supports the ordinary user service or a restart with the new executable at the original path. Keep your existing state directory.

@@ -32,7 +32,7 @@ def run(legacy, products):
             assert len(list((pc.path/"update-backups").glob("legacy-*.json")))==1
             pc.ep = json.loads((pc.path/"control.json").read_text())
             assert pc.api("status")["Host"]["ID"] == pc.id
-            assert pc.api("status")["Current"] == 3 and pc.api("status")["Version"]=="0.3.0"
+            assert pc.api("status")["Current"] == 3 and pc.api("status")["Version"]=="0.3.1"
             assert all(pc.api("get", ID=i) == before[i] for i in made)
             print("Packaged PowerShell upgrade preserved the existing live host and three complete resident records.")
         finally:

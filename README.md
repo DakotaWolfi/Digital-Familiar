@@ -2,9 +2,9 @@
 
 A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a headless sanctuary. Each host can run several residents. A familiar carries its identity, relationships, memories, appearance and schedule when it moves. Any paired owner device can call it home.
 
-## Download v0.3.0
+## Download v0.3.1
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.0/Digital-Familiar-0.3.0-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.0/Digital-Familiar-0.3.0-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.0/Digital-Familiar-0.3.0-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.0/SHA256SUMS)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.1/Digital-Familiar-0.3.1-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.1/Digital-Familiar-0.3.1-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.1/Digital-Familiar-0.3.1-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.3.1/SHA256SUMS)
 
 **Upgrading an existing installation?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living can coexist with the original v0.1 app. If upgrading an existing Living installation with a different signer, move its residents to another trusted host first. [Upgrade and return a phone-born familiar](docs/upgrade.md)
 
@@ -34,9 +34,13 @@ Open **Familiar settings** to rename, choose seven colour regions, or delete a f
 
 Open **About Digital Familiar and updates** in the dashboard or **About** in the Windows application. Automatic checks are enabled by default. Downloads and installation have independent controls; installation always needs confirmation. [Signing and recovery](docs/android-signing.md) · [v0.2.1 verification](docs/verification-v021.md)
 
+## Pick Up & Play
+
+On Windows, click a familiar to pet it, drag to pick it up, and release to put it down. Drag exposed virtual objects directly, and use **Click through** when you want the overlays to pass mouse input to your other apps. [Verification](docs/verification-v031.md)
+
 ## Little Engineers
 
-Familiars can collect supplies, carry them to a project and build virtual structures together. Use **Virtual workspace** for inventory, crafting or world controls. On Windows, open **Companion options** to choose a resizable pen, hide desktop overlays, pause simulation or enable direct object editing. [Little Engineers guide](docs/little-engineers.md) · [v0.3.0 verification](docs/verification-v030.md)
+Familiars can collect supplies, carry them to a project and build virtual structures together. Use **Virtual workspace** for inventory, crafting or world controls. On Windows, open **Companion options** to choose a resizable pen, hide desktop overlays, pause simulation or enable click-through. [Little Engineers guide](docs/little-engineers.md) · [v0.3.0 verification](docs/verification-v030.md)
 
 ## Interact with a resident
 
