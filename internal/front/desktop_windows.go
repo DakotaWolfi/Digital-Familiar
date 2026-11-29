@@ -3,11 +3,10 @@
 package front
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"image/png"
+
 	"net/url"
 	"os"
 	"os/exec"
@@ -85,31 +84,42 @@ type bitmap struct {
 	Used, Important    uint32
 }
 type prefs struct {
+	TextMode                                   string
+	Movement                                   float64
 	Companions, ClickThrough, Top, Quiet, Look bool
 	FPS                                        int
 }
 type companion struct {
-	f            familiar.Resident
-	win          uintptr
-	x, y, screen int
-	age          int
-	facing       bool
-	words        string
-	until        time.Time
+	motion                              motion
+	bubble, font                        uintptr
+	label, lastActivity                 string
+	layoutWidth, fontSize, size, bw, bh int
+	lines                               []string
+	changed                             time.Time
+	f                                   familiar.Resident
+	win                                 uintptr
+	x, y, screen                        int
+	age                                 int
+	facing                              bool
+	words                               string
+	until                               time.Time
 }
 type choice struct {
 	f    familiar.Resident
 	host familiar.Peer
 }
 type result struct {
-	fleet    *familiar.Fleet
-	local    *familiar.Summary
-	report   *familiar.Report
-	message  string
-	shutdown bool
-	refresh  bool
+	pet, speech string
+	fleet       *familiar.Fleet
+	local       *familiar.Summary
+	report      *familiar.Report
+	message     string
+	shutdown    bool
+	refresh     bool
 }
 type desk struct {
+	bubbles                       map[uintptr]*companion
+	lastFrame                     time.Time
 	pelts                         map[string][]byte
 	main, combo, status, instance uintptr
 	dir, exe                      string
@@ -233,6 +243,13 @@ func (d *desk) action(id int) {
 		api(user, "ShowWindow", d.main, 5)
 		api(user, "SetForegroundWindow", d.main)
 		return
+	case 220, 221, 222, 223, 224:
+		d.settings.TextMode = []string{"always", "changes", "hover", "speech", "hidden"}[id-220]
+	case 225, 226, 227:
+		d.settings.Movement = []float64{.55, 1, 1.6}[id-225]
+	case 228:
+		d.web("")
+		return
 	case 201:
 		d.settings.Companions = !d.settings.Companions
 	case 202:
@@ -296,9 +313,8 @@ func (d *desk) action(id int) {
 		return
 	}
 	d.save()
-	for win := range d.pets {
-		api(user, "DestroyWindow", win)
-		delete(d.pets, win)
+	for _, p := range d.pets {
+		d.removePet(p)
 	}
 	d.syncPets()
 	d.timer()
@@ -324,6 +340,13 @@ func (d *desk) popup(tray bool) {
 		add(105, "Evacuation…", false)
 	}
 	p := d.settings
+	for i, v := range []string{"Always show activity", "Show activity changes", "Show on hover", "Speech only", "Hide all text"} {
+		add(220+i, v, p.TextMode == []string{"always", "changes", "hover", "speech", "hidden"}[i])
+	}
+	for i, v := range []string{"Gentle movement", "Balanced movement", "Lively movement"} {
+		add(225+i, v, p.Movement == []float64{.55, 1, 1.6}[i])
+	}
+	add(228, "Network diagnostics and host controls…", false)
 	add(201, "Desktop companions", p.Companions)
 	add(202, "Click through", p.ClickThrough)
 	add(203, "Always on top", p.Top)
@@ -358,6 +381,16 @@ func (d *desk) balloon(s string) {
 	api(shell, "Shell_NotifyIconW", 1, ptr(&d.tray))
 }
 func (d *desk) update(r result) {
+	if r.pet != "" {
+		for _, p := range d.pets {
+			if p.f.ID == r.pet {
+				p.words = r.speech
+				p.until = time.Now().Add(8 * time.Second)
+			}
+		}
+		d.lastPoll = time.Time{}
+		return
+	}
 	if r.refresh {
 		d.refreshing = false
 	}
@@ -460,7 +493,7 @@ var monitorCB = syscall.NewCallback(func(mon, dc, rc, data uintptr) uintptr {
 
 func (d *desk) syncPets() {
 	have := map[string]bool{}
-	for hwnd, p := range d.pets {
+	for _, p := range d.pets {
 		found := false
 		for _, r := range d.local.Residents {
 			if r.ID == p.f.ID {
@@ -470,8 +503,7 @@ func (d *desk) syncPets() {
 			}
 		}
 		if !found || !d.settings.Companions || d.settings.Quiet {
-			api(user, "DestroyWindow", hwnd)
-			delete(d.pets, hwnd)
+			d.removePet(p)
 		} else {
 			have[p.f.ID] = true
 		}
@@ -496,88 +528,32 @@ func (d *desk) syncPets() {
 		if win == 0 {
 			continue
 		}
-		d.pets[win] = &companion{f: f, win: win, x: x, y: int(r.B) - 100, screen: i % len(d.monitors), facing: true}
+		p := &companion{f: f, win: win, size: 80, motion: motion{Pos: spot{float64(x), float64(r.B - 80)}, Monitor: i % len(d.monitors), FaceRight: true}}
+		d.pets[win] = p
+		p.bubble = api(user, "CreateWindowExW", ex|0x20, ptr(u("Familiar.Bubble")), 0, 0x80000000, 0, 0, 1, 1, win, 0, d.instance, 0)
+		if p.bubble != 0 {
+			d.bubbles[p.bubble] = p
+			api(user, "SetLayeredWindowAttributes", p.bubble, 0, 245, 2)
+		}
 		api(user, "SetLayeredWindowAttributes", win, 0xff00ff, 255, 1)
 		api(user, "ShowWindow", win, 4)
-	}
-}
-func (d *desk) animate() {
-	if time.Since(d.lastPoll) > 5*time.Second {
-		d.poll()
-	}
-	for _, p := range d.pets {
-		p.age++
-		p.screen %= len(d.monitors)
-		r := d.monitors[p.screen]
-		rest := strings.Contains(p.f.Activity, "rest") || p.f.Activity == "sleep"
-		p.y = int(r.B) - 100
-		if rest {
-			target := int(r.R) - 157
-			if p.x < target {
-				p.x++
-			} else if p.x > target {
-				p.x--
-			}
-		} else {
-			p.x++
-			if p.x+45 > int(r.R) {
-				p.screen = (p.screen + 1) % len(d.monitors)
-				p.x = int(d.monitors[p.screen].L)
-				p.y = int(d.monitors[p.screen].B) - 100
-			}
-		}
-		p.x = max(int(d.monitors[p.screen].L), min(p.x, int(d.monitors[p.screen].R)-44))
-		if d.settings.Look {
-			var mouse point
-			api(user, "GetCursorPos", ptr(&mouse))
-			p.facing = int(mouse.X) >= p.x+40
-		}
-		if time.Now().After(p.until) && p.age%360 == 1 {
-			p.words = p.f.Name + " · " + p.f.Activity
-			p.until = time.Now().Add(3 * time.Second)
-		}
-		z := uintptr(0)
-		flags := uintptr(0x15)
-		api(user, "SetWindowPos", p.win, z, uintptr(p.x), uintptr(p.y), 0, 0, flags)
-		api(user, "InvalidateRect", p.win, 0, 0)
-	}
-}
-func (d *desk) paintPet(win uintptr) {
-	var ps paint
-	dc := api(user, "BeginPaint", win, ptr(&ps))
-	defer api(user, "EndPaint", win, ptr(&ps))
-	br := api(gdi, "CreateSolidBrush", 0xff00ff)
-	box := rect{0, 0, 156, 100}
-	api(user, "FillRect", dc, ptr(&box), br)
-	api(gdi, "DeleteObject", br)
-	p := d.pets[win]
-	if p == nil {
-		return
-	}
-	info := bitmap{Size: 40, Width: 24, Height: -24, Planes: 1, Bits: 32}
-	x, w := int32(2), int32(72)
-	if !p.facing {
-		x, w = 74, -72
-	}
-	y := int32(25)
-	if p.age%12 < 6 && p.f.Activity != "sleep" {
-		y -= 2
-	}
-	api(gdi, "StretchDIBits", dc, uintptr(x), uintptr(y), uintptr(w), 72, 0, 0, 24, 24, ptr(&d.palette(p.f.Appearance)[0]), ptr(&info), 0, 0xcc0020)
-	if time.Now().Before(p.until) {
-		api(gdi, "SetBkColor", dc, 0xe6f0e7)
-		api(gdi, "SetTextColor", dc, 0x344629)
-		s := syscall.StringToUTF16(strings.ReplaceAll(p.words, "\x00", ""))
-		if len(s) > 22 {
-			s = s[:22]
-		}
-		api(gdi, "TextOutW", dc, 0, 4, ptr(&s[0]), uintptr(len(s)-1))
 	}
 }
 
 var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 	d := app
 	if d != nil {
+		if p := d.bubbles[hwnd]; p != nil {
+			switch m {
+			case 0xf:
+				paintBubble(hwnd, p)
+				return 0
+			case 0x84:
+				return ^uintptr(0)
+			case 0x21:
+				return 3
+			}
+		}
 		if _, ok := d.pets[hwnd]; ok {
 			switch m {
 			case 0xf:
@@ -588,29 +564,34 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 			case 0x21:
 				return 3
 			case 0x84:
-				if d.settings.ClickThrough {
+				p := d.pets[hwnd]
+				pt := point{int32(int16(l & 65535)), int32(int16((l >> 16) & 65535))}
+				api(user, "ScreenToClient", hwnd, ptr(&pt))
+				if d.settings.ClickThrough || !hit(p.motion.Pose, p.motion.Frame, int(pt.X), int(pt.Y), p.size, p.motion.FaceRight) {
 					return ^uintptr(0)
 				}
+				return 1
 			case 0x201:
-				p := d.pets[hwnd]
-				p.words = "Hello from " + p.f.Name
-				p.until = time.Now().Add(3 * time.Second)
+				if !d.settings.ClickThrough {
+					d.petAction(d.pets[hwnd], "pet")
+				}
+				return 0
+			case 0x203:
+				if !d.settings.ClickThrough {
+					d.web(d.pets[hwnd].f.ID)
+				}
 				return 0
 			case 0x205:
-				p := d.pets[hwnd]
-				for i, v := range d.menu {
-					if v.f.ID == p.f.ID {
-						send(d.combo, 0x14e, uintptr(i), 0)
-					}
+				if !d.settings.ClickThrough {
+					d.petMenu(d.pets[hwnd])
 				}
-				d.popup(true)
 				return 0
 			}
 		}
 		if hwnd == d.main && hwnd != 0 {
 			switch m {
 			case 0x111:
-				if w&0xffff >= 101 && w&0xffff <= 107 && w>>16 == 0 {
+				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 228)) {
 					d.action(int(w & 0xffff))
 				}
 				return 0
@@ -665,33 +646,20 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	d := &desk{dir: dir, exe: exe, ep: ep, pets: map[uintptr]*companion{}, ch: make(chan result, 16), done: make(chan struct{}), settings: prefs{Companions: true, ClickThrough: true, Top: true}}
+	d := &desk{dir: dir, exe: exe, ep: ep, pets: map[uintptr]*companion{}, ch: make(chan result, 16), done: make(chan struct{}), bubbles: map[uintptr]*companion{}, pelts: map[string][]byte{}, settings: prefs{Companions: true, ClickThrough: false, Top: true, TextMode: "changes", Movement: 1}}
 	app = d
 	defer close(d.done)
 	b, _ := os.ReadFile(filepath.Join(dir, "desktop.json"))
 	_ = json.Unmarshal(b, &d.settings)
-	api(user, "SetProcessDPIAware")
+	if p := user.NewProc("SetProcessDpiAwarenessContext"); p.Find() == nil {
+		p.Call(^uintptr(3))
+	} else {
+		api(user, "SetProcessDPIAware")
+	}
 	d.instance = api(kernel, "GetModuleHandleW", 0)
 	d.screens()
-	raw, e := assets.ReadFile("assets/wolf.png")
-	if e != nil {
-		return e
-	}
-	sprite, e := png.Decode(bytes.NewReader(raw))
-	if e != nil {
-		return e
-	}
-	for y := 0; y < 24; y++ {
-		for x := 0; x < 24; x++ {
-			r, g, b, a := sprite.At(x, y).RGBA()
-			if a == 0 {
-				r, g, b = 65535, 0, 65535
-			}
-			d.pixels = append(d.pixels, byte(b>>8), byte(g>>8), byte(r>>8), 0)
-		}
-	}
-	for _, name := range []string{"Familiar.Main", "Familiar.Pet"} {
-		cl := wc{Proc: windowCB, Instance: d.instance, Cursor: api(user, "LoadCursorW", 0, 32512), Icon: api(user, "LoadIconW", 0, 32512), Background: 6, Name: u(name)}
+	for _, name := range []string{"Familiar.Main", "Familiar.Pet", "Familiar.Bubble"} {
+		cl := wc{Style: 8, Proc: windowCB, Instance: d.instance, Cursor: api(user, "LoadCursorW", 0, 32512), Icon: api(user, "LoadIconW", 0, 32512), Background: 6, Name: u(name)}
 		cl.Size = uint32(unsafe.Sizeof(cl))
 		if api(user, "RegisterClassExW", ptr(&cl)) == 0 {
 			return fmt.Errorf("window class registration failed")
@@ -719,45 +687,4 @@ func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 		api(user, "DispatchMessageW", ptr(&m))
 	}
 	return nil
-}
-
-func (d *desk) palette(appearance string) []byte {
-	a := strings.ToLower(appearance)
-	tone := "silver"
-	for _, pair := range [][2]string{{"red", "rust"}, {"copper", "rust"}, {"rust", "rust"}, {"amber", "rust"}, {"black", "night"}, {"dark", "night"}, {"night", "night"}, {"white", "snow"}, {"snow", "snow"}} {
-		if strings.Contains(a, pair[0]) {
-			tone = pair[1]
-			break
-		}
-	}
-	if tone == "silver" {
-		return d.pixels
-	}
-	if d.pelts == nil {
-		d.pelts = map[string][]byte{}
-	}
-	if b, ok := d.pelts[tone]; ok {
-		return b
-	}
-	b := append([]byte(nil), d.pixels...)
-	for i := 0; i < len(b); i += 4 {
-		if b[i+1] == 0 || b[i+1] < 70 || b[i+1] > 225 {
-			continue
-		}
-		switch tone {
-		case "rust":
-			b[i] = byte(int(b[i]) * 2 / 3)
-			b[i+2] = byte(min(255, int(b[i+2])+45))
-		case "night":
-			for k := 0; k < 3; k++ {
-				b[i+k] = byte(int(b[i+k]) * 2 / 3)
-			}
-		case "snow":
-			for k := 0; k < 3; k++ {
-				b[i+k] = byte(min(255, int(b[i+k])+40))
-			}
-		}
-	}
-	d.pelts[tone] = b
-	return b
 }

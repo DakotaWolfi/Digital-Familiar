@@ -1,0 +1,145 @@
+{
+  "size": 32,
+  "states": {
+    "standing": {
+      "row": 0,
+      "frames": 4,
+      "ms": 480,
+      "fallback": "standing"
+    },
+    "sitting": {
+      "row": 1,
+      "frames": 4,
+      "ms": 480,
+      "fallback": "standing"
+    },
+    "lying down": {
+      "row": 2,
+      "frames": 4,
+      "ms": 620,
+      "fallback": "standing"
+    },
+    "sleeping": {
+      "row": 3,
+      "frames": 4,
+      "ms": 750,
+      "fallback": "standing"
+    },
+    "walking": {
+      "row": 4,
+      "frames": 4,
+      "ms": 150,
+      "fallback": "standing"
+    },
+    "running": {
+      "row": 5,
+      "frames": 4,
+      "ms": 95,
+      "fallback": "standing"
+    },
+    "exploring": {
+      "row": 6,
+      "frames": 4,
+      "ms": 210,
+      "fallback": "standing"
+    },
+    "looking around": {
+      "row": 7,
+      "frames": 4,
+      "ms": 320,
+      "fallback": "standing"
+    },
+    "thinking": {
+      "row": 8,
+      "frames": 4,
+      "ms": 420,
+      "fallback": "standing"
+    },
+    "recalling a memory": {
+      "row": 9,
+      "frames": 4,
+      "ms": 550,
+      "fallback": "standing"
+    },
+    "playing": {
+      "row": 10,
+      "frames": 4,
+      "ms": 140,
+      "fallback": "standing"
+    },
+    "greeting": {
+      "row": 11,
+      "frames": 4,
+      "ms": 180,
+      "fallback": "standing"
+    },
+    "being petted": {
+      "row": 12,
+      "frames": 4,
+      "ms": 230,
+      "fallback": "standing"
+    },
+    "happy": {
+      "row": 13,
+      "frames": 4,
+      "ms": 220,
+      "fallback": "standing"
+    },
+    "excited": {
+      "row": 14,
+      "frames": 4,
+      "ms": 130,
+      "fallback": "standing"
+    },
+    "curious": {
+      "row": 15,
+      "frames": 4,
+      "ms": 270,
+      "fallback": "standing"
+    },
+    "confused": {
+      "row": 16,
+      "frames": 4,
+      "ms": 330,
+      "fallback": "standing"
+    },
+    "stretching": {
+      "row": 17,
+      "frames": 4,
+      "ms": 290,
+      "fallback": "standing"
+    },
+    "waking up": {
+      "row": 18,
+      "frames": 4,
+      "ms": 370,
+      "fallback": "standing"
+    },
+    "migrating": {
+      "row": 19,
+      "frames": 4,
+      "ms": 200,
+      "fallback": "standing"
+    },
+    "arriving": {
+      "row": 20,
+      "frames": 4,
+      "ms": 215,
+      "fallback": "standing"
+    }
+  },
+  "aliases": {
+    "resting": "lying down",
+    "sleep": "sleeping",
+    "play": "playing",
+    "explore": "exploring",
+    "following": "walking",
+    "settling": "walking",
+    "saying goodbye": "greeting",
+    "socialising": "greeting",
+    "observing": "looking around",
+    "observing hardware": "looking around",
+    "seeking attention": "curious",
+    "recalling a discovery": "recalling a memory"
+  }
+}

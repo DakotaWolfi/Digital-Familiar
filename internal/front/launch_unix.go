@@ -35,6 +35,15 @@ func Companion(dir, exe string, ep familiar.LocalEndpoint) error {
 	if e = os.WriteFile(sprite, b, 0600); e != nil {
 		return e
 	}
+	for _, name := range []string{"wolves.png", "animations.json"} {
+		data, err := assets.ReadFile("assets/" + name)
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile(filepath.Join(tmp, name), data, 0600); err != nil {
+			return err
+		}
+	}
 	cmd := exec.Command("python3", "-c", string(script), dir, sprite)
 	cmd.Stderr = os.Stderr
 	return cmd.Run()

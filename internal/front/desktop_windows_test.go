@@ -84,12 +84,47 @@ func TestNativeDesktop(t *testing.T) {
 	var pet uintptr
 	wait("companion window", func() bool { pet = find("Familiar.Pet", "Aster desktop check"); return pet != 0 })
 	style := api(user, "GetWindowLongPtrW", pet, ^uintptr(19))
-	if style&0x08080028 != 0x08080028 {
-		t.Fatalf("companion lacks layered, nonactivating, topmost or click-through style: %#x", style)
+	if style&0x08080008 != 0x08080008 || style&0x20 != 0 {
+		t.Fatalf("default sprite input or layered/nonactivating/topmost styles incorrect: %#x", style)
 	}
+	// Query the real window using desktop coordinates, including transparent pixels.
+	var r rect
+	api(user, "GetWindowRect", pet, ptr(&r))
+	screen := func(x, y int32) uintptr { return uintptr(uint32(uint16(x)) | uint32(uint16(y))<<16) }
+	if send(pet, 0x84, 0, screen(r.L, r.T)) != ^uintptr(0) {
+		t.Fatal("transparent margin intercepted the click")
+	}
+	wait("opaque wolf hit region", func() bool {
+		api(user, "GetWindowRect", pet, ptr(&r))
+		for y := r.T + 8; y < r.B-2; y += 5 {
+			for x := r.L + 8; x < r.R-2; x += 5 {
+				if send(pet, 0x84, 0, screen(x, y)) == 1 {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	api(user, "PostMessageW", pet, 0x201, 1, 0)
+	wait("direct click updates authoritative affection", func() bool {
+		v, e := home.Do(ctx, familiar.Command{Action: "inspect", ID: fid})
+		return e == nil && v.(familiar.Inspection).Life.Affection > 50
+	})
+	v, e = home.Do(ctx, familiar.Command{Action: "create", Name: "Second window"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	wait("two independent companion windows", func() bool {
+		return find("Familiar.Pet", "Second window") != 0 && find("Familiar.Pet", "Aster desktop check") != 0
+	})
+	api(user, "PostMessageW", main, 0x111, 202, 0)
+	wait("full click-through", func() bool {
+		p := find("Familiar.Pet", "Aster desktop check")
+		return p != 0 && api(user, "GetWindowLongPtrW", p, ^uintptr(19))&0x20 != 0
+	})
 	api(user, "PostMessageW", main, 0x10, 0, 0)
 	wait("close to tray", func() bool { return api(user, "IsWindowVisible", main) == 0 })
-	if home.Summary().Current != 1 {
+	if home.Summary().Current != 2 {
 		t.Fatal("closing window stopped resident")
 	}
 }

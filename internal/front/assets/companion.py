@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 import time
+import math
+import random
 import tkinter as tk
 from tkinter import ttk
 import urllib.request
@@ -44,19 +46,28 @@ try:
     x.XFlush.argtypes=[C.c_void_p]
     if not display or not shape.XShapeQueryExtension(display,C.byref(C.c_int()),C.byref(C.c_int())):display=None
 except (OSError,AttributeError):display=None
-sprite=tk.PhotoImage(file=sys.argv[2]).zoom(3)
-runs=[]
-for y in range(sprite.height()):
-    start=None
-    for x0 in range(sprite.width()+1):
-        solid=x0<sprite.width() and not sprite.transparency_get(x0,y)
-        if solid and start is None:start=x0
-        if not solid and start is not None:runs.append(Rectangle(start,y,x0-start,1));start=None
-regions=(Rectangle*len(runs))(*runs)
-def shape_window(win):
-    win.update_idletasks()
-    xid=int(win.wm_frame(),0)
-    shape.XShapeCombineRectangles(display,xid,0,0,0,regions,len(runs),0,0)
+asset_dir=Path(sys.argv[2]).parent
+sheet=tk.PhotoImage(file=str(asset_dir/"wolves.png"))
+metadata=json.loads((asset_dir/"animations.json").read_text())
+frames={}
+def pose_frame(state,n):
+    key=(state,n)
+    if key in frames:return frames[key]
+    source=metadata["states"][state];sx=n*32;sy=source["row"]*32
+    image=tk.PhotoImage(width=64,height=64)
+    root.tk.call(str(image),"copy",str(sheet),"-from",sx,sy,sx+32,sy+32,"-zoom",2,2)
+    runs=[]
+    for y in range(64):
+        start=None
+        for x0 in range(65):
+            solid=x0<64 and not image.transparency_get(x0,y)
+            if solid and start is None:start=x0
+            if not solid and start is not None:runs.append(Rectangle(start,y,x0-start,1));start=None
+    frames[key]=(image,(Rectangle*len(runs))(*runs))
+    return frames[key]
+def shape_window(win,regions):
+    win.update_idletasks();xid=int(win.wm_frame(),0)
+    shape.XShapeCombineRectangles(display,xid,0,0,0,regions,len(regions),0,0)
     if settings["through"].get():shape.XShapeCombineRectangles(display,xid,2,0,0,None,0,0,0)
     x.XFlush(display)
 
@@ -85,17 +96,34 @@ def sync():
     for i,f in enumerate(residents):
         if f["ID"] in pets:continue
         win=tk.Toplevel(root);win.overrideredirect(True);win.attributes("-topmost",bool(settings["top"].get()))
-        label=tk.Label(win,image=sprite,borderwidth=0,highlightthickness=0);label.pack()
-        pos=40+i*90;win.geometry(f"+{pos}+{root.winfo_screenheight()-105}")
-        win.bind("<Button-1>",lambda _,fid=f["ID"]:dashboard(fid))
-        shape_window(win);pets[f["ID"]]=[win,pos]
+        label=tk.Label(win,borderwidth=0,highlightthickness=0);label.pack()
+        win.bind("<Button-1>",lambda _,fid=f["ID"]:threading.Thread(target=lambda:api("engage",ID=fid,Value="pet"),daemon=True).start())
+        win.bind("<Double-Button-1>",lambda _,fid=f["ID"]:dashboard(fid))
+        win.bind("<Button-3>",lambda _,fid=f["ID"]:dashboard(fid))
+        rng=random.Random(f["ID"]);pos=24+(i*88)%max(1,root.winfo_screenwidth()-88)
+        pets[f["ID"]]=[win,float(pos),label,rng,pos,0,None]
 def animate():
+    now=time.monotonic();fps=max(1,settings["fps"].get());width=max(1,root.winfo_screenwidth()-64)
     for fid,p in pets.items():
         f=next((v for v in residents if v["ID"]==fid),None)
-        if f and f["Activity"] not in ("sleep","resting"):
-            p[1]=(p[1]+1)%max(1,root.winfo_screenwidth()-72)
-            p[0].geometry(f"+{p[1]}+{root.winfo_screenheight()-105}")
-    root.after(max(16,1000//max(1,settings["fps"].get())),animate)
+        if not f:continue
+        act=f["Activity"];scene=f.get("Scene") or {};pose=metadata["aliases"].get(act,act)
+        if pose not in metadata["states"]:pose="standing"
+        partner=pets.get(scene.get("Partner"));moving=act in ("exploring","walking","playing","play","following","settling","running")
+        if partner and scene.get("Session"):
+            p[4]=partner[1]+(72 if fid>scene["Partner"] else -72);moving=act!="sleeping"
+        elif act=="following":p[4]=root.winfo_pointerx()-32
+        elif act=="settling":p[4]=width*.85 if scene.get("Location") in ("right","corner") else width*.15
+        elif moving and now>p[5]:p[4]=p[3].uniform(0,width);p[5]=now+p[3].uniform(5,16)
+        if moving:
+            dist=max(0,min(width,p[4]))-p[1];p[1]+=math.copysign(min(abs(dist),42/fps),dist)
+            if abs(dist)<3 and pose in ("walking","exploring","running"):pose="looking around"
+        desc=metadata["states"][pose];n=int(now*1000/desc["ms"])%desc["frames"]
+        if (pose,n)!=p[6]:
+            img,regions=pose_frame(pose,n);p[2].configure(image=img);shape_window(p[0],regions);p[6]=(pose,n)
+        p[0].geometry(f"+{int(p[1])}+{root.winfo_screenheight()-88}")
+    root.after(max(16,1000//fps),animate)
+
 def poll():
     def read():
         try:responses.put(("fleet",(api("status"),api("fleet"))))

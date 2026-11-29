@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-//go:embed assets/*.css assets/*.js assets/*.html assets/*.png assets/*.py
+//go:embed assets/*.css assets/*.js assets/*.html assets/*.png assets/*.py assets/*.json
 var assets embed.FS
 
 func Web() http.Handler {
@@ -27,7 +27,7 @@ func Web() http.Handler {
 		case "/licenses.txt":
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			fmt.Fprint(w, legal.License, "\n", legal.ThirdParty)
-		case "/", "/desk.js", "/desk.css", "/wolf.png":
+		case "/", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
