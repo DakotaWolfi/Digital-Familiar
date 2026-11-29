@@ -176,7 +176,7 @@ func parseDiscovery(b []byte) (query bool, c beacon) {
 	}
 	return
 }
-func (h *Host) acceptBeacon(v beacon, src net.IP) {
+func (h *Host) acceptBeacon(v beacon, src *net.UDPAddr) {
 	if len(v.Peer.ID) != 64 || v.Peer.ID == h.ID || v.At < now()-45 || v.At > now()+45 || validAddress(v.Peer.Address) != nil {
 		return
 	}
@@ -189,7 +189,11 @@ func (h *Host) acceptBeacon(v beacon, src net.IP) {
 		return
 	}
 	_, port, _ := net.SplitHostPort(v.Peer.Address)
-	h.routes.change(v.Peer.ID, func(c *peerContact) { c.Beacon = now(); c.Observed = net.JoinHostPort(src.String(), port) })
+	ip := src.IP.String()
+	if src.IP.To4() == nil && src.IP.IsLinkLocalUnicast() && src.Zone != "" {
+		ip += "%" + src.Zone
+	}
+	h.routes.change(v.Peer.ID, func(c *peerContact) { c.Beacon = now(); c.Observed = net.JoinHostPort(ip, port) })
 	if _, e := h.peer(v.Peer.ID); e != nil {
 		_ = h.rememberPeer(v.Peer)
 	}
@@ -279,7 +283,10 @@ func (h *Host) dnsSocket(l *net.UDPConn, g *net.UDPAddr) {
 			announce()
 		}
 		if v.Peer.ID != "" {
-			h.acceptBeacon(v, from.IP)
+			if from.Zone == "" {
+				from.Zone = g.Zone
+			}
+			h.acceptBeacon(v, from)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -179,7 +180,7 @@ func (h *Host) defaultIP() string {
 }
 func addressAt(s string) (string, error) {
 	s = strings.TrimSpace(s)
-	if net.ParseIP(strings.Trim(s, "[]")) != nil {
+	if _, err := netip.ParseAddr(strings.Trim(s, "[]")); err == nil {
 		s = net.JoinHostPort(strings.Trim(s, "[]"), "47440")
 	} else if !strings.Contains(s, ":") {
 		s = net.JoinHostPort(s, "47440")

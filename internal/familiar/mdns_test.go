@@ -36,14 +36,22 @@ func TestAuthenticatedDNSServiceDiscovery(t *testing.T) {
 		if candidate.At != card.At {
 			candidate = sign(candidate)
 		}
-		desktop.acceptBeacon(candidate, src)
+		desktop.acceptBeacon(candidate, &net.UDPAddr{IP: src})
 		if _, err := desktop.peer(phone.ID); err == nil {
 			t.Fatal("admitted stale or unsigned advertisement")
 		}
 	}
-	desktop.acceptBeacon(found, src)
+	desktop.acceptBeacon(found, &net.UDPAddr{IP: src})
 	if p, e := desktop.peer(phone.ID); e != nil || p.ID != phone.ID || desktop.routes.contact(phone.ID).Observed != "192.0.2.20:47442" {
 		t.Fatal("could not discover empty phone")
+	}
+	desktop.acceptBeacon(found, &net.UDPAddr{IP: net.ParseIP("fe80::e"), Zone: "test-wifi"})
+	if desktop.routes.contact(phone.ID).Observed != "[fe80::e%test-wifi]:47442" {
+		t.Fatal("lost receiving IPv6 zone")
+	}
+	a, err := addressAt("fe80::e%test-wifi")
+	if err != nil || a != "[fe80::e%test-wifi]:47440" {
+		t.Fatal("scoped direct IP", a, err)
 	}
 	query := discoveryQuery()
 	binary.BigEndian.PutUint16(query[4:6], 2)

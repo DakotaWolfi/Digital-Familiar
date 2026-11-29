@@ -75,6 +75,6 @@ func (h *Host) listenBeacons() {
 		if json.Unmarshal(buf[:n], &v) != nil || v.Peer.ID == h.ID || v.At < now()-45 || v.At > now()+45 || validAddress(v.Peer.Address) != nil {
 			continue
 		}
-		h.acceptBeacon(v, src.IP)
+		h.acceptBeacon(v, src)
 	}
 }
