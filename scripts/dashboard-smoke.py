@@ -74,10 +74,17 @@ def main():
             page.locator("#giveworld").click()
             expect(page.locator("#inventory")).to_have_value(wood["ID"],timeout=12000)
             page.locator("#recipe").select_option("den")
-            page.locator("#worldbuild").click()
+            build=page.locator("#worldbuild")
+            build.click()
+            # Blueprint details also contain "Frame" before the build request
+            # completes. Wait for the created project and its selection first.
+            expect(build).to_be_enabled(timeout=12000)
+            project=next(p for p in host.api("world",Value="list")["Projects"] if p["Owner"]==f and p["Kind"]=="den")
+            expect(page.locator("#projects")).to_have_value(project["ID"],timeout=12000)
             expect(page.locator("#projectdetail")).to_contain_text("Frame",timeout=12000)
             page.locator("#buildpause").click()
             expect(page.locator("#projectdetail")).to_contain_text("paused",timeout=12000)
+            assert host.api("world",Value="inspect",Other=project["ID"])["Paused"]
             page.locator("#deletefamiliar").click()
             expect(page.locator("#deletetitle")).to_contain_text("Wölfchen 雪")
             page.locator("#deleteconfirm").fill("Wrong name")
