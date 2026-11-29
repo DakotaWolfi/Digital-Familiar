@@ -32,7 +32,7 @@ def run(old, candidate):
                 state=pc.path/"host.json"
                 data=json.loads(state.read_bytes())
                 identities=sorted(f"{f}/{expected[f]['Epoch']}" for f in peers)
-                data.update(UpdateLocked=True,UpdateExpected="v0.2.2",UpdateOriginal="0.2.1",UpdateHost=pc.id,UpdateResidents=identities,Draining=True)
+                data.update(UpdateLocked=True,UpdateExpected="v0.3.1",UpdateOriginal="0.3.0",UpdateHost=pc.id,UpdateResidents=identities,Draining=True)
                 state.write_text(json.dumps(data))
                 stage=place/"stage";stage.mkdir()
                 dest=stage/archived
@@ -40,7 +40,7 @@ def run(old, candidate):
                 admin="127.0.0.1:"+str(port())
                 plan=stage/"handoff.json"
                 checksum=hashlib.sha256(dest.read_bytes()).hexdigest()
-                plan.write_text(json.dumps(dict(Old=str(previous),Next=str(dest),Expected="v0.2.2",
+                plan.write_text(json.dumps(dict(Old=str(previous),Next=str(dest),Expected="v0.3.1",
                     Directory=str(pc.path),Host=pc.id,Residents=identities,Admin="http://"+admin,
                     Args=["--dir",str(pc.path),"serve","--admin",admin,"--listen","127.0.0.1:"+str(pc.port)],
                     Hash=checksum if mode=="success" else "0"*64)))
@@ -48,7 +48,7 @@ def run(old, candidate):
                 assert (code==0)==(mode=="success"),(mode,code)
                 pc.ep=json.loads((pc.path/"control.json").read_text())
                 s=pc.api("status")
-                assert s["Version"]==("0.2.2" if mode=="success" else "0.2.1"),s["Version"]
+                assert s["Version"]==("0.3.1" if mode=="success" else "0.3.0"),s["Version"]
                 assert s["Host"]["ID"]==pc.id and s["Current"]==3 and not s["Draining"]
                 assert all(pc.api("get",ID=f)==expected[f] for f in peers)
                 assert not pc.api("update-status")["Locked"]
