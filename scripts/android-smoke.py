@@ -83,14 +83,13 @@ def main():
         phone = Phone(apk)
         cleanup.callback(phone.close)
         assert pc.api("status")["Hardware"]["OS"] == "windows"
-        # ADB supplies the phone-to-Windows route across emulator NAT. There
-        # is deliberately no ADB peer forward from Windows to the phone.
-        hostport = "tcp:"+str(pc.port)
-        adb("reverse", hostport, hostport)
-        cleanup.callback(adb, "reverse", "--remove", hostport)
+        # Native emulator Wi-Fi/NAT exposes the host's loopback as 10.0.2.2.
+        # ADB is used only for owner/test control, never for peer traffic.
+        gateway="10.0.2.2:"+str(pc.port)
         invite = pc.api("invite")
         invite["Host"]["Address"] = "192.0.2.100:1"
-        phone.api("join", Invitation=invite, Target="127.0.0.1:"+str(pc.port))
+        phone.api("join", Invitation=invite, Target=gateway)
+        assert phone.api("test-connection",ID=pc.id,Target=gateway)["Host"]["ID"]==pc.id
         linux.api("join", Invitation=pc.api("invite"))
         # Direct enrollment is required only once. Hosting is independent of residents.
         b = pc.api("create", Name="Birch")["ID"]
@@ -121,6 +120,7 @@ def main():
                 adb("shell","settings","put","system","accelerometer_rotation","0")
                 adb("shell","settings","put","system","user_rotation","1")
                 adb("shell","svc","wifi","disable");time.sleep(2);adb("shell","svc","wifi","enable")
+                until("phone route after Wi-Fi reconnect",lambda:phone.api("test-connection",ID=pc.id,Target=gateway)["Host"]["ID"]==pc.id)
                 until("host after Wi-Fi and rotation",phone_up)
             report=pc.api("return-home",ID=f)
             assert report["Ready"],report
@@ -130,6 +130,7 @@ def main():
             assert returned["ID"]==f and returned["Home"]==phone.id and returned["Epoch"]==3+i*2
             assert returned["Memories"][:len(beginning["Memories"])]==beginning["Memories"]
         print("Three round trips, empty-phone admission, network toggle and lock/unlock passed.", flush=True)
+        assert phone_up()["Transport"]=="authenticated return path"
         # Relaunch the installed app after a forced process termination; keep its private data.
         adb("shell","am","force-stop","--user","current",APP)
         def stopped():
