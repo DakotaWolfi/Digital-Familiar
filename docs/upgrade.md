@@ -1,0 +1,42 @@
+# Upgrade an inhabited household to 0.2.0
+
+Start with the computer that holds your familiars. Keep both devices powered and leave the old Android application installed. A new installation on a second device can join an existing household. Creating a new household or a new familiar is unnecessary for this upgrade.
+
+## Windows with three current residents
+
+1. In the old dashboard, record the three resident names and their current host. The local `status` command also gives their IDs and ownership epochs. Keep that information private. Let any in-progress transfer finish, or run **Recover transfers**.
+2. Verify the release ZIP against `SHA256SUMS` and extract it to a new folder under your account. The Windows package includes `Familiar.exe`, `familiar-cli.exe` and `Upgrade-Familiar.ps1`. Keep the old program folder until you have verified your new dashboard.
+3. Close the old desktop **interface** from its tray. The background host can keep running. In the new folder run the command below, or open the new `Familiar.exe` and accept its upgrade prompt. For a custom state directory add `-StateDir 'D:\path to your existing host'`. Windows may mark files downloaded from the Internet. If Windows blocks the script, verify the ZIP checksum first, unblock that ZIP in **Properties**, and extract it again.
+
+```powershell
+.\Upgrade-Familiar.ps1
+```
+
+4. The helper contacts the private loopback endpoint, persists the residents, checks the shutdown journal, identifies the old listener process, then opens the same per-user directory with the new runtime. It compares the permanent host identity and every resident ID/epoch. A successful upgrade of a three-resident installation prints **Living host is running with 3 local residents**. If Windows startup was enabled from the old folder, select **Enable startup** in the new tray menu to point the entry at the new executable.
+5. Open **Dashboard → Network diagnostics** and check the three residents before attempting the return trip. Stored desktop preferences survive. Clear **Companion options → Click through** to enable sprite input on an installation where full passthrough was previously saved.
+
+The ordinary Windows host uses TCP 47440 and `%LOCALAPPDATA%\DigitalFamiliar`. Administrators running a custom service or nondefault bind port should use its existing service manager, arguments and state directory when replacing the executable. There is no need to run the application as an administrator.
+
+## Bring the stranded phone-born familiar back
+
+With the original Android application open on the same Wi-Fi, refresh its dashboard to initiate an authenticated connection to Windows. In the upgraded Windows dashboard select its paired host in **Network diagnostics**, enter the phone's Wi-Fi IP and original port, then **Test direct connection**. Open that familiar and use **Return Home**. Check that Android shows the original name and memories as a *local resident* and Windows still has the other two residents.
+
+If Windows cannot reach the old listener, leave the familiar on Windows and install **Digital Familiar Living** alongside the original. Open it, allow its host notification and pair the **new, empty** app with Windows using a fresh invitation. The two v0.2 hosts can route familiar requests over the phone's authenticated outbound connection. Select **Migrate** to the new Android host. **Return Home** still targets the original home UUID. Set the new phone installation as home only if that is the home you want.
+
+## Android signing and private storage
+
+The v0.1.0 public APK was signed with a runner-generated key. Its private signing key was unavailable for this release. Android requires signer continuity for a same-package update. The v0.2 public package is `ch.collarpet.familiar.living`. The old app, its pairing, home identity and resident data stay in their original sandbox. The two apps can run together. Living listens on 47442 when it detects the original package, and 47440 on a clean install. Check **Network diagnostics** for the actual port. [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+A new Android host gets its own UUID and is paired once. A resident moves between installations through authenticated migration carrying its existing identity, memories and history. Keep the original application installed as long as it owns residents, outstanding transfers or home reservations. An organization that owns the original signing key can build a same-package update with `FAMILIAR_APPLICATION_ID=ch.collarpet.familiar`, `FAMILIAR_KEYSTORE`, `FAMILIAR_KEY_ALIAS` and `FAMILIAR_KEYPASS`. Use the same Android account/profile for in-place updates.
+
+Release CI can read a protected base64 keystore, signing password and alias from the repository's Actions secrets (`FAMILIAR_ANDROID_KEYSTORE_B64`, `FAMILIAR_ANDROID_SIGNING_PASSWORD` and `FAMILIAR_ANDROID_SIGNING_ALIAS`). When absent it signs an installable APK with a job-local debug key. The build prints the public certificate fingerprint. Preserve a private release signer for future in-place updates to the Living package.
+
+## Linux, PT35 and Collar Pet
+
+Run `familiar evacuate --value persist` and confirm `SafeShutdown`. For a user service, stop `familiar.service`, replace the matching executable, and start that same service. For a foreground host, stop its process after persistence and run the new binary with the previous `--dir` and `serve` arguments. Inspect `familiar status` before returning a resident. Upgrade the remaining hosts in any order once Windows and the phone have a working route.
+
+## Format and recovery
+
+The peer protocol remains version 1. The first v0.2 open of an existing store validates the old file and makes a byte-for-byte private `host.pre-v020.json` backup before marking storage edition 2. It retains the host and household keys, reservations, peers, familiar records and transaction journals. The living state uses an opaque entry in the existing per-familiar preferences map. It travels intact through a v0.1 host. Virtual objects belong to the host where they are placed.
+
+A v0.1 host supports the original transfer and Return Home APIs. Both ends need v0.2 for the authenticated return path. The new inspection and interaction actions work where the resident runs v0.2. Use the original active state directory for recovery. Restoring a historical snapshot to a second running host can resurrect an obsolete ownership decision. Keep private backups offline and inspect pending transfers on the current authority before any manual restoration.

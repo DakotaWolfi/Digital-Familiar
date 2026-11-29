@@ -2,9 +2,11 @@
 
 A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a headless sanctuary. Each host can run several residents. A familiar carries its identity, relationships, memories, appearance and schedule when it moves. Any paired owner device can call it home.
 
-## Download v0.1.0
+## Download v0.2.0
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/Digital-Familiar-0.1.0-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/Digital-Familiar-0.1.0-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/Digital-Familiar-0.1.0-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/SHA256SUMS)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.0/Digital-Familiar-0.2.0-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.0/Digital-Familiar-0.2.0-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.0/Digital-Familiar-0.2.0-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.2.0/SHA256SUMS)
+
+**Upgrading from v0.1.0?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living installs alongside the old phone app. Keep the old Android data and its home identity. [Upgrade and return a phone-born familiar](docs/upgrade.md)
 
 ## Run it
 
@@ -13,7 +15,7 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 | Windows 10/11 x64 | Double-click **Familiar.exe**. The first launch starts a background process under your account. | Use the native window or tray icon. **Dashboard** opens the complete owner controls. |
 | Orange Pi Zero 3W or PT35 | Copy the Linux ARM64 binary, name it `familiar`, make it executable and run `familiar serve --role collar --name "Collar Pet"` or `familiar serve --role portable --name PT35`. | `familiar gui` opens the local dashboard. Use the CLI over SSH on a headless collar. |
 | Linux desktop or server | Run the matching Linux binary with `familiar serve`. A sanctuary uses `--role sanctuary`. | `familiar gui` opens the dashboard. `familiar companion` adds optional X11 desktop pets with Python 3, Tk and X Shape installed. |
-| Android ARM64, API 26+ | Install the downloaded **Android ARM64 APK** and open **Digital Familiar**. The app starts a foreground host service. | Open the app or tap its ongoing notification. |
+| Android ARM64, API 26+ | Install the downloaded **Android ARM64 APK** and open **Digital Familiar Living**. The app starts a foreground host service. | Open the app or tap its ongoing notification. |
 
 Windows runs without a separate installation of Go, Python or an AI engine. The standalone GUI and the console executable share the same per-user host. Closing the native window folds it into the tray. **Close desktop interface** leaves the resident runtime running. **Companion options** controls input passthrough, monitor-aware animation, frame rate, topmost mode, distraction-free mode and current-user startup.
 
@@ -24,7 +26,13 @@ Windows runs without a separate installation of Go, Python or an AI engine. The 
 3. Transfer the entire invitation privately to the new Windows host. Open **Dashboard → Pair devices**, paste the invitation and choose **Join owner’s devices**. In a terminal, use `familiar-cli.exe join --file invitation.json`. Enrol each additional fresh device before creating residents on it.
 4. Select the familiar and choose **Interact** to set a destination or talk to it. **Return Home** is available from a paired device even if it has zero residents.
 
-Invitations expire in ten minutes. Host identity persists through IP changes. On networks with multiple adapters, set the host's **Advertise** field to its reachable LAN address and peer port before creating an invitation. The default peer listener uses TCP 47440. Authenticated discovery uses IPv4 multicast 239.255.47.41 UDP 47441. Explicit address cards and paired roster lookup also work on routed networks. An existing OS firewall policy can require permission for inbound LAN connections. Ordinary application commands use a separate authenticated loopback listener.
+Invitations expire in ten minutes. Pairing uses the permanent host identity in the invitation. Enter an explicit reachable address with the invitation when multicast is unavailable. A paired device can learn a route from an existing authenticated connection. Use **Network diagnostics** to test both directions and copy a redacted report. The default migration port is TCP 47440; Android Living beside the original uses 47442. Discovery supports signed DNS-SD on UDP 5353 and compatible IPv4 beacons on UDP 47441. [Network troubleshooting](docs/troubleshooting.md)
+
+## Interact with a resident
+
+Left-click a Windows wolf to pet it, double-click for its individual window, or right-click for its action menu. Transparent pixels pass through to the application below. The tray controls text visibility, frame rate, pace, topmost mode and complete input passthrough.
+
+The individual habitat works with touch, mouse and keyboard. Pet, play, talk, offer an object, invite a friend, follow, recall a memory or rest. Open its inspection panel for current needs, the reason for its activity, home, relationships and recent journeys. A placed object belongs to that host. Social memories, personality and attachment travel with the resident. Optional inference can enhance dialogue; the offline engine handles every basic interaction.
 
 ## Departure and shutdown
 
@@ -85,7 +93,7 @@ python3 scripts/demo.py --binary ./familiar-demo --faults
 
 The Android build uses JDK 17+ and Android SDK platform 35 / build-tools 35.0.0. Run `scripts/build-android.sh` with `ANDROID_HOME` set. ARM64 is included by default. Setting `ANDROID_NDK_HOME` additionally builds the x86-64 emulator ABI on a Linux build machine. Set `FAMILIAR_KEYSTORE`, `FAMILIAR_KEY_ALIAS` and `FAMILIAR_KEYPASS` for your own signing identity. The supplied APK is development-signed.
 
-Read the [architecture and protocol](docs/architecture.md), [hardware notes](docs/hardware.md) and [verification record and limitations](docs/verification.md).
+Read the [architecture and protocol](docs/architecture.md), [hardware notes](docs/hardware.md) and [v0.2 verification and limitations](docs/verification-v020.md).
 
 ## License
 

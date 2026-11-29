@@ -156,6 +156,7 @@ jobs:
       - run: |
           chmod +x dist/familiar-linux-*
           python3 scripts/package-release.py
+          python3 scripts/verify-release.py dist/release
       - name: Publish verified version
         env:
           GH_TOKEN: ${{ github.token }}

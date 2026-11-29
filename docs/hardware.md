@@ -1,6 +1,6 @@
 # Hardware assessment
 
-The original Collar Pet has an Orange Pi Zero 3W, Allwinner A733, 4 GB RAM and an ESP32-S3 coprocessor. PT35 can use the identical Linux ARM64 executable. The ESP32 can continue running the collar’s existing hardware services. Familiar opens no UART, GPIO, I²C or GPU device on their behalf.
+The original Collar Pet has an Orange Pi Zero 3W, Allwinner A733, 4 GB RAM and an ESP32-S3 coprocessor. PT35 uses a Raspberry Pi 5 with 8 GB RAM and a 640×480 display. It runs the same Linux ARM64 executable. The future 6 GB collar variant uses the same dynamic measurements. The ESP32 can continue running the collar’s existing hardware services. Familiar opens no UART, GPIO, I²C or GPU device on their behalf.
 
 | Signal | Linux / Android | Windows |
 | --- | --- | --- |

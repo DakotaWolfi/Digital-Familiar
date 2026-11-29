@@ -16,15 +16,15 @@ version=(root/"VERSION").read_text().strip()
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version):raise ValueError("invalid release version")
 args.output.mkdir(parents=True,exist_ok=True)
 base="Digital-Familiar-"+version
-docs=["README.md","LICENSE","THIRD_PARTY_NOTICES.txt","docs/architecture.md","docs/hardware.md","docs/licensing.md","docs/verification.md"]
+docs=["README.md","LICENSE","THIRD_PARTY_NOTICES.txt","docs/architecture.md","docs/hardware.md","docs/licensing.md","docs/verification.md","docs/upgrade.md","docs/troubleshooting.md","docs/verification-v020.md","docs/release-notes.md"]
 def archive(name,binaries,extras=()):
     path=args.output/(base+"-"+name+".zip")
     with ZipFile(path,"w",compression=ZIP_DEFLATED,compresslevel=8) as z:
         for n in binaries:z.write(args.products/n,n)
-        for n in [*docs,*extras]:z.write(root/n,n)
+        for n in [*docs,*extras]:z.write(root/n,Path(n).name if n.endswith(".ps1") else n)
     with ZipFile(path) as z:assert z.testzip() is None
     return path
-win=archive("Windows-x64",["Familiar.exe","familiar-cli.exe"])
+win=archive("Windows-x64",["Familiar.exe","familiar-cli.exe"],["packaging/Upgrade-Familiar.ps1"])
 linux=archive("Linux",["familiar-linux-arm64","familiar-linux-amd64"],["packaging/systemd/familiar.service","packaging/familiar-shutdown","scripts/power-sample.py"])
 apk=args.output/(base+"-Android-arm64.apk")
 shutil.copyfile(args.products/"Familiar-android.apk",apk)
