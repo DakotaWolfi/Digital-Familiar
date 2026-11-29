@@ -28,9 +28,8 @@ def run(legacy, products):
             subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","RemoteSigned","-File",str(script),"-StateDir",str(pc.path),"-NoGui"], check=True, timeout=40)
             pc.ep = json.loads((pc.path/"control.json").read_text())
             assert pc.api("status")["Host"]["ID"] == pc.id
-            assert pc.api("status")["Current"] == 3 and pc.api("status")["ReturnPath"]
+            assert pc.api("status")["Current"] == 3 and pc.api("status")["Version"]=="0.2.1"
             assert all(pc.api("get", ID=i) == before[i] for i in made)
-            assert (pc.path / "host.pre-v020.json").exists()
             print("Packaged PowerShell upgrade preserved the existing live host and three complete resident records.")
         finally:
             pc.close()

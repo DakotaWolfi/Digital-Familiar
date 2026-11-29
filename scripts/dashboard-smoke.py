@@ -66,5 +66,5 @@ def main():
             assert all(r["ID"]!=f for r in host.api("status")["Residents"])
             assert not errors,errors
             page.close()
-        print("640×480 and 390×810: real interactions, toy placement, inspection, redacted diagnostics, destination selection and durable migration passed.")
+        print("640×480 and 390×810: real interactions, toy placement, inspection, redacted diagnostics, durable migration, rename, RGB preview settings, About and confirmed deletion passed.")
 if __name__=="__main__":main()

@@ -11,8 +11,13 @@ from zipfile import ZipFile
 
 windows=os.name=="nt"
 name="Windows-x64" if windows else "Linux"
-expected="d792590d2a0fba7f8f6497970b5819e623f9f14d5bef740667073c3d52af625b" if windows else "89c1215552ab59e3a5a5cd6d1cbdc2204c0af01c29cb845d7fbd93e7ec4e05ea"
-url="https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.1.0/Digital-Familiar-0.1.0-"+name+".zip"
+version=sys.argv[2] if len(sys.argv)>2 else "0.1.0"
+hashes={
+ "0.1.0":("d792590d2a0fba7f8f6497970b5819e623f9f14d5bef740667073c3d52af625b","89c1215552ab59e3a5a5cd6d1cbdc2204c0af01c29cb845d7fbd93e7ec4e05ea"),
+ "0.2.0":("f0259bbf7b265afac1706924480718ee43bd7a31843905035f67be21c337821d","69eea92d34ae3ea9b791e656503331683b50737e223dad3064732a53069826b4"),
+}
+expected=hashes[version][0 if windows else 1]
+url=f"https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v{version}/Digital-Familiar-{version}-{name}.zip"
 with urllib.request.urlopen(url,timeout=90) as response:data=response.read()
 if hashlib.sha256(data).hexdigest()!=expected:raise SystemExit("v0.1 fixture checksum mismatch")
 with ZipFile(io.BytesIO(data)) as archive:

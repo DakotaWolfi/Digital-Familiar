@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const usage = "familiar [--dir PATH] serve|gui|status|fleet|create|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
+const usage = "familiar [--dir PATH] serve|gui|version|status|fleet|create|rename|delete|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
 
 func run(args []string) error {
 	if len(args) == 2 && args[0] == "update-handoff" {

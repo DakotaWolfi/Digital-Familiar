@@ -64,8 +64,9 @@ wire('savepalette',async()=>{
  await call('palette',{ID:editID,Hosts:editingDefault?[]:paletteDraft});
  $('paletteeditor').open=false;await refresh();$('notice').textContent='Appearance saved.';
 });
+$('paletteeditor').querySelector('summary').onclick=()=>{if(!$('paletteeditor').open)cancelPalette()};
 let previewAt=0,previewTimer=0;
-$('paletteeditor').ontoggle=()=>{clearInterval(previewTimer);if(!$('paletteeditor').open)return;cancelPalette();previewTimer=setInterval(()=>{
+$('paletteeditor').ontoggle=()=>{clearInterval(previewTimer);if(!$('paletteeditor').open)return;previewTimer=setInterval(()=>{
  if(!window.spriteMetaReady?.())return;
  const cv=$('colourpreview'),img=spriteFor({Palette:editingDefault?[]:paletteDraft,Appearance:$('paletteeditor').dataset.appearance});
  const c=cv.getContext('2d');if(!img)return;
