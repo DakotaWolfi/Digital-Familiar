@@ -124,5 +124,23 @@ func paletteImage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "image/png")
-	_ = drawAnimal(w, p, a, q.Get("species"), collar)
+	kind := q.Get("species")
+	if state := q.Get("portrait"); state != "" {
+		def, ok := poses.States[state]
+		if !ok {
+			def = poses.States["standing"]
+		}
+		frame := image.NewNRGBA(image.Rect(0, 0, 32, 32))
+		paint := makeCollar(collar)
+		for y := 0; y < 32; y++ {
+			for x := 0; x < 32; x++ {
+				base := animalPixel(x, def.Row*32+y, p, a, kind)
+				frame.SetNRGBA(x, y, paint.apply(base, def, 0, x, y, kind))
+			}
+		}
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_ = png.Encode(w, frame)
+		return
+	}
+	_ = drawAnimal(w, p, a, kind, collar)
 }

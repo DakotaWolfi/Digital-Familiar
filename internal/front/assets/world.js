@@ -2,18 +2,38 @@
 
 let pendingObject=new URLSearchParams(location.search).get("object");
 let worldData,worldRevision=0,pendingWorldActions=0;
-const buildNames={pillow:'Pillow','nap cushion':'Nap cushion',nest:'Nest',blanket:'Blanket',corner:'Sleeping corner',mosaic:'Pixel mosaic',den:'Personal den',bed:'Sleeping bed',chest:'Storage chest',workbench:'Electronics workbench',ornament:'Garden ornament',shelter:'Shared shelter',led:'LED decoration',radio:'Toy radio',circuit:'Circuit board',robot:'Robot toy',sign:'Illuminated sign'};
+const buildNames={'community workshop':'Community workshop','community warehouse':'Community warehouse',playground:'Playground','community cafe':'Community café','community gallery':'Community gallery',pillow:'Pillow','nap cushion':'Nap cushion',nest:'Nest',blanket:'Blanket',corner:'Sleeping corner',mosaic:'Pixel mosaic',den:'Personal den',bed:'Sleeping bed',chest:'Storage chest',workbench:'Electronics workbench',ornament:'Garden ornament',shelter:'Shared shelter',led:'LED decoration',radio:'Toy radio',circuit:'Circuit board',robot:'Robot toy',sign:'Illuminated sign'};
 function pos() {return {X:Number($('worldx').value),Y:Number($('worldy').value)}}
 function chooseOptions(sel,rows){
- if(sel.options.length===rows.length&&rows.every(([id,label],i)=>sel.options[i].value===id&&sel.options[i].textContent===tr(label)))return;
+ if(sel.options.length===rows.length&&rows.every(([id,label,disabled],i)=>sel.options[i].value===id&&sel.options[i].textContent===tr(label)&&sel.options[i].disabled===!!disabled))return;
  const selected=new Set([...sel.selectedOptions].map(o=>o.value));
- const options=rows.map(([id,label])=>{
+ const options=rows.map(([id,label,disabled])=>{
   const o=node('option',label);
-  o.value=id;return o;
+  o.value=id;o.disabled=!!disabled;return o;
  });
  sel.replaceChildren(...options);
  if(sel.multiple){for(const o of options)o.selected=selected.has(o.value);}
  else{const saved=options.find(o=>selected.has(o.value));if(saved)saved.selected=true;}
+}
+function renderHelpers(field,choices,invited,project){
+ const same=field.dataset.project===project;
+ const picks=new Set(same?selectedHelpers(field):[]);
+ field.dataset.project=project;
+ const key=JSON.stringify([project,choices,invited]);
+ if(field.dataset.rendered===key)return;
+ field.dataset.rendered=key;
+ const rows=(choices||[]).map(f=>{
+  const line=node('label',undefined,'helper-choice'),box=node('input'),pic=node('img'),text=node('span');
+  const reason=invited?.includes(f.ID)?'Already invited':f.Unavailable;
+  pic.width=32;pic.height=32;pic.alt='';updatePortrait(pic,f);
+  box.type='checkbox';box.value=f.ID;box.disabled=!!reason;box.checked=picks.has(f.ID)&&!box.disabled;
+  text.textContent=f.Name;if(reason)text.append(node('small',reason));
+  line.append(box,pic,text);return line;
+ });
+ field.replaceChildren(field.querySelector('legend'),...(rows.length?rows:[node('p','No eligible local helpers for this project.')]));
+}
+function selectedHelpers(field){
+ return [...field.querySelectorAll('input:checked:not(:disabled)')].map(input=>input.value);
 }
 async function workspace(fill=false){
  const key=++worldRevision,ID=focus||'';
@@ -33,7 +53,8 @@ async function workspace(fill=false){
   chooseOptions($('fetchplayers'),(host?.Residents||[]).filter(r=>r.ID!==focus).map(r=>[r.ID,r.Name]));
   for(const o of $('fetchplayers').options)o.selected=past.has(o.value);
  }
- chooseOptions($('helper'),(fleet?.Online?.flatMap(s=>s.Residents||[])||[]).filter(r=>r.ID!==focus).map(r=>[r.ID,r.Name]));
+ const residents=fleet?.Online?.find(s=>s.Residents?.some(r=>r.ID===focus))?.Residents||[];
+ chooseOptions($('helper'),residents.filter(r=>r.ID!==focus).map(r=>[r.ID,r.Name]));
  $('personalworld').hidden=!focus;
  $('worldsummary').textContent=Settings.Paused?'Simulation paused':(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
  $('workspacepause').textContent=Settings.Paused?'Resume simulation':'Pause simulation';
@@ -51,6 +72,7 @@ async function workspace(fill=false){
 }
 function setBuildInfo(){
  const p=(worldData?.Projects||[]).find(p=>p.ID===$('projects').value);
+ renderHelpers($('build-helper-choices'),worldData?.Helpers?.[p?.ID],p?.Helpers,p?.ID||'');
  const r=worldData?.Recipes?.[$('recipe').value];
  const recipe=p?worldData.Recipes[p.Kind]:r;
  const lines=[];
@@ -62,7 +84,24 @@ function setBuildInfo(){
    lines.push(tr(stage.Name)+' · '+content);
   });
  }
- $('projectdetail').textContent=lines.join('\n');
+ const panel=$('projectdetail');
+ panel.replaceChildren(node('p',lines.join('\n')));
+ if(!p||!recipe)return;
+ if(p.Finished){
+  const assessment=worldData.Maintenance?.[p.ID];
+  if(assessment)panel.append(maintenanceSummary(assessment));
+  return;
+ }
+ const stage=recipe.Stages[p.Stage],used=p.Used||{};
+ const total=Object.values(stage?.Materials||{}).reduce((sum,n)=>sum+n,0);
+ const delivered=Object.values(used).reduce((sum,n)=>sum+n,0);
+ const collection=100*delivered/Math.max(1,total);
+ const work=(100*p.Stage+0.7*collection+15*(p.Work||0))/recipe.Stages.length;
+ panel.append(node('span','Materials collected'),conditionBar('Materials collected',Math.floor(collection),'progress'),node('span','Project progress'),conditionBar('Project progress',Math.floor(work),'progress'));
+ panel.append(node('small',tr(p.Paused?'paused':delivered<total?'Gathering materials':'Building')),node('small',tr('Project owner')+' · '+petName(p.Owner)));
+ if(p.Helpers?.length)panel.append(node('small',tr('Construction helpers')+' · '+p.Helpers.map(petName).join(', ')));
+ if(p.Contributors?.length)panel.append(node('small',tr('Contributions')+' · '+p.Contributors.map(petName).join(', ')));
+
 }
 $('projects').onchange=setBuildInfo;$('recipe').onchange=()=>{
  $('projects').selectedIndex=-1;setBuildInfo();
@@ -118,7 +157,7 @@ wire('worldbuild',async()=>{const p=await worldAction('build',{Name:workspaceCho
 for(const [id,verb] of [['buildpause','pause'],['buildresume','resume'],['buildcancel','cancel'],['cooperate','invite'],['restden','rest-den']]){
  wire(id,async()=>{
   if(verb==='cancel'&&!confirm('Cancel this project? Incorporated materials stay used.'))return;
-  await worldAction(verb,{Other:workspaceChoice('projects'),Target:verb==='invite'?workspaceChoice('helper'):'',Text:'cancel project'});
+  await worldAction(verb,{Other:workspaceChoice('projects'),Hosts:verb==='invite'?selectedHelpers($('build-helper-choices')):[],Text:'cancel project'});
  });
 }
 wire('workspacepause',()=>worldAction(worldData?.Settings.Paused?'resume-world':'pause-world'));
@@ -146,7 +185,7 @@ window.drawWorldObject=function(c,t,x,y,ticks){
  c.save();c.translate(x,y);
  if(t.Structure){
   const box=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
-  if(['den','shelter'].includes(t.Kind)){
+  if(['den','shelter','community warehouse','community workshop','playground','community cafe','community gallery'].includes(t.Kind)){
    box(-15,8,30,5,'#b98461');
    if(t.Progress>=50){
     c.fillStyle='#6a6052';c.beginPath();c.moveTo(-19,-4);c.lineTo(0,-23);c.lineTo(19,-4);c.fill();

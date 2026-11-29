@@ -30,6 +30,8 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
+	Deferred                    *HouseImprovement `json:",omitempty"`
+	RepairAfter                 int64             `json:",omitempty"`
 	Condition                   *HouseCondition   `json:",omitempty"`
 	Improvement                 *HouseImprovement `json:",omitempty"`
 	Workshop                    string            `json:",omitempty"`
@@ -55,7 +57,13 @@ type Work struct {
 	X, Y                         int
 	ToX, ToY                     int
 }
+type HelperChoice struct {
+	Resident
+	Unavailable string
+}
 type WorldView struct {
+	Helpers         map[string][]HelperChoice
+	Maintenance     map[string]MaintenanceStatus
 	Gifts           []GiftOffer
 	PixelCollection PixelCollection
 	Sources         map[string]int
@@ -84,23 +92,28 @@ func stages(a string, x map[string]int, b string, y map[string]int) []BuildStage
 }
 
 var recipes = map[string]Recipe{
-	"mosaic":      {"Pixel mosaic", []BuildStage{{"Lay the tiles", map[string]int{"pixel": 2}}}, false},
-	"pillow":      {"Pillow", []BuildStage{{"Stuff pillow", map[string]int{"cloth": 1, "cushion": 1}}}, false},
-	"nap cushion": {"Nap cushion", []BuildStage{{"Cover cushion", map[string]int{"cloth": 1, "cushion": 1}}}, false},
-	"nest":        {"Nest", []BuildStage{{"Line nest", map[string]int{"wood": 1, "cloth": 1}}}, false},
-	"blanket":     {"Blanket", []BuildStage{{"Sew blanket", map[string]int{"cloth": 2}}}, false},
-	"corner":      {"Sleeping corner", []BuildStage{{"Pad the corner", map[string]int{"cushion": 1}}}, false},
-	"den":         {"Personal den", stages("Frame", map[string]int{"wood": 2}, "Roof", map[string]int{"wood": 1, "stone": 1}), false},
-	"bed":         {"Sleeping bed", stages("Base", map[string]int{"wood": 1}, "Cushion", map[string]int{"cushion": 1}), false},
-	"chest":       {"Storage chest", stages("Box", map[string]int{"wood": 2}, "Hinge", map[string]int{"metal": 1}), false},
-	"workbench":   {"Electronics workbench", stages("Bench", map[string]int{"wood": 2}, "Tools", map[string]int{"metal": 1, "component": 1}), false},
-	"ornament":    {"Garden ornament", stages("Plinth", map[string]int{"stone": 1}, "Inlay", map[string]int{"crystal": 1}), false},
-	"shelter":     {"Shared shelter", stages("Frame", map[string]int{"wood": 3}, "Cover", map[string]int{"wood": 1, "metal": 1}), false},
-	"led":         {"LED decoration", stages("Circuit", map[string]int{"component": 1}, "Lens", map[string]int{"crystal": 1}), true},
-	"radio":       {"Toy radio", stages("Circuit", map[string]int{"board": 1, "component": 1}, "Case", map[string]int{"wood": 1}), true},
-	"circuit":     {"Decorative circuit board", stages("Board", map[string]int{"board": 1}, "Traces", map[string]int{"metal": 1}), true},
-	"robot":       {"Robot toy", stages("Frame", map[string]int{"metal": 1}, "Control", map[string]int{"board": 1, "component": 1}), true},
-	"sign":        {"Illuminated den sign", stages("Sign", map[string]int{"wood": 1}, "Lights", map[string]int{"component": 1, "crystal": 1}), true},
+	"community warehouse": {"Community warehouse", stages("Frame", map[string]int{"wood": 2}, "Shelves", map[string]int{"wood": 1, "metal": 1}), false},
+	"community workshop":  {"Community workshop", stages("Bench", map[string]int{"wood": 2}, "Tools", map[string]int{"metal": 1, "component": 1}), false},
+	"playground":          {"Playground", stages("Base", map[string]int{"wood": 1}, "Play area", map[string]int{"ball": 1, "cushion": 1}), false},
+	"community cafe":      {"Community café", stages("Frame", map[string]int{"wood": 2}, "Seating", map[string]int{"cushion": 1, "cloth": 1}), false},
+	"community gallery":   {"Community gallery", stages("Frame", map[string]int{"wood": 2}, "Displays", map[string]int{"stone": 1, "crystal": 1}), false},
+	"mosaic":              {"Pixel mosaic", []BuildStage{{"Lay the tiles", map[string]int{"pixel": 2}}}, false},
+	"pillow":              {"Pillow", []BuildStage{{"Stuff pillow", map[string]int{"cloth": 1, "cushion": 1}}}, false},
+	"nap cushion":         {"Nap cushion", []BuildStage{{"Cover cushion", map[string]int{"cloth": 1, "cushion": 1}}}, false},
+	"nest":                {"Nest", []BuildStage{{"Line nest", map[string]int{"wood": 1, "cloth": 1}}}, false},
+	"blanket":             {"Blanket", []BuildStage{{"Sew blanket", map[string]int{"cloth": 2}}}, false},
+	"corner":              {"Sleeping corner", []BuildStage{{"Pad the corner", map[string]int{"cushion": 1}}}, false},
+	"den":                 {"Personal den", stages("Frame", map[string]int{"wood": 2}, "Roof", map[string]int{"wood": 1, "stone": 1}), false},
+	"bed":                 {"Sleeping bed", stages("Base", map[string]int{"wood": 1}, "Cushion", map[string]int{"cushion": 1}), false},
+	"chest":               {"Storage chest", stages("Box", map[string]int{"wood": 2}, "Hinge", map[string]int{"metal": 1}), false},
+	"workbench":           {"Electronics workbench", stages("Bench", map[string]int{"wood": 2}, "Tools", map[string]int{"metal": 1, "component": 1}), false},
+	"ornament":            {"Garden ornament", stages("Plinth", map[string]int{"stone": 1}, "Inlay", map[string]int{"crystal": 1}), false},
+	"shelter":             {"Shared shelter", stages("Frame", map[string]int{"wood": 3}, "Cover", map[string]int{"wood": 1, "metal": 1}), false},
+	"led":                 {"LED decoration", stages("Circuit", map[string]int{"component": 1}, "Lens", map[string]int{"crystal": 1}), true},
+	"radio":               {"Toy radio", stages("Circuit", map[string]int{"board": 1, "component": 1}, "Case", map[string]int{"wood": 1}), true},
+	"circuit":             {"Decorative circuit board", stages("Board", map[string]int{"board": 1}, "Traces", map[string]int{"metal": 1}), true},
+	"robot":               {"Robot toy", stages("Frame", map[string]int{"metal": 1}, "Control", map[string]int{"board": 1, "component": 1}), true},
+	"sign":                {"Illuminated den sign", stages("Sign", map[string]int{"wood": 1}, "Lights", map[string]int{"component": 1, "crystal": 1}), true},
 }
 
 func worldSettings(d *Durable) WorldSettings {
@@ -173,10 +186,77 @@ func setInventory(f *Familiar, items []Toy) {
 }
 func fitsObject(d *Durable) bool { return len(d.Objects)+len(d.Projects) < worldSettings(d).Limit }
 func posValid(x, y int) bool     { return x >= 0 && x <= 1000 && y >= 0 && y <= 1000 }
+func helperUnavailable(d *Durable, p Project, fid string, improvement bool) string {
+	if fid == "" || d.Residents[fid].ID == "" {
+		return "This familiar is not a local resident"
+	}
+	if fid == p.Owner {
+		return "Already owns this project"
+	}
+	if improvement {
+		if p.Improvement == nil {
+			return "Start an improvement first"
+		}
+		return ""
+	}
+	if p.Finished != 0 || p.Paused {
+		return "Choose an active construction project"
+	}
+	if p.Workshop != "" && !houseAccess(d.Projects[p.Workshop], fid) {
+		return "Workshop access is required"
+	}
+	return ""
+}
+
+func helpersFor(d *Durable, p Project, improvement bool) []HelperChoice {
+	var choices []HelperChoice
+	for _, f := range d.Residents {
+		if f.ID == p.Owner {
+			continue
+		}
+		choices = append(choices, HelperChoice{Resident: Resident{ID: f.ID, Name: f.Name, Species: f.mind().Species, Appearance: f.Appearance, Palette: PaletteOf(f), Collar: CollarOf(f)}, Unavailable: helperUnavailable(d, p, f.ID, improvement)})
+	}
+	sort.Slice(choices, func(i, j int) bool {
+		if choices[i].Name == choices[j].Name {
+			return choices[i].ID < choices[j].ID
+		}
+		return choices[i].Name < choices[j].Name
+	})
+	return choices
+}
+
+func inviteHelpers(d *Durable, p Project, c Command, improvement bool) ([]string, error) {
+	ids := c.Hosts
+	if len(ids) == 0 && c.Target != "" {
+		ids = []string{c.Target}
+	}
+	if len(ids) == 0 || len(ids) > len(d.Residents) {
+		return nil, errors.New("choose eligible local helpers")
+	}
+	helpers := p.Helpers
+	if improvement {
+		helpers = p.Improvement.Helpers
+	}
+	for _, fid := range ids {
+		if why := helperUnavailable(d, p, fid, improvement); why != "" {
+			return nil, errors.New(why)
+		}
+		if !contains(helpers, fid) {
+			helpers = append(helpers, fid)
+			helper := d.Residents[fid]
+			if _, busy := d.Work[fid]; !busy && !contains([]string{"resting", "sleeping", "eating"}, helper.Schedule.Activity) {
+				helper.Schedule.Next = now()
+				d.Residents[fid] = helper
+			}
+		}
+	}
+	return helpers, nil
+}
+
 func (h *Host) worldView(fid string) WorldView {
 	var view WorldView
 	h.DB.view(func(d *Durable) {
-		view = WorldView{PixelCollection: pixelCollection(d), Sources: map[string]int{}, Clutter: clutter(d), Cleanup: cleanupSelection(d, Command{Name: "all"}), Habitat: habitatSettings(d), Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions)}
+		view = WorldView{PixelCollection: pixelCollection(d), Sources: map[string]int{}, Clutter: clutter(d), Cleanup: cleanupSelection(d, Command{Name: "all"}), Habitat: habitatSettings(d), Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions), Helpers: map[string][]HelperChoice{}, Maintenance: map[string]MaintenanceStatus{}}
 		view.Gifts = listGifts(d)
 		for k, p := range d.ImagePatches {
 			view.Sources[k] = len(p)
@@ -187,6 +267,12 @@ func (h *Host) worldView(fid string) WorldView {
 		for _, p := range d.Projects {
 			p.OwnerLabel = ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter")
 			p.Texture = tileTexture(p)
+			if isHouse(p) {
+				view.Maintenance[p.ID] = maintenanceStatus(d, p)
+			}
+			if p.Owner == fid && p.Finished == 0 {
+				view.Helpers[p.ID] = helpersFor(d, p, false)
+			}
 			view.Projects = append(view.Projects, copyState(p))
 		}
 		for _, t := range d.Objects {
@@ -245,6 +331,9 @@ func (h *Host) world(c Command) (any, error) {
 		h.DB.view(func(d *Durable) { status = pixelStatus(d) })
 		return status, nil
 	}
+	if c.Value == "community" {
+		return h.communityView(), nil
+	}
 	if c.Value == "house" {
 		return h.houseView(c.Other)
 	}
@@ -271,6 +360,10 @@ func (h *Host) world(c Command) (any, error) {
 	e := h.DB.update(func(d *Durable) error {
 		worldInit(d)
 		switch c.Value {
+		case "community-settings":
+			return configureCommunity(d, c.Text)
+		case "community-donate":
+			return donateCommunity(d, d.Projects[c.Other], d.Objects[c.Target].normal(h.ID), c.ID)
 		case "gift-respond":
 			return respondGift(d, c)
 		case "clutter-settings":
@@ -421,6 +514,9 @@ func (h *Host) world(c Command) (any, error) {
 			if len(r.Stages) == 0 {
 				return errors.New("choose a known project")
 			}
+			if communal(Project{Kind: k}) && !communalAvailable(d, k) {
+				return errors.New("a community building of this type already exists or the limit was reached")
+			}
 			var bench Project
 			if r.Workshop {
 				bench = benchFor(d, f, c.Target)
@@ -429,7 +525,7 @@ func (h *Host) world(c Command) (any, error) {
 				}
 				c.X, c.Y = bench.X, bench.Y
 			}
-			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, X: c.X, Y: c.Y, Display: bench.Display, Workshop: bench.ID, Started: now(), Used: map[string]int{}}
+			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, Shared: communal(Project{Kind: k}), X: c.X, Y: c.Y, Display: bench.Display, Workshop: bench.ID, Started: now(), Used: map[string]int{}}
 
 			d.Projects[p.ID] = p
 			if restingPlace(k) {
@@ -442,17 +538,11 @@ func (h *Host) world(c Command) (any, error) {
 				return errors.New("select an unfinished project owned by this familiar")
 			}
 			if c.Value == "invite" {
-				if _, ok := d.Residents[c.Target]; !ok || c.Target == f.ID {
-					return errors.New("choose another local familiar")
+				helpers, err := inviteHelpers(d, p, c, false)
+				if err != nil {
+					return err
 				}
-				if !contains(p.Helpers, c.Target) {
-					p.Helpers = append(p.Helpers, c.Target)
-					helper := d.Residents[c.Target]
-					if _, busy := d.Work[c.Target]; !busy {
-						helper.Schedule.Next = now()
-						d.Residents[c.Target] = helper
-					}
-				}
+				p.Helpers = helpers
 			} else if c.Value == "cancel" {
 				if c.Text != "cancel project" {
 					return errors.New("confirm cancelling the project")

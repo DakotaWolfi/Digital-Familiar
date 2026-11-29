@@ -153,7 +153,7 @@ func residentHouse(d *Durable, visitor, recipient string) Project {
 }
 
 func hasWorkshop(p Project) bool {
-	return isHouse(p) && (p.Kind == "workbench" || condition(p).Level >= 3 || contains(condition(p).Features, "workshop area"))
+	return isHouse(p) && (p.Kind == "workbench" || p.Kind == "community workshop" || condition(p).Level >= 3 || contains(condition(p).Features, "workshop area"))
 }
 
 func benchFor(d *Durable, f Familiar, wanted string) Project {

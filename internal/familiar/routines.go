@@ -121,7 +121,7 @@ func planPersonal(d *Durable, f *Familiar, l *Life, host string) bool {
 	kind := ""
 	var goalHouse Project
 	for _, p := range own {
-		if isHouse(p) && p.Kind != "workbench" {
+		if isHouse(p) && p.Kind != "workbench" && !communal(p) {
 			goalHouse = p
 			break
 		}

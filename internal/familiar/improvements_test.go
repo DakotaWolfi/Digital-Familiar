@@ -149,12 +149,12 @@ func TestActiveWearAndHouseOrganisation(t *testing.T) {
 			t.Fatal("degraded too soon")
 		}
 		advanceHouseWear(d, 30*time.Minute)
-		if condition(d.Projects[home.ID]).Parts["roof"] != 98 {
+		if condition(d.Projects[home.ID]).Parts["roof"] != 99 {
 			t.Fatal("expected gradual wear")
 		}
 		cfg.Speed = 0
 		advanceHouseWear(d, 100*time.Hour)
-		if condition(d.Projects[home.ID]).Parts["roof"] != 98 {
+		if condition(d.Projects[home.ID]).Parts["roof"] != 99 {
 			t.Fatal("disabled wear")
 		}
 		cfg.Speed = 4

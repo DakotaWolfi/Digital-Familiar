@@ -17,13 +17,50 @@ function renderMemories(){
 $('moremem').onclick=()=>{memoryLimit+=24;renderMemories()};
 function petName(id){for(const s of fleet?.Online||[])for(const f of s.Residents||[])if(f.ID===id)return f.Name;return id?.slice(0,8)||''}
 function wire(id,fn){$(id).onclick=async()=>{const b=$(id);b.disabled=true;$('notice').textContent='';try{await fn()}catch(e){$('notice').textContent=tr(e.message)}finally{b.disabled=false}}}
-async function refresh(){[local,fleet]=await Promise.all([call('status'),call('fleet')]);if(local.Language&&local.Language!==uiLanguage){localStorage.setItem('familiar-language',local.Language);location.reload();return}$('host').textContent=local.Host.Name+' · '+local.Current+' local resident'+(local.Current===1?'':'s')+' · '+(local.Draining?'arrivals paused':local.Available+' slots available');const cards=$('cards');cards.replaceChildren();const devices=$('devices');devices.replaceChildren();
- for(const s of fleet.Online){const hw=s.Hardware;devices.append(node('div',s.Host.Name+' · '+s.Host.Role+' · '+s.Current+'/'+s.Capacity+' residents · '+s.Available+' free · '+hw.Arch+' · '+hw.FreeRAMMiB+' MiB available · tier '+s.Performance.Tier+(hw.BatteryPercent>=0?' · '+hw.BatteryPercent+'% battery':''),'device'));
- for(const f of s.Residents||[]){const tile=node('div',undefined,'card');const face=node('span');face.className='face portrait';face.style.backgroundImage='url('+spriteURL(f.Palette,f.Appearance,f.Species,f.Collar)+')';tile.append(face);const label=node('label');const sel=node('input');sel.type='checkbox';sel.checked=selections.has(f.ID);sel.onchange=()=>sel.checked?selections.add(f.ID):selections.delete(f.ID);label.append(sel,document.createTextNode(' '+f.Name));tile.append(label,node('span',(s.Host.ID===local.Host.ID?'Lives here':'Remote on '+s.Host.Name)+' · '+tr(f.Activity)+(f.Scene?.Inside?' · '+tr('Inside house'):''),'where'));
- const detail=node('button','Interact');detail.onclick=()=>{const href=location.origin+'/?id='+encodeURIComponent(f.ID)+'#key='+encodeURIComponent(key);if(/Android/i.test(navigator.userAgent))location.assign(href);else window.open(href,'familiar_'+f.ID)};tile.append(detail);
- const wrap=node('label','Travel destination');const dest=node('select');option(dest,'','Physical collar');for(const v of fleet.Online)option(dest,v.Host.ID,v.Host.Name+(v.Draining?' · paused':v.Available<1?' · check capacity':''));for(const v of fleet.Offline||[]){option(dest,v.ID,v.Name+' · unreachable');dest.lastChild.disabled=true;}dest.value=chosen.get(f.ID)||'';dest.onchange=()=>chosen.set(f.ID,dest.value);wrap.append(dest);tile.append(wrap);cards.append(tile)
- }}for(const v of fleet.Offline||[])devices.append(node('div',v.Name+' · offline','device'));
- if(!cards.childElementCount)cards.append(node('p','No residents on the connected hosts.'));
+const cardsByID=new Map();
+function updatePortrait(img,f,state='standing'){
+ const src=spriteURL(f.Palette,f.Appearance,f.Species,f.Collar,state);
+ if(img.getAttribute('src')!==src)img.src=src;
+}
+function cardFor(f){
+ if(cardsByID.has(f.ID))return cardsByID.get(f.ID);
+ const tile=node('article',undefined,'card');
+ const face=node('img',undefined,'face portrait');face.width=64;face.height=64;face.alt='';
+ const label=node('label',undefined,'card-name'),sel=node('input'),title=node('span');
+ sel.type='checkbox';sel.onchange=()=>sel.checked?selections.add(f.ID):selections.delete(f.ID);
+ label.append(sel,title);
+ const where=node('small',undefined,'where'),detail=node('button','Interact','card-interact');
+ detail.onclick=()=>{const href=location.origin+'/?id='+encodeURIComponent(f.ID)+'#key='+encodeURIComponent(key);if(/Android/i.test(navigator.userAgent))location.assign(href);else window.open(href,'familiar_'+f.ID)};
+ const wrap=node('label','Travel destination','card-destination'),dest=node('select');
+ dest.onchange=()=>chosen.set(f.ID,dest.value);
+ wrap.append(dest);tile.append(face,label,where,detail,wrap);
+ const card={tile,face,title,sel,where,dest};
+ cardsByID.set(f.ID,card);
+ return card;
+}
+function renderCards(){
+ const cards=$('cards'),seen=new Set(),ordered=[];
+ const destinations=[['','Physical collar'],...fleet.Online.map(v=>[v.Host.ID,v.Host.Name+(v.Draining?' · '+tr('paused'):v.Available<1?' · '+tr('Check capacity'):'')]),...(fleet.Offline||[]).map(v=>[v.ID,v.Name+' · '+tr('Unreachable'),true])];
+ for(const s of fleet.Online)for(const f of s.Residents||[]){
+  seen.add(f.ID);
+  const card=cardFor(f);
+  const travelling=s.Transfers?.some(t=>t.Familiar===f.ID&&!['active','complete','completed'].includes(t.Phase));
+  updatePortrait(card.face,f,travelling?'migrating':f.Activity);
+  card.title.textContent=f.Name;
+  card.sel.checked=selections.has(f.ID);
+  card.where.textContent=[s.Host.ID===local.Host.ID?tr('Lives here'):tr('Remote on')+' '+s.Host.Name,travelling?tr('Travelling'):tr(f.Activity),f.Scene?.Inside?tr('Inside house'):''].filter(Boolean).join(' · ');
+  chooseOptions(card.dest,destinations);
+  card.dest.value=chosen.get(f.ID)||'';
+  if(card.dest.selectedIndex<0)card.dest.selectedIndex=0;
+  ordered.push(card.tile);
+ }
+ for(const [id,card] of cardsByID)if(!seen.has(id)){card.tile.remove();cardsByID.delete(id);}
+ $('no-residents').hidden=!!ordered.length;
+ for(const [i,tile] of ordered.entries())if(cards.children[i]!==tile)cards.insertBefore(tile,cards.children[i]||null);
+}
+async function refresh(){await localeReady;[local,fleet]=await Promise.all([call('status'),call('fleet')]);if(local.Language&&local.Language!==uiLanguage){localStorage.setItem('familiar-language',local.Language);location.reload();return}$('host').textContent=local.Host.Name+' · '+local.Current+' '+tr(local.Current===1?'local resident':'local residents')+' · '+(local.Draining?tr('Arrivals paused'):local.Available+' '+tr('slots available'));renderCards();const devices=$('devices');devices.replaceChildren();
+ for(const s of fleet.Online){const hw=s.Hardware;devices.append(node('div',s.Host.Name+' · '+s.Host.Role+' · '+s.Current+'/'+s.Capacity+' residents · '+s.Available+' free · '+hw.Arch+' · '+hw.FreeRAMMiB+' MiB available · tier '+s.Performance.Tier+(hw.BatteryPercent>=0?' · '+hw.BatteryPercent+'% battery':''),'device'))}
+ for(const v of fleet.Offline||[])devices.append(node('div',v.Name+' · '+tr('offline'),'device'));
  $('individual').hidden=!focus;$('overview').hidden=!!focus;if($('worldview')?.open)window.workspace?.().catch(()=>{});
  if(focus){const f=await call('get',{ID:focus});$('petname').textContent=f.Name;window.loadCustom?.(f);(typeof loadMind==='function'?loadMind(f):null);$('personality').value=f.Personality;$('petinfo').textContent=f.Appearance+' · '+f.Personality+' · '+f.Emotion+' · home on '+name(f.Home);const home=fleet.Online.find(s=>s.Residents?.some(x=>x.ID===focus));for(const id of ['destination','inference','other'])$(id).replaceChildren();option($('inference'),'','Local only');for(const s of fleet.Online){option($('destination'),s.Host.ID,s.Host.Name);if(s.Host.ID!==home?.Host.ID)option($('inference'),s.Host.ID,s.Host.Name)}$('destination').value=f.Home;$('inference').value=f.RemoteInference;$('sharing').value=f.Sharing;for(const x of home?.Residents||[])if(x.ID!==focus)option($('other'),x.ID,x.Name);ownerMemories=f.Memories||[];renderMemories();if(window.updateLiving)await window.updateLiving(f,home)}
 }

@@ -81,7 +81,7 @@ func canWork(d *Durable, fid string, p Project) bool {
 		return false
 	}
 	_, active := d.Residents[p.Owner]
-	return active || p.Kind == "shelter"
+	return active || p.Kind == "shelter" || communal(p)
 }
 func taskActivity(f *Familiar, l *Life, act, goal, reason string) {
 	if f.Schedule.Activity == act && l.Goal == goal {
@@ -139,6 +139,10 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	if w.Kind == "visit" {
 		tickVisit(d, f, l, w)
+		return
+	}
+	if w.Kind == "maintenance search" {
+		tickRepairSearch(d, f, l, w, host)
 		return
 	}
 	if w.Kind == "home improvement" {
@@ -340,10 +344,12 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 				}
 				seen[fid] = true
 				if fid == f.ID {
+					awardSkill(f, "construction")
 					f.remember("achievement", "Built "+p.Name+".", p.ID, "private")
 					continue
 				}
 				if other, ok := d.Residents[fid]; ok {
+					awardSkill(&other, "construction")
 					other.remember("achievement", "Helped complete "+p.Name+".", p.ID, "private")
 					if stateFits(d.Config, other) {
 						d.Residents[fid] = other
@@ -523,5 +529,5 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 			}
 		}
 	}
-	return planPersonal(d, f, l, host)
+	return planCommunity(d, f, l, host) || planPersonal(d, f, l, host)
 }

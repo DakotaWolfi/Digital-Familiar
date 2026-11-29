@@ -246,6 +246,10 @@ func (h *Host) decide(from, tx string, commit bool) error {
 			return errors.New("missing durable prepare")
 		}
 		f := arrival(t)
+		recognizeHomeRepairs(d, &f)
+		if !stateFits(d.Config, f) {
+			f = arrival(t)
+		}
 		d.Residents[f.ID] = f
 		d.Seen[f.ID] = f.Epoch
 		delete(d.Staged, tx)

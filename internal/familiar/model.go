@@ -108,6 +108,7 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
+	Community       *CommunitySettings         `json:",omitempty"`
 	Wear            *WearSettings              `json:",omitempty"`
 	WearTime        int64                      `json:",omitempty"`
 	HouseExits      map[string]ExteriorExit    `json:",omitempty"`

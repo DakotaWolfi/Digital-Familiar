@@ -6,7 +6,7 @@ let currentHouse, currentWorld, currentCleanup, houseRecipes={}, lastInspection=
 const houseLabels={built:'Built',stored:'Stored',retrieved:'Retrieved',arranged:'Arranged',entered:'Entered',left:'Left',ate:'Ate',rested:'Rested','received gift':'Received gift','used material':'Used material',crafted:'Crafted','planned maintenance':'Planned improvement','completed maintenance':'Completed improvement',contributed:'Contributed',organised:'Organised',recycled:'Recycled'};
 const hostWorld=(Value,extra={})=>call('world',{Value,...extra});
 const houseLink=id=>'/?house='+encodeURIComponent(id)+'#key='+encodeURIComponent(key);
-function houseProject(p){return p.Finished&&['den','shelter','nest','workbench','corner'].includes(p.Kind)}
+function houseProject(p){return p.Finished&&['den','shelter','nest','workbench','corner','community warehouse','community workshop','playground','community cafe','community gallery'].includes(p.Kind)}
 const itemsInside=()=>currentHouse?.Items||[];
 const roomNames={bedroom:'Bedroom',workshop:'Workshop',pantry:'Food storage',playroom:'Play area',gallery:'Decoration gallery',storage:'General storage',treasures:'Treasure display'};
 const roomWear={bedroom:'roof',workshop:'equipment',pantry:'walls',playroom:'floor',gallery:'walls',storage:'entrance',treasures:'supports'};
@@ -109,6 +109,30 @@ function animateInterior(){
   if(f.Scene?.Carry)window.drawWorldObject(c,{...f.Scene.Carry,State:'available'},39,31,performance.now());
  }
 }
+function conditionBar(label,value,kind='meter'){
+ const row=node('span',undefined,'measured-value'),bar=node(kind);
+ bar.max=100;bar.value=value;bar.setAttribute('aria-label',tr(label));
+ row.append(bar,node('span',value+'%'));return row;
+}
+function materialsSummary(materials){
+ return Object.entries(materials||{}).filter(([,n])=>n>0).map(([name,n])=>n+' × '+tr(name)).join(', ')||tr('None');
+}
+function maintenanceSummary(v){
+ const box=node('div',undefined,'maintenance-summary');
+ const goal=node('strong',v.Goal?tr(v.Goal)+' · '+tr(v.Urgency):v.Urgency);
+ box.append(goal,conditionBar('Lowest condition',v.Current),node('small',tr('Desired condition')+' '+v.Target+'%'));
+ if(v.Phase)box.append(node('p',v.Phase));
+ if(v.Blocked)box.append(node('small',v.Blocked));
+ if(v.Need){
+  box.append(node('span','Materials collected'),conditionBar('Materials collected',v.Materials,'progress'),node('span','Project progress'),conditionBar('Project progress',v.Progress,'progress'));
+  box.append(node('small',tr('Required materials')+' · '+materialsSummary(v.Need)),node('small',tr('Missing materials')+' · '+materialsSummary(v.Missing)));
+  box.append(node('small',tr('Project lead')+' · '+knownResidentName(v.Lead)));
+  if(v.Helpers?.length)box.append(node('small',tr('Construction helpers')+' · '+v.Helpers.map(knownResidentName).join(', ')));
+  if(v.Contributions)box.append(node('small',tr('Contributions')+' · '+Object.entries(v.Contributions).map(([who,n])=>knownResidentName(who)+' '+n).join(', ')));
+ }
+ return box;
+}
+function knownResidentName(id){return currentHouse?.Residents?.find(f=>f.ID===id)?.Name||petName(id)}
 function showHouseItem(id){
  const item=itemsInside().find(t=>t.ID===id);
  if(!item){lastInspection='';$('item-inspection').replaceChildren();$('item-menu-open').disabled=true;return}
@@ -124,13 +148,13 @@ function showHouseItem(id){
  if(item.CraftedBy)rows.push(['Crafted by',item.CraftedBy]);
  if(item.Discovered)rows.push(['Discovered',new Date(item.Discovered*1000).toLocaleString()]);
  if(item.Created>0)rows.push(['Created',new Date(item.Created*1000).toLocaleString()]);
- if(item.Durability>0&&item.Durability<100)rows.push(['Condition',item.Durability+'%']);
+ if(item.Improvement){const m=item.Improvement;rows.push(['Condition',conditionBar('Condition',m.Condition)],['Improvement level',m.Level],['Build quality',m.Quality+'%'],['Durability',m.Durability+'%']);if(m.LastMaintenance)rows.push(['Last maintenance',new Date(m.LastMaintenance*1000).toLocaleString()]);}else if(item.Durability>0&&item.Durability<100)rows.push(['Condition',item.Durability+'%']);
  if(purposes.length)rows.push(['Crafting uses',purposes.join(', ')]);
- $('item-inspection').replaceChildren(...rows.flatMap(([k,v])=>[node('dt',k),node('dd',v)]));
+ $('item-inspection').replaceChildren(...rows.flatMap(([k,v])=>{const value=node('dd');if(v instanceof Node)value.append(v);else value.textContent=v;return [node('dt',k),value]}));
 }
 function inspectHover(item){
  const hint=$('item-hover');
- hint.textContent=tr(item.Name)+' · '+tr(item.Kind)+' · '+tr(item.ReservedFor||item.Actor?'reserved':item.State);
+ hint.textContent=tr(item.Name)+' · '+tr(item.Kind)+' · '+tr(item.ReservedFor||item.Actor?'reserved':item.State)+(item.Improvement?' · '+tr('Condition')+' '+item.Improvement.Condition+'%':'');
  hint.hidden=false;
  if(!lastInspection)showHouseItem(item.ID);
 }
@@ -213,18 +237,24 @@ function updateHouse(fill=false){
  return houseLoading;
 }
 async function loadHouse(fill=false){
+ await localeReady;
  currentHouse=await hostWorld('house',{Other:houseID});
  const h=currentHouse,p=h.Structure;
  $('house-title').textContent=p.Name;
- $('house-owner').textContent=tr('Owner')+' · '+(p.OwnerLabel||tr('Unoccupied'));
+ $('house-owner').textContent=tr('Owner')+' · '+(tr(p.OwnerLabel||'Unoccupied'));
  $('house-technical').textContent=p.ID+' · ('+p.X+', '+p.Y+')';
  $('house-condition').textContent=h.Overall+'%';$('house-level').textContent=h.Condition.Level;$('house-comfort').textContent=h.Comfort+'%';
- $('house-components').replaceChildren(...Object.entries(h.Condition.Parts).flatMap(([k,v])=>[node('dt',k),node('dd',v+'%')]));
- const plan=p.Improvement, needs=Object.entries(h.MaterialsNeeded||{}).filter(([,n])=>n>0);
- $('house-plan-status').textContent=plan?tr(plan.Goal)+' · '+(needs.length?needs.map(([name,n])=>n+' × '+tr(name)).join(', '):tr('Materials ready')):'';
+ $('house-components').replaceChildren(...Object.entries(h.Condition.Parts).flatMap(([k,v])=>{const value=node('dd');value.append(conditionBar(k,v));return [node('dt',k),value]}));
+ const plan=p.Improvement;
+ $('house-plan-status').replaceChildren(maintenanceSummary(h.Maintenance));
+ $('house-improvement-list').replaceChildren(...itemsInside().filter(t=>t.Improvement).map(t=>{
+  const row=node('li',tr(t.Name)+' · '+tr('Improvement level')+' '+t.Improvement.Level+' · '+tr('Build quality')+' '+t.Improvement.Quality+'%');
+  row.append(conditionBar(t.Name,t.Improvement.Condition));return row;
+ }));
+ renderHelpers($('house-helper-choices'),h.Helpers,plan?.Helpers,p.ID);
  $('house-wear-step').hidden=h.Wear.Speed!==1200;
  $('house-improve').disabled=!!plan;$('house-help').disabled=!plan;$('house-cancel-improvement').disabled=!plan;
- chooseOptions($('house-plan'),(h.Plans||[]).map(p=>[p.Name,tr(p.Name)+' · '+Object.entries(p.Materials).map(([k,n])=>n+' × '+tr(k)).join(', ')]));
+ chooseOptions($('house-plan'),(h.Plans||[]).map(p=>[p.Name,tr(p.Name.startsWith('object/')?itemsInside().find(t=>t.ID===p.Name.slice(7))?.Name||p.Name:p.Name)+' · '+Object.entries(p.Materials).map(([k,n])=>n+' × '+tr(k)).join(', ')]));
  $('house-usage').textContent=itemsInside().length+'/'+h.Interior.Storage;
  const view={Recipes:h.Recipes,Objects:h.Depot,Projects:h.DestinationHouses};
  currentWorld=view;
@@ -246,7 +276,7 @@ async function loadHouse(fill=false){
  if(!lastInspection||!itemsInside().some(t=>t.ID===lastInspection))lastInspection=$('house-items').value;
  showHouseItem(lastInspection);
  $('house-projects').replaceChildren(...(h.Projects||[]).map(q=>node('li',tr(q.Name))));
- if(fill){$('house-speed').value=h.Wear.Speed;$('house-minimum').value=h.Wear.Minimum;$('house-name').value=p.Name;$('house-limit').value=h.Interior.Storage;$('house-capacity').value=h.Interior.Capacity;$('house-permission').value=h.Interior.Visitors;}
+ if(fill){$('house-maintenance-permission').value=h.Interior.Maintenance||'';for(const name of ['target','preventive','urgent','critical'])$('house-'+name).value=h.Wear[name[0].toUpperCase()+name.slice(1)];$('house-speed').value=h.Wear.Speed;$('house-minimum').value=h.Wear.Minimum;$('house-name').value=p.Name;$('house-limit').value=h.Interior.Storage;$('house-capacity').value=h.Interior.Capacity;$('house-permission').value=h.Interior.Visitors;}
  historyItems();
  paintInterior(h);
 }
@@ -263,7 +293,7 @@ async function houseAction(Value,extra={}){
 }
 $('house-filter').oninput=()=>{if(currentHouse)historyItems()};
 wire('house-refresh',()=>updateHouse(true));
-wire('house-save',()=>houseAction('house-config',{Name:$('house-name').value,Text:JSON.stringify({Storage:Number($('house-limit').value),Capacity:Number($('house-capacity').value),Visitors:$('house-permission').value})}));
+wire('house-save',()=>houseAction('house-config',{Name:$('house-name').value,Text:JSON.stringify({Storage:Number($('house-limit').value),Capacity:Number($('house-capacity').value),Visitors:$('house-permission').value,Maintenance:$('house-maintenance-permission').value})}));
 wire('house-enter',()=>houseAction('house-visit',{ID:workspaceChoice('house-visitor')}));
 wire('visit-neighbour',()=>houseAction('visit-neighbour',{ID:workspaceChoice('house-visitor'),Target:$('house-bring').value}));
 wire('house-store-visit',()=>houseAction('house-visit-store',{ID:workspaceChoice('house-visitor')}));
@@ -273,10 +303,10 @@ wire('bench-build',()=>hostWorld('build',{ID:workspaceChoice('house-visitor'),Na
 wire('house-store',()=>houseAction('house-store',{Target:workspaceChoice('house-loose')}));
 wire('house-take',()=>houseAction('house-take',{Target:workspaceChoice('house-items')}));
 wire('house-improve',()=>houseAction('house-improve',{Name:workspaceChoice('house-plan')}));
-wire('house-help',()=>houseAction('house-help',{Target:workspaceChoice('house-visitor')}));
+wire('house-help',()=>houseAction('house-help',{Hosts:selectedHelpers($('house-helper-choices'))}));
 wire('house-cancel-improvement',()=>houseAction('house-cancel-improvement'));
 wire('house-wear-step',()=>houseAction('house-wear-step'));
-wire('house-wear-save',()=>houseAction('house-wear',{Text:JSON.stringify({Speed:Number($('house-speed').value),Minimum:Number($('house-minimum').value)})}));
+wire('house-wear-save',()=>houseAction('house-wear',{Text:JSON.stringify({Speed:Number($('house-speed').value),Minimum:Number($('house-minimum').value),Target:Number($('house-target').value),Preventive:Number($('house-preventive').value),Urgent:Number($('house-urgent').value),Critical:Number($('house-critical').value)})}));
 wire('house-eat',()=>hostWorld('eat',{ID:workspaceChoice('house-visitor'),Other:workspaceChoice('house-items')}).then(()=>updateHouse()));
 wire('house-remove-item',async()=>{
  if(confirm(tr('Permanently remove the selected virtual object?')))await hostWorld('remove',{Other:workspaceChoice('house-items'),Text:'remove virtual object',Reserve:true});
@@ -428,3 +458,33 @@ wire('desktop-save',async()=>{
  $('notice').textContent=tr('Monitor habitat saved.');
 });
 if(locationArgs.has('habitat'))$('desktop-habitat').open=true;
+
+async function updateCommunity(fill=false){
+ await localeReady;
+ const view=await hostWorld('community');
+ if(fill){
+  $('community-autonomous').checked=view.Settings.Autonomous;
+  $('community-limit').value=view.Settings.Limit;
+ }
+ const cards=(view.Buildings||[]).map(b=>{
+  const entry=node('article',undefined,'building-card'),name=node('h3',b.Name);
+  if(b.Finished){const link=node('a',b.Name);link.href=houseLink(b.ID);name.replaceChildren(link);entry.ondblclick=()=>location.assign(link.href);}
+  entry.append(name,node('small',b.Public?tr('Community'):b.Owner||tr('Owner away')));
+  if(b.Finished){
+   entry.append(node('small',tr(b.Occupants?'Current occupants':'Vacant')+(b.Occupants?' '+b.Occupants:'')+' · '+tr('Storage')+' '+b.Stored+'/'+b.Capacity),conditionBar('Condition',b.Overall),maintenanceSummary(b.Maintenance));
+   for(const e of (b.History||[]).slice(-3).reverse())entry.append(node('small',[e.Name,tr(houseLabels[e.Action]||e.Action),tr(e.Object)].filter(Boolean).join(' · ')));
+  }else entry.append(node('small','Under construction'));
+  return entry;
+ });
+ $('community-buildings').replaceChildren(...(cards.length?cards:[node('p','No community or residential buildings found.')]));
+}
+$('community-panel').ontoggle=()=>{
+ if($('community-panel').open)updateCommunity(true).catch(e=>$('community-error').textContent=tr(e.message));
+};
+wire('community-save',async()=>{
+ await hostWorld('community-settings',{Text:JSON.stringify({Autonomous:$('community-autonomous').checked,Limit:Number($('community-limit').value)})});
+ await updateCommunity(true);
+});
+setInterval(()=>{
+ if($('community-panel').open&&!document.hidden&&!$('community-panel').contains(document.activeElement))updateCommunity().catch(()=>{});
+},6500);

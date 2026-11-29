@@ -14,8 +14,8 @@ const collarLabels={Primary:'Primary collar colour',Secondary:'Secondary collar 
 let collarDraft={},baselineCollar={};
 let paletteDraft=[], editingDefault=false,editID,baselinePalette=[];
 const recoloured=new Map();
-function spriteURL(palette,appearance,species,collar){
- const params=new URLSearchParams();if(collar?.Style&&collar.Style!=='none')params.set('collar',JSON.stringify(collar));if(species&&species!=='wolf')params.set('species',species);
+function spriteURL(palette,appearance,species,collar,portrait){
+ const params=new URLSearchParams();if(portrait)params.set('portrait',portrait);if(collar?.Style&&collar.Style!=='none')params.set('collar',JSON.stringify(collar));if(species&&species!=='wolf')params.set('species',species);
  if((palette||[]).length===7&&palette.every(v=>validHex.test(v)))for(const v of palette)params.append('rgb',v.slice(1));
  else if(appearance)params.set('appearance',appearance);
  return params.size?'/palette.png?'+params:'/wolves.png';
