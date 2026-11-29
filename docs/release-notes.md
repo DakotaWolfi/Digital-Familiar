@@ -6,6 +6,6 @@
 - Pixel collection shows the selected source, availability, limits and recent activity. Request the same gathering behaviour manually for an approved image or wallpaper.
 - The four species can wear editable collars and tags. Each collar travels with its familiar through the existing migration protocol.
 
-Keep your existing runtime directory when upgrading from v0.4.1. Existing installations retain their monitor roaming policy until it is changed. Live application sampling stays disabled. Physical multi-monitor and device checks remain open.
+Keep your existing runtime directory when upgrading from v0.4.1. Existing installations retain their monitor roaming policy until it is changed. Android blocks an in-place upgrade from the public v0.4.1 APK because v0.4.2 uses a different signer. Follow the [Android migration instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/android-signing.md) before replacing the installed app. Live application sampling stays disabled. Physical multi-monitor and device checks remain open.
 
 [User guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.2/docs/neighbours.md) · [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/v0.4.2/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v042.md)

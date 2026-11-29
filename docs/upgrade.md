@@ -2,7 +2,9 @@
 
 ## v0.4.2
 
-Open **About → Check for updates** on the v0.4.1 authoritative host before configuring the new features. Let existing ownership transfers settle, keep the same private state directory, and retain the verified updater’s private backup. Additive fields preserve existing familiar IDs, memories, houses, inventories and ownership records. Existing installations keep all-monitor roaming until you save a new Desktop Habitat. New installations start on the primary monitor. Use the same Android package identity and confirm the APK’s public signer matches your installed build before updating it in place. The peer protocol stays at version 1.
+Open **About → Check for updates** on the v0.4.1 authoritative host before configuring the new features. Let existing ownership transfers settle, keep the same private state directory, and retain the verified updater’s private backup. Additive fields preserve existing familiar IDs, memories, houses, inventories and ownership records. Existing installations keep all-monitor roaming until you save a new Desktop Habitat. New installations start on the primary monitor. The peer protocol stays at version 1.
+
+**Android Living.** The public v0.4.2 signer differs from the v0.4.1 signer. Keep the existing Android app until all residents are safely on a trusted paired host and transfers have settled. Replace the empty app and pair the fresh phone before returning the residents. [Android signing and safe replacement](android-signing.md)
 
 ## v0.4.1
 

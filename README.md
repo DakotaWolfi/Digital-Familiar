@@ -12,6 +12,8 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 [Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.2/Digital-Familiar-0.4.2-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.2/Digital-Familiar-0.4.2-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.2/Digital-Familiar-0.4.2-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.2/SHA256SUMS)
 
+**Android v0.4.1 users.** The public v0.4.2 APK has a different signer. Move all residents to a trusted paired host, verify their arrival and settle pending transfers before replacing the empty phone app. Pair the new installation before migrating residents back. [Safe Android upgrade](docs/android-signing.md)
+
 **Upgrading an existing installation?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living can coexist with the original v0.1 app. If upgrading an existing Living installation with a different signer, move its residents to another trusted host first. [Upgrade and return a phone-born familiar](docs/upgrade.md)
 
 ## Run it
