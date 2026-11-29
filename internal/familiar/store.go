@@ -113,11 +113,15 @@ func copyState[T any](v T) T {
 	}
 	return out
 }
-func (s *Store) update(fn func(*Durable) error) error {
+func (s *Store) update(fn func(*Durable) error) error { return s.change(fn, false) }
+func (s *Store) change(fn func(*Durable) error, upgrade bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.poisoned != nil {
 		return s.poisoned
+	}
+	if s.data.UpdateLocked && !upgrade {
+		return errors.New("host update in progress; state is frozen")
 	}
 	next := copyState(s.data)
 	if e := fn(&next); e != nil {

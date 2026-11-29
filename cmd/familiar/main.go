@@ -4,6 +4,7 @@ import (
 	legal "collar.pet/familiar"
 	"collar.pet/familiar/internal/familiar"
 	"collar.pet/familiar/internal/front"
+	"collar.pet/familiar/internal/update"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,14 @@ import (
 const usage = "familiar [--dir PATH] serve|gui|status|fleet|create|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
 
 func run(args []string) error {
+	if len(args) == 2 && args[0] == "update-handoff" {
+		return handoff(args[1])
+	}
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
+		b := legal.About()
+		fmt.Printf("%s %s (%s) · %s\n", b.Name, b.Version, b.Status, b.Repository)
+		return nil
+	}
 	dir := os.Getenv("FAMILIAR_DIR")
 	if dir == "" {
 		root, e := os.UserConfigDir()
@@ -62,6 +71,14 @@ func run(args []string) error {
 		exe, e := os.Executable()
 		if e != nil {
 			return e
+		}
+		active := update.Selected(dir, exe)
+		if active != exe {
+			cmd, e := update.StartProcess(active, append([]string{"--dir", dir, op}, args...)...)
+			if e != nil {
+				return e
+			}
+			return cmd.Process.Release()
 		}
 		ep, e := front.Ensure(dir, exe)
 		if e != nil {
@@ -114,7 +131,17 @@ func run(args []string) error {
 		fmt.Printf("%s listening at %s\n", h.ID, h.Card().Address)
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		<-ctx.Done()
+		upgrading := make(chan struct{})
+		ep, _ := familiar.Endpoint(dir)
+		wire := *listen
+		if strings.HasSuffix(wire, ":0") {
+			wire = h.Listening()
+		}
+		h.SetUpgrade(updateHook(dir, wire, ep.URL, upgrading))
+		select {
+		case <-ctx.Done():
+		case <-upgrading:
+		}
 		return nil
 	}
 	fs := flag.NewFlagSet(op, flag.ContinueOnError)

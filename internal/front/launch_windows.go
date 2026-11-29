@@ -24,10 +24,10 @@ func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error {
 	if e := familiar.Control(ctx, ep, familiar.Command{Action: "status"}, &s); e != nil {
 		return e
 	}
-	if s.ReturnPath {
+	if s.Version != "" {
 		return nil
 	}
-	msg := "A v0.1 background host is running. The upgrade will persist all residents, verify their IDs and restart this host. Close the old tray interface after upgrading."
+	msg := "An earlier background host is running. The upgrade will persist all residents, verify their IDs and restart this host. Close the old tray interface after upgrading."
 	script := filepath.Join(filepath.Dir(exe), "Upgrade-Familiar.ps1")
 	if _, e := os.Stat(script); e == nil {
 		if api(user, "MessageBoxW", 0, ptr(u(msg+" Run the included upgrade now?")), ptr(u("Digital Familiar upgrade")), 0x24) == 6 {

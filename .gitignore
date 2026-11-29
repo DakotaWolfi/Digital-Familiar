@@ -34,4 +34,7 @@ host.pre-v020.json
 
 deleted-backups/
 update-staging/
+update-backups/
+active-update.json
+update-result.txt
 update-preferences.json

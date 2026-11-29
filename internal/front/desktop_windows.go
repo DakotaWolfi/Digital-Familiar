@@ -18,7 +18,9 @@ import (
 	"time"
 	"unsafe"
 
+	legal "collar.pet/familiar"
 	"collar.pet/familiar/internal/familiar"
+	"collar.pet/familiar/internal/update"
 )
 
 var user = syscall.NewLazyDLL("user32.dll")
@@ -109,6 +111,7 @@ type choice struct {
 	host familiar.Peer
 }
 type result struct {
+	newUpdate   string
 	pet, speech string
 	fleet       *familiar.Fleet
 	local       *familiar.Summary
@@ -118,6 +121,8 @@ type result struct {
 	refresh     bool
 }
 type desk struct {
+	lastUpdateCheck               time.Time
+	notifiedUpdate                string
 	toys                          map[uintptr]familiar.Toy
 	bubbles                       map[uintptr]*companion
 	lastFrame                     time.Time
@@ -189,6 +194,15 @@ func (d *desk) poll() {
 	}
 	d.refreshing = true
 	d.lastPoll = time.Now()
+	if time.Since(d.lastUpdateCheck) > 15*time.Second {
+		d.lastUpdateCheck = time.Now()
+		go func() {
+			var report update.Status
+			if d.request(familiar.Command{Action: "update-status"}, &report) == nil && report.Preferences.Notify && report.Latest != nil {
+				d.post(result{newUpdate: report.Latest.Version})
+			}
+		}()
+	}
 	go func() {
 		var s familiar.Summary
 		var f familiar.Fleet
@@ -664,6 +678,14 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 			case ownerMsg:
 				select {
 				case r := <-d.ch:
+					if r.newUpdate != "" && r.newUpdate != d.notifiedUpdate {
+						d.notifiedUpdate = r.newUpdate
+						d.balloon("Digital Familiar " + r.newUpdate + " is available. Open About.")
+					}
+					if r.local != nil && r.local.Version != "" && r.local.Version != legal.Version() {
+						api(user, "DestroyWindow", d.main)
+						return 0
+					}
 					d.update(r)
 				default:
 				}

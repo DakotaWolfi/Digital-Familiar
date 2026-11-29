@@ -99,23 +99,27 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
-	Deletions                   map[string]Deletion `json:",omitempty"`
-	LastFailure                 string              `json:",omitempty"`
-	Edition                     int                 `json:",omitempty"`
-	Objects                     map[string]Toy      `json:",omitempty"`
-	Version                     int
-	PrivateKey, RealmKey, Token string
-	Config                      Config
-	Peers                       map[string]Peer
-	Residents                   map[string]Familiar
-	Out                         map[string]Outbox
-	Staged                      map[string]Transfer
-	Receipts                    map[string]Receipt
-	Seen                        map[string]uint64
-	Reservations                map[string]string
-	InviteCode, InvitePeer      string
-	InviteUntil                 int64
-	Draining, ResumeOnRestart   bool
+	UpdateResidents                 []string            `json:",omitempty"`
+	UpdateHost                      string              `json:",omitempty"`
+	UpdateLocked, UpdateWasDraining bool                `json:",omitempty"`
+	UpdateExpected, UpdateOriginal  string              `json:",omitempty"`
+	Deletions                       map[string]Deletion `json:",omitempty"`
+	LastFailure                     string              `json:",omitempty"`
+	Edition                         int                 `json:",omitempty"`
+	Objects                         map[string]Toy      `json:",omitempty"`
+	Version                         int
+	PrivateKey, RealmKey, Token     string
+	Config                          Config
+	Peers                           map[string]Peer
+	Residents                       map[string]Familiar
+	Out                             map[string]Outbox
+	Staged                          map[string]Transfer
+	Receipts                        map[string]Receipt
+	Seen                            map[string]uint64
+	Reservations                    map[string]string
+	InviteCode, InvitePeer          string
+	InviteUntil                     int64
+	Draining, ResumeOnRestart       bool
 }
 type Resident struct {
 	Palette                                       Palette
@@ -126,6 +130,7 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	Version                                                                                              string
 	Deletions                                                                                            []Deletion
 	Objects                                                                                              []Toy
 	ReturnPath                                                                                           bool

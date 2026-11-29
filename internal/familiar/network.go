@@ -2,6 +2,8 @@ package familiar
 
 import (
 	"bytes"
+	legal "collar.pet/familiar"
+	"collar.pet/familiar/internal/update"
 	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
@@ -32,20 +34,23 @@ import (
 )
 
 type Host struct {
-	routes      routeBook
-	DB          *Store
-	ID, Dir     string
-	Probe       *Probe
-	cert        tls.Certificate
-	addr, admin string
-	ctx         context.Context
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	wire, local *http.Server
-	busyMu      sync.Mutex
-	busy        int
-	activeJobs  sync.Map
-	fault       func(string, string) error // test transport fault boundary
+	updater      *update.Manager
+	updateMu     sync.Mutex
+	upgradeHooks UpgradeHooks
+	routes       routeBook
+	DB           *Store
+	ID, Dir      string
+	Probe        *Probe
+	cert         tls.Certificate
+	addr, admin  string
+	ctx          context.Context
+	cancel       context.CancelFunc
+	wg           sync.WaitGroup
+	wire, local  *http.Server
+	busyMu       sync.Mutex
+	busy         int
+	activeJobs   sync.Map
+	fault        func(string, string) error // test transport fault boundary
 }
 type LocalEndpoint struct{ URL, Token string }
 type reply struct {
@@ -104,9 +109,10 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Host{DB: s, ID: digest(key.Public().(ed25519.PublicKey)), Dir: dir, Probe: newProbe(dir), cert: cert, ctx: ctx, cancel: cancel}
+	h.updater = update.New(dir, legal.Version())
 	installDemoFaults(h)
 	// Only pre-decision transfers can roll back after a crash.
-	if len(s.data.Out) > 0 || s.data.ResumeOnRestart {
+	if !s.data.UpdateLocked && (len(s.data.Out) > 0 || s.data.ResumeOnRestart) {
 		if e = s.update(func(d *Durable) error {
 			if d.ResumeOnRestart {
 				d.Draining = false
@@ -163,6 +169,7 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 	h.goRun(func() { _ = h.wire.Serve(tlsListener) })
 	h.goRun(func() { _ = h.local.Serve(a) })
 	h.goRun(h.maintenance)
+	h.goRun(func() { h.updater.Run(h.ctx) })
 	h.goRun(h.discovery)
 	h.goRun(h.mdns)
 	h.goRun(h.maintainRoutes)
@@ -170,7 +177,8 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 	ok = true
 	return h, nil
 }
-func (h *Host) goRun(f func()) { h.wg.Add(1); go func() { defer h.wg.Done(); f() }() }
+func (h *Host) goRun(f func())    { h.wg.Add(1); go func() { defer h.wg.Done(); f() }() }
+func (h *Host) Listening() string { return h.addr }
 func (h *Host) Close() {
 	h.cancel()
 	ctx, c := context.WithTimeout(context.Background(), 5*time.Second)
@@ -383,7 +391,12 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 		writeReply(w, nil, e)
 		return
 	}
-	v, e := h.Do(r.Context(), cmd)
+	var v any
+	if cmd.Action == "about" || strings.HasPrefix(cmd.Action, "update-") {
+		v, e = h.updateCommand(cmd)
+	} else {
+		v, e = h.Do(r.Context(), cmd)
+	}
 	writeReply(w, v, e)
 }
 func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {

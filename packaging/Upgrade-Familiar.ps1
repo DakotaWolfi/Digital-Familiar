@@ -22,7 +22,7 @@ if (Test-Path -LiteralPath $controlFile) {
     $listener = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Where-Object LocalAddress -EQ '127.0.0.1' | Select-Object -First 1
     if ($listener) {
         $before = Request-Host @('status')
-        if (!$before.ReturnPath) {
+        if (!$before.Version) {
             $process = Get-Process -Id $listener.OwningProcess
             if ($process.ProcessName -notin @('Familiar','familiar-cli')) { throw 'The loopback listener belongs to a different executable. Upgrade stopped.' }
             $safe = Request-Host @('evacuate','--value','persist')
@@ -37,7 +37,7 @@ if (Test-Path -LiteralPath $controlFile) {
 & $client --dir $StateDir start
 if ($LASTEXITCODE -ne 0) { throw 'The new host could not open its private state directory.' }
 $after = Request-Host @('status')
-if (!$after.ReturnPath) { throw 'A v0.1 runtime is still serving this directory.' }
+if (!$after.Version) { throw 'A v0.1 runtime is still serving this directory.' }
 if ($before) {
     if ($before.Host.ID -ne $after.Host.ID -or ((Authority-List $before) -join ',') -ne ((Authority-List $after) -join ',')) {
         throw 'The host identity or resident epochs differ. Keep the private state and inspect the verification report before migrating.'

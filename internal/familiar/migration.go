@@ -1,6 +1,7 @@
 package familiar
 
 import (
+	legal "collar.pet/familiar"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,9 @@ func limit(c Config, hw Hardware) int {
 	return n
 }
 func capacity(d *Durable, hw Hardware, fid string) error {
+	if d.UpdateLocked {
+		return errors.New("host update in progress")
+	}
 	if d.Draining {
 		return errors.New("host is evacuating")
 	}
@@ -60,7 +64,7 @@ func (h *Host) Summary() Summary {
 	var s Summary
 	h.DB.view(func(d *Durable) {
 		c := d.Config
-		s = Summary{ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
+		s = Summary{Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
 		for _, v := range d.Deletions {
 			s.Deletions = append(s.Deletions, v)
 		}
