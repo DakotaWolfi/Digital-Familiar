@@ -34,6 +34,7 @@ class Phone:
     def __init__(self, apk):
         self.control = port()
         adb("install", "-r", apk)
+        adb("shell","pm","grant",APP,"android.permission.POST_NOTIFICATIONS")
         self.start()
         cfg = self.api("config")
         cfg.update(ReserveRAMMiB=128, AutoCapacity=False, MaxResidents=4, Discover=False)
@@ -41,7 +42,12 @@ class Phone:
         self.id = self.api("status")["Host"]["ID"]
 
     def start(self):
-        adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+        adb("shell","input","keyevent","KEYCODE_WAKEUP")
+        adb("shell","wm","dismiss-keyguard")
+        # Explicitly launch as the current owner through the normal launcher intent.
+        result=adb("shell","am","start","-W","--user","current","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-f","0x10200000","-n",ACTIVITY)
+        print("Android launcher:",result,flush=True)
+        if "Error" in result: raise RuntimeError("Launcher failed: "+result)
         def ready():
             ep = json.loads(adb("shell", "run-as", APP, "cat", "files/host/control.json"))
             guest = ep["URL"].rsplit(":",1)[1]
@@ -52,7 +58,8 @@ class Phone:
             until("Android foreground host", ready, 60)
         except RuntimeError:
             # Report only lifecycle symptoms. The endpoint file contains a credential.
-            logs=adb("logcat","-d","-t","1600","-s","AndroidRuntime:E","DigitalFamiliar:W")
+            logs=adb("logcat","-d","-b","main","-b","system","-b","crash","-s","AndroidRuntime:E","DigitalFamiliar:W","ActivityManager:I","ActivityTaskManager:I")
+            logs="\n".join(l for l in logs.splitlines() if APP in l or "Exception" in l or "DigitalFamiliar" in l)
             print("Activity/service log:", logs[-4000:], flush=True)
             print("Service running:", "HostService" in adb("shell","dumpsys","activity","services",APP))
             try:
@@ -124,7 +131,11 @@ def main():
             assert returned["Memories"][:len(beginning["Memories"])]==beginning["Memories"]
         print("Three round trips, empty-phone admission, network toggle and lock/unlock passed.", flush=True)
         # Relaunch the installed app after a forced process termination; keep its private data.
-        adb("shell","am","force-stop",APP);phone.start()
+        adb("shell","am","force-stop","--user","current",APP)
+        def stopped():
+            return APP not in adb("shell","ps","-A","-o","NAME").splitlines()
+        until("old Android process exited",stopped)
+        phone.start()
         recovered=phone.api("get",ID=f)
         assert recovered["Epoch"]==7 and recovered["Home"]==phone.id
         phone.api("engage",ID=f,Value="pet")

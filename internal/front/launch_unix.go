@@ -48,3 +48,5 @@ func Companion(dir, exe string, ep familiar.LocalEndpoint) error {
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
+
+func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error { return nil }

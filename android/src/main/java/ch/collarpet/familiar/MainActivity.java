@@ -22,10 +22,14 @@ public final class MainActivity extends Activity {
         status.setPadding(32, 48, 32, 32);
         status.setText("Starting your familiar host…");
         setContentView(status);
-        startForegroundService(new Intent(this, HostService.class));
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         connect();
+    }
+    @Override public void onStart() {
+        super.onStart();
+        // A restored task can reuse an Activity instance while its service was stopped.
+        startForegroundService(new Intent(this, HostService.class));
     }
     private void connect() {
         if (closed) return;

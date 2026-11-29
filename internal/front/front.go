@@ -46,6 +46,9 @@ func Ensure(dir, exe string) (familiar.LocalEndpoint, error) {
 		return ep, e == nil
 	}
 	if ep, ok := check(); ok {
+		if e := checkEdition(dir, exe, ep); e != nil {
+			return ep, e
+		}
 		return ep, nil
 	}
 	cmd := exec.Command(exe, "--dir", dir, "serve")
