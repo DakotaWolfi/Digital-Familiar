@@ -114,7 +114,17 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 	if len(preferred) > 0 && (n/31)%4 < 3 {
 		kind = preferred[(n/100)%uint32(len(preferred))]
 	}
-	if !canCreateObject(d, kind) {
+	if len(preferred) == 0 && n%7 == 0 {
+		if resource := weightedResource(d, n/100); resource != "" {
+			at := [2]int{130 + int(n%715), 310 + int(n/17%545)}
+			if t, ok := resourceDraw(d, resource, at, host, f.Name); ok {
+				d.LastDiscovery = now()
+				f.remember("discovery", "Found "+t.Name+" while exploring.", t.ID, "private")
+				return true
+			}
+		}
+	}
+	if expeditionResource(kind) || !canCreateObject(d, kind) {
 		return false
 	}
 	if kind == "pixel" {
@@ -139,6 +149,10 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	if w.Kind == "visit" {
 		tickVisit(d, f, l, w)
+		return
+	}
+	if w.Kind == "expedition search" {
+		tickExpeditionSearch(d, f, l, w, host)
 		return
 	}
 	if w.Kind == "maintenance search" {
@@ -171,7 +185,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 	}
 	p, has := d.Projects[w.Project]
-	if w.Project != "" && (!has || !(w.Kind == "tidy" && houseAccess(p, f.ID) || canWork(d, f.ID, p))) {
+	if w.Project != "" && (!has || !(w.Kind == "tidy" && houseAccess(p, f.ID) || w.Kind == "donate" && communal(p) && isHouse(p) && !p.Hidden || canWork(d, f.ID, p))) {
 		interruptWork(d, f.ID)
 		return
 	}
@@ -216,6 +230,18 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			taskActivity(f, l, "building", "work on "+p.Name, "The stage materials are in place.")
 			return
 		}
+		if w.Kind == "donate" {
+			t.Actor, t.State = "", "available"
+			if err := donateCommunity(d, p, t, f.ID); err != nil {
+				interruptWork(d, f.ID)
+				return
+			}
+			delete(d.Work, f.ID)
+			*f = d.Residents[f.ID]
+			awardSkill(f, "organisation")
+			taskActivity(f, l, "sitting", "deliver donation", "I left supplies for anyone who needs them.")
+			return
+		}
 		if w.Kind == "tidy" {
 			if !storedRoom(d, p.ID) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
 				interruptWork(d, f.ID)
@@ -238,6 +264,10 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 					p.Used = map[string]int{}
 				}
 				p.Used[t.Kind]++
+				if p.Contributions == nil {
+					p.Contributions = map[string]int{}
+				}
+				p.Contributions[f.ID]++
 				mosaicTile(&p, t)
 				if !contains(p.Contributors, f.ID) {
 					p.Contributors = append(p.Contributors, f.ID)
@@ -350,6 +380,10 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 				}
 				if other, ok := d.Residents[fid]; ok {
 					awardSkill(&other, "construction")
+					if fid != f.ID {
+						f.Relationships[fid] = min(100, f.Relationships[fid]+2)
+						other.Relationships[f.ID] = min(100, other.Relationships[f.ID]+2)
+					}
 					other.remember("achievement", "Helped complete "+p.Name+".", p.ID, "private")
 					if stateFits(d.Config, other) {
 						d.Residents[fid] = other
@@ -484,6 +518,9 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 		return true
 	}
+	if planExpeditionSearch(d, f, l, host) {
+		return true
+	}
 	if planImprovement(d, f, l, host) {
 		return true
 	}
@@ -529,5 +566,5 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 			}
 		}
 	}
-	return planCommunity(d, f, l, host) || planPersonal(d, f, l, host)
+	return planCommunity(d, f, l, host) || planCommunityDonation(d, f, l) || planPersonal(d, f, l, host)
 }

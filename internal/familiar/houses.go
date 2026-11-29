@@ -102,6 +102,24 @@ func logHouse(d *Durable, pid, actor, action, object string) {
 	if !ok {
 		return
 	}
+	if action == "rested" || action == "used material" {
+		var chosen Toy
+		for _, t := range d.Objects {
+			if t.House != pid || !maintainable(t) {
+				continue
+			}
+			bedding := contains([]string{"bed", "cushion", "pillow", "blanket", "nap cushion"}, t.Kind)
+			if (action == "rested" && bedding || action == "used material" && t.Kind == "bench") && (chosen.ID == "" || t.ID < chosen.ID) {
+				chosen = t
+			}
+		}
+		if chosen.ID != "" {
+			item := installedState(chosen)
+			item.Uses = min(9999999, item.Uses+1)
+			chosen.Improvement = &item
+			d.Objects[chosen.ID] = chosen
+		}
+	}
 	inside := houseSettings(p)
 	inside.History = append(inside.History, HouseEvent{Actor: actor, Name: d.Residents[actor].Name, Action: action, Object: bounded(object, 75), At: now()})
 	inside.History = inside.History[max(0, len(inside.History)-48):]

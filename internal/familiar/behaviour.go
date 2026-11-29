@@ -198,6 +198,8 @@ func (h *Host) maintenance() {
 	defer tick.Stop()
 	recovery := time.NewTicker(5 * time.Second)
 	defer recovery.Stop()
+	travel := time.NewTicker(15 * time.Second)
+	defer travel.Stop()
 	sampling := time.NewTicker(5 * time.Second)
 	defer sampling.Stop()
 	for {
@@ -226,6 +228,8 @@ func (h *Host) maintenance() {
 					return nil
 				})
 			}
+		case <-travel.C:
+			h.runExpeditions()
 		case <-temperatures.C:
 			h.goRun(h.Probe.thermal)
 		case <-sampling.C:

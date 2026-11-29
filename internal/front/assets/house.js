@@ -488,3 +488,109 @@ wire('community-save',async()=>{
 setInterval(()=>{
  if($('community-panel').open&&!document.hidden&&!$('community-panel').contains(document.activeElement))updateCommunity().catch(()=>{});
 },6500);
+
+let tripSettingsHost='';
+const travelFields={
+ Enabled:'travel-enabled',Paused:'travel-paused',Resources:'travel-resources',Accept:'travel-accept',
+ AutoReturn:'travel-return',AllowUnknownBattery:'travel-unknown-battery',MaximumVisitors:'travel-limit',
+ MinimumBattery:'travel-minimum',DurationMinutes:'travel-duration',CooldownSeconds:'travel-cooldown'
+};
+function pairedChoices(includeLocal=false){
+ return [...(fleet?.Online||[]).filter(s=>includeLocal||s.Host.ID!==local?.Host.ID).map(s=>[s.Host.ID,s.Host.Name]),
+  ...(fleet?.Offline||[]).map(s=>[s.ID,s.Name+' · '+tr('offline')])];
+}
+function selectedOptions(id){return [...$(id).selectedOptions].map(o=>o.value)}
+function setAllowed(id,choices,saved){
+ chooseOptions($(id),choices);
+ for(const opt of $(id).options)opt.selected=saved?.includes(opt.value)||false;
+}
+async function travelOverview(fill=false){
+ await localeReady;
+ if(!fleet)return;
+ const hostBox=$('travel-host');
+ const online=(fleet.Online||[]).map(s=>[s.Host.ID,s.Host.Name]);
+ chooseOptions(hostBox,online);
+ const via=hostBox.value||local.Host.ID;
+ hostBox.value=via;
+ if(fill||tripSettingsHost!==via){
+  const v=await call('travel-host',{Via:via});
+  if(hostBox.value!==via)return;
+  tripSettingsHost=via;
+  for(const [key,id] of Object.entries(travelFields)){
+   const el=$(id);if(el.type==='checkbox')el.checked=v.Settings[key];else el.value=v.Settings[key];
+  }
+  setAllowed('travel-allowed',pairedChoices(true).filter(([id])=>id!==via),v.Settings.Allowed);
+  $('travel-profile').value=JSON.stringify(v.Profile,null,2);
+ }
+ const hosts=(fleet.Online||[]).map(s=>{
+  const row=node('li');row.append(node('strong',s.Host.Name));
+  if(s.Travel)row.append(node('small',tr(s.Travel.Accept?'Accepts autonomous visitors':'Closed to autonomous visitors')+' · '+s.Travel.Visitors+'/'+s.Travel.Maximum));
+  if(s.HabitatResources?.length)row.append(node('small',s.HabitatResources.map(r=>tr(r.Kind)+' '+r.Available).join(' · ')));
+  return row;
+ });
+ for(const off of fleet.Offline||[])hosts.push(node('li',off.Name+' · '+tr('offline')));
+ $('travel-hosts').replaceChildren(...hosts);
+ const residents=(fleet.Online||[]).flatMap(s=>(s.Residents||[]).map(f=>{
+  const row=node('li');row.append(node('strong',f.Name+' · '+s.Host.Name));
+  const t=f.Expedition;
+  if(!t)return row;
+  row.append(node('small',[tr(t.Phase),tr(t.Motivation),t.Destination?name(t.Origin)+' → '+name(t.Destination):''].filter(Boolean).join(' · ')));
+  if(t.Project)row.append(node('small',tr('Project')+' · '+t.Project.slice(0,8)));
+  if(t.Collected)row.append(node('small',tr('Collected supplies')+' · '+materialsSummary(t.Collected)));
+  if(t.ReturnAt&&t.Phase==='Visiting')row.append(node('small',tr('Return destination')+' · '+name(t.Origin)+' · '+new Date(t.ReturnAt*1000).toLocaleString()));
+  if(t.Blocked)row.append(node('small',tr(t.Blocked)));
+  if(['Planned','Visiting','Interrupted'].includes(t.Phase)){
+   const button=node('button',t.Phase==='Planned'?'Cancel planned expedition':'Recall familiar');
+   button.onclick=async()=>{
+    button.disabled=true;
+    try{await call('travel-recall',{ID:f.ID,Value:t.Phase==='Planned'?'cancel':''});await refresh();await travelOverview();}
+    catch(e){$('travel-error').textContent=tr(e.message);button.disabled=false;}
+   };
+   row.append(button);
+  }
+  return row;
+ }));
+ $('travel-residents').replaceChildren(...residents);
+}
+$('travel-host').onchange=()=>travelOverview(true).catch(e=>$('travel-error').textContent=tr(e.message));
+$('travel-panel').ontoggle=()=>{if($('travel-panel').open)travelOverview(true).catch(e=>$('travel-error').textContent=tr(e.message));};
+wire('travel-save',async()=>{
+ const Via=$('travel-host').value;
+ const cfg=Object.fromEntries(Object.entries(travelFields).map(([key,id])=>[key,$(id).type==='checkbox'?$(id).checked:Number($(id).value)]));
+ cfg.Allowed=selectedOptions('travel-allowed');
+ await call('travel-host',{Via,Value:'travel-settings',Text:JSON.stringify(cfg)});
+ await refresh();await travelOverview(true);
+});
+wire('travel-profile-preset',async()=>{
+ await call('travel-host',{Via:$('travel-host').value,Value:'resource-profile',Name:$('travel-preset').value});
+ await refresh();await travelOverview(true);
+});
+wire('travel-profile-save',async()=>{
+ const Text=JSON.stringify(JSON.parse($('travel-profile').value));
+ await call('travel-host',{Via:$('travel-host').value,Value:'resource-profile',Text});
+ await refresh();await travelOverview(true);
+});
+for(const [id,pause] of [['travel-pause-all',true],['travel-resume-all',false]])wire(id,async()=>{
+ const responses=await Promise.allSettled((fleet.Online||[]).map(s=>call('travel-host',{Via:s.Host.ID,Value:'pause',Reserve:pause})));
+ const unreached=[...(fleet.Offline||[]).map(s=>s.Name),...responses.flatMap((r,i)=>r.status==='rejected'?[fleet.Online[i].Host.Name]:[])];
+ $('travel-error').textContent=unreached.length?tr('Settings could not reach')+' '+unreached.join(', '):tr(pause?'Autonomous travel paused on connected hosts':'Autonomous travel resumed on connected hosts');
+ await refresh();await travelOverview(true);
+});
+async function familiarTravel(){
+ if(!focus||!fleet)return;
+ const ID=focus,v=await call('world',{ID,Value:'travel'});
+ if(ID!==focus)return;
+ $('personal-travel-enabled').checked=v.Personal.Enabled;
+ $('personal-travel-resources').checked=v.Personal.Resources;
+ const host=fleet.Online.find(s=>s.Residents?.some(f=>f.ID===focus))?.Host.ID;
+ setAllowed('personal-travel-allowed',pairedChoices(true).filter(([id])=>id!==host),v.Personal.Allowed);
+ $('host-knowledge').replaceChildren(...(v.Knowledge||[]).map(p=>node('li',p.Name+' · '+(p.Resources||[]).map(tr).join(', '))));
+}
+$('personal-travel').ontoggle=()=>{if($('personal-travel').open)familiarTravel().catch(e=>$('notice').textContent=tr(e.message));};
+wire('personal-travel-save',async()=>{
+ await call('world',{ID:focus,Value:'travel-personal',Text:JSON.stringify({Enabled:$('personal-travel-enabled').checked,Resources:$('personal-travel-resources').checked,Allowed:selectedOptions('personal-travel-allowed')})});
+ await familiarTravel();
+});
+setInterval(()=>{
+ if($('travel-panel').open&&!document.hidden&&!$('travel-panel').contains(document.activeElement))travelOverview().catch(()=>{});
+},6500);

@@ -108,6 +108,10 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
+	ResourceProfile *ResourceProfile           `json:",omitempty"`
+	ResourceStock   map[string]ResourceStock   `json:",omitempty"`
+	Travel          *TravelSettings            `json:",omitempty"`
+	Trips           map[string]Expedition      `json:",omitempty"`
 	Community       *CommunitySettings         `json:",omitempty"`
 	Wear            *WearSettings              `json:",omitempty"`
 	WearTime        int64                      `json:",omitempty"`
@@ -152,9 +156,10 @@ type Durable struct {
 	Draining, ResumeOnRestart       bool
 }
 type Resident struct {
-	Collar                                        Collar `json:",omitempty,omitzero"`
-	SpeechMode                                    string `json:",omitempty"`
-	Species                                       string `json:",omitempty"`
+	Expedition                                    *Expedition `json:",omitempty"`
+	Collar                                        Collar      `json:",omitempty,omitzero"`
+	SpeechMode                                    string      `json:",omitempty"`
+	Species                                       string      `json:",omitempty"`
 	Palette                                       Palette
 	Scene                                         Scene
 	Personality                                   string
@@ -163,6 +168,8 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	HabitatResources                                                                                     []ResourceOffer `json:",omitempty"`
+	Travel                                                                                               *VisitorSummary `json:",omitempty"`
 	IdentifyDisplays                                                                                     int64           `json:",omitempty"`
 	Desktop                                                                                              *DesktopHabitat `json:",omitempty"`
 	Language                                                                                             string          `json:",omitempty"`

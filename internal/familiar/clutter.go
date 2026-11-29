@@ -24,7 +24,7 @@ func objectCategory(kind string) string {
 	switch {
 	case food(kind):
 		return "food"
-	case contains([]string{"component", "board", "circuit", "led", "radio", "robot"}, kind):
+	case specialResource(kind) || contains([]string{"circuit", "led", "radio", "robot", "sign"}, kind):
 		return "electronics"
 	case contains([]string{"ball", "puzzle", "cushion"}, kind):
 		return "toys"

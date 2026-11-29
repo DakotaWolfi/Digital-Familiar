@@ -202,3 +202,35 @@ func recognizeHomeRepairs(d *Durable, f *Familiar) {
 		}
 	}
 }
+
+func planCommunityDonation(d *Durable, f *Familiar, l *Life) bool {
+	if !communitySettings(d).Autonomous || !worldSettings(d).Autonomous || l.Energy < 42 || l.Session != "" || l.Cooldown["community donation"] > now() {
+		return false
+	}
+	var depot Project
+	for _, p := range d.Projects {
+		if p.Kind == "community warehouse" && isHouse(p) && !p.Hidden && storedRoom(d, p.ID) {
+			depot = p
+			break
+		}
+	}
+	if depot.ID == "" {
+		return false
+	}
+	l.Cooldown["community donation"] = now() + 180
+	var candidate Toy
+	loose := 0
+	for _, t := range d.Objects {
+		if t.Owner != "" || t.State != "available" || objectCategory(t.Kind) != "materials" || protectedObject(d, t) || !eligibleHomeMaterial(d, t, f.ID) {
+			continue
+		}
+		loose++
+		if len(contentsOf(d, t.ID)) == 0 && (candidate.ID == "" || t.ID < candidate.ID) {
+			candidate = t
+		}
+	}
+	if loose < 4 || candidate.ID == "" {
+		return false
+	}
+	return beginWork(d, f, l, candidate, depot.ID, "donate") == nil
+}

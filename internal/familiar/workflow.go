@@ -482,6 +482,8 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 		return h.toy(c)
 	case "world":
 		return h.world(c)
+	case "travel-recall":
+		return h.recallExpedition(ctx, c)
 	case "move", "set-home":
 		if _, loaded := h.activeJobs.LoadOrStore(c.ID, true); loaded {
 			return nil, errors.New("another owner operation is in progress")
@@ -573,7 +575,7 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 	return nil, errors.New("unknown resident action")
 }
 func remoteAction(a string) bool {
-	return contains([]string{"status", "fleet", "return-home", "prepare-to-leave", "evacuate", "resume", "home-availability", "config", "configure", "recover", "reserve", "unreserve", "locate"}, a)
+	return contains([]string{"status", "fleet", "return-home", "prepare-to-leave", "evacuate", "resume", "home-availability", "config", "configure", "recover", "reserve", "unreserve", "locate", "travel-host"}, a)
 }
 func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 	if c.Via != "" && c.Via != h.ID {
@@ -692,6 +694,21 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 			c.Target = h.ID
 		}
 		return nil, h.slot(ctx, c.Target, c.ID, c.Action == "reserve")
+	case "travel-host":
+		switch c.Value {
+		case "", "travel":
+			return h.travelInfo(""), nil
+		case "travel-settings", "resource-profile":
+			return h.world(c)
+		case "pause":
+			return nil, h.DB.update(func(d *Durable) error {
+				cfg := travelSettings(d)
+				cfg.Paused = c.Reserve
+				d.Travel = &cfg
+				return nil
+			})
+		}
+		return nil, errors.New("unknown travel host action")
 	case "interface-language":
 		if !contains([]string{"en", "de"}, c.Value) {
 			return nil, errors.New("choose English or German")
@@ -712,7 +729,7 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		}
 		v, ok := findHost(all, f.Home)
 		return map[string]any{"Home": f.Home, "Online": ok, "Available": ok && (s.Host.ID == f.Home || h.checkDestination(ctx, v.Host, f.ID, "return-home") == nil), "Summary": v}, nil
-	case "inspect", "engage", "object", "world", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "mind-settings", "mind-configure", "inference-diagnostics", "language-test", "chat-start", "chat-poll", "chat-cancel", "chat", "interact", "summarise", "plan", "social-dialogue":
+	case "inspect", "engage", "object", "world", "travel-recall", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "mind-settings", "mind-configure", "inference-diagnostics", "language-test", "chat-start", "chat-poll", "chat-cancel", "chat", "interact", "summarise", "plan", "social-dialogue":
 		if c.Action == "world" && c.ID == "" {
 			return h.world(c)
 		}

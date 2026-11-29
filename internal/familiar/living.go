@@ -27,11 +27,12 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
-	Improvement        *InstalledImprovement `json:",omitempty"`
-	Interior           *InteriorPlacement    `json:",omitempty"`
-	ReservedFor        string                `json:",omitempty"`
-	Condition          map[string]int        `json:",omitempty"`
-	FoundBy, CraftedBy string                `json:",omitempty"`
+	ResourceRarity, ResourceOrigin string                `json:",omitempty"`
+	Improvement                    *InstalledImprovement `json:",omitempty"`
+	Interior                       *InteriorPlacement    `json:",omitempty"`
+	ReservedFor                    string                `json:",omitempty"`
+	Condition                      map[string]int        `json:",omitempty"`
+	FoundBy, CraftedBy             string                `json:",omitempty"`
 
 	HomeProject                               bool   `json:",omitempty"`
 	IsHouse                                   bool   `json:",omitempty"`

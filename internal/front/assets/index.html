@@ -55,6 +55,12 @@
 <label>Seconds between spontaneous lines<input id="speechinterval" type="number" min="0" max="3600" value="0"></label><label><input id="savehistory" type="checkbox"> Keep recent conversation</label><button id="savemind">Save mind settings</button><details><summary>Inference diagnostics</summary><select id="diagnostic-language"><option value="">Familiar speech language</option><option value="de">Deutsch</option><option value="en">English</option></select><div class="actions"><button id="language-test">Test speech language</button><button id="refresh-diagnostic">Refresh diagnostics</button></div><output id="language-result"></output><pre id="diagnostic-output"></pre></details></details>
 <label>Destination<select id="destination"></select></label><div class="actions"><button id="move">Migrate</button><button id="sethome">Set and reserve home</button></div>
 <label>Another resident<select id="other"></select></label><div class="actions"><select id="interaction"><option>greet</option><option>chase</option><option>tag</option><option>sit</option><option>play</option><option>explore</option><option>sleep</option><option>observe</option><option>share</option></select><button id="meet">Interact</button><button id="conversation">Start a conversation</button></div>
+<details id="personal-travel"><summary>Familiar travel permissions</summary>
+<label><input type="checkbox" id="personal-travel-enabled"> Allow this familiar to travel autonomously</label>
+<label><input type="checkbox" id="personal-travel-resources"> Allow resource expeditions</label>
+<label>Allowed destinations (empty allows all trusted hosts)<select id="personal-travel-allowed" multiple size="4"></select></label>
+<button id="personal-travel-save">Save familiar travel permissions</button>
+<h3>Known habitats</h3><ul id="host-knowledge"></ul></details>
 <details id="familiarsettings"><summary>Familiar settings</summary><label>Name<input id="editname" maxlength="96"></label><button id="renamefamiliar">Rename familiar</button><label>Personality<input id="personality" maxlength="128"></label><button id="persona">Save personality</button>
 <details id="paletteeditor"><summary>Appearance editor</summary><canvas id="colourpreview" width="128" height="100" aria-label="Animated colour preview"></canvas><div id="presets" class="actions"></div><div id="palettefields"></div><label>Collar style<select id="collar-style"><option value="none">No collar</option><option value="classic">Classic collar</option><option value="studded">Studded collar</option><option value="cyber">Cyber collar</option><option value="fabric">Fabric collar</option></select></label><label>Collar tag<select id="collar-tag"><option value="none">No tag</option><option value="heart">Heart</option><option value="circle">Circle</option><option value="diamond">Diamond</option></select></label><div id="collar-fields" class="worldcoords"></div><div class="actions"><button id="resetpalette">Reset to original appearance</button><button id="cancelpalette">Cancel</button><button id="savepalette" class="primary">Save colours</button></div></details>
 <button id="deletefamiliar" class="danger">Delete Familiar…</button></details>
@@ -67,7 +73,7 @@
 <label>Object or structure<select id="worlditems"></select></label>
 <div class="worldcoords"><label>Horizontal position (0–1000)<input id="worldx" type="number" min="0" max="1000" value="700"></label><label>Vertical position (0–1000)<input id="worldy" type="number" min="0" max="1000" value="775"></label></div>
 <div class="actions"><button id="worldinspect">Inspect</button><button id="worldmove">Move</button><button id="worldlock">Lock</button><button id="worldunlock">Unlock</button><button id="worldhide">Hide</button><button id="worldshow">Show</button><button id="worldstore">Store</button><button id="worldrestore">Restore</button><button id="worldremove" class="danger">Remove…</button><button id="recycle-object">Recycle</button><label><input id="favourite-on" type="checkbox"> Favourite</label><button id="favourite-object">Save favourite</button></div>
-<label>Supply material or toy<select id="supplykind"><option>cloth</option><option>wood</option><option>cookie</option><option>biscuit</option><option>fruit</option><option>food bowl</option><option>moonberry</option><option>stone</option><option>metal</option><option>component</option><option>board</option><option>crystal</option><option>unknown</option><option>cushion</option><option>ball</option><option value="chest">Storage chest</option><option value="shelf">Storage shelf</option></select></label><button id="worldsupply">Place in world</button>
+<label>Supply material or toy<select id="supplykind"><option value="led chip">LED</option><option>cloth</option><option>wood</option><option>cookie</option><option>biscuit</option><option>fruit</option><option>food bowl</option><option>moonberry</option><option>stone</option><option>metal</option><option>component</option><option>board</option><option>crystal</option><option>unknown</option><option>cushion</option><option>ball</option><option value="chest">Storage chest</option><option value="shelf">Storage shelf</option></select></label><button id="worldsupply">Place in world</button>
 <div id="personalworld" hidden><h3>Inventory</h3><label>Personal possessions<select id="inventory"></select></label>
 <div class="actions"><button id="collectworld">Collect selected object</button><button id="carryworld">Carry</button><button id="transport">Carry to coordinates</button><button id="dropworld">Drop</button><button id="stowworld">Stow in inventory</button><button id="giveworld">Give selected object</button><button id="takeworld">Place from inventory</button><button id="giftworld">Gift to helper</button><button id="gift-offer">Carry gift to helper</button><div id="gift-offers"></div><button id="suggest">Suggest finding materials</button></div>
 <h3>Construction</h3><label>Blueprint<select id="recipe"></select></label><button id="worldbuild" class="primary">Request construction</button>
@@ -106,6 +112,29 @@
 <label>Shared building limit<input type="number" id="community-limit" min="0" max="5"></label>
 <button id="community-save">Save community settings</button><p id="community-error" role="status"></p><div id="community-buildings"></div>
 </details>
+<details id="travel-panel"><summary>Household travel and habitats</summary>
+<div class="actions"><button id="travel-pause-all">Pause autonomous travel</button><button id="travel-resume-all">Resume autonomous travel</button></div>
+<p id="travel-error" role="status"></p><h3>Residents and expeditions</h3><ul id="travel-residents"></ul>
+<h3>Trusted hosts and virtual resources</h3><ul id="travel-hosts"></ul>
+<label>Configure host<select id="travel-host"></select></label>
+<label><input type="checkbox" id="travel-enabled"> Allow autonomous departures</label>
+<label><input type="checkbox" id="travel-paused"> Pause departures and new visitors on this host</label>
+<label><input type="checkbox" id="travel-resources"> Allow resource expeditions</label>
+<label><input type="checkbox" id="travel-accept"> Accept autonomous visitors</label>
+<label><input type="checkbox" id="travel-return"> Allow automatic return</label>
+<label><input type="checkbox" id="travel-unknown-battery"> Accept visitors with unavailable battery readings</label>
+<div class="worldcoords">
+<label>Maximum autonomous visitors<input id="travel-limit" type="number" min="0" max="12"></label>
+<label>Minimum destination battery (%)<input id="travel-minimum" type="number" min="0" max="100"></label>
+<label>Expedition duration (minutes)<input id="travel-duration" type="number" min="1" max="60"></label>
+<label>Cooldown (seconds)<input id="travel-cooldown" type="number" min="30" max="86400"></label></div>
+<label>Allowed destinations (empty allows all trusted hosts)<select id="travel-allowed" multiple size="4"></select></label>
+<button id="travel-save">Save host travel settings</button>
+<details><summary>Virtual resource profile</summary>
+<label>Preset<select id="travel-preset"><option value="general">General</option><option value="computing">Computing</option><option value="electronics">Electronics</option><option value="embedded">Embedded electronics</option><option value="mobile">Mobile electronics</option></select></label>
+<button id="travel-profile-preset">Apply resource preset</button>
+<label>Resource rules<textarea id="travel-profile" rows="8" spellcheck="false"></textarea></label>
+<button id="travel-profile-save">Save resource profile</button></details></details>
 <details id="hosts"><summary>Hosts and capacity</summary><div id="devices"></div><div class="actions"><button id="pausehost">Pause new arrivals</button><button id="receivehost">Receive familiars</button></div></details>
 <details><summary>Evacuate this host</summary><label>Shutdown policy<select id="policy"><option value="ask">Ask the owner</option><option value="persist">Keep locally</option><option value="home">Return to homes</option><option value="fallback">Preferred fallback hosts</option><option value="portable">Portable devices</option><option value="sanctuary">Sanctuary</option><option value="selected">Selected destinations above</option></select></label><div class="actions"><button id="evac">Prepare shutdown</button><button id="resume">Resume admissions</button></div></details>
 <details id="network"><summary>Network diagnostics</summary><pre id="netinfo"></pre><label>Paired host<select id="netpeer"></select></label><label>Direct IP and port (optional)<input id="address" placeholder="192.168.1.24:47440" spellcheck="false"></label><div class="actions"><button id="netrefresh">Refresh diagnostics</button><button id="testpeer">Test direct connection</button><button id="copydiag">Copy redacted report</button><button id="recover">Recover transfers</button></div><textarea id="exported" rows="5" hidden readonly aria-label="Redacted diagnostic report"></textarea></details>

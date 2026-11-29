@@ -30,6 +30,7 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
+	Contributions               map[string]int    `json:",omitempty"`
 	Deferred                    *HouseImprovement `json:",omitempty"`
 	RepairAfter                 int64             `json:",omitempty"`
 	Condition                   *HouseCondition   `json:",omitempty"`
@@ -79,6 +80,10 @@ type WorldView struct {
 }
 
 var materials = map[string]string{
+	"led chip": "LED", "sensor": "Sensor", "switch": "Switch", "connector": "Connector",
+	"display component": "Display component", "processor": "Processor", "memory chip": "Memory chip",
+	"cooling component": "Cooling component", "radio component": "Radio component", "camera component": "Camera component",
+	"motor": "Motor", "magnet": "Magnet", "legacy component": "Legacy component",
 	"chest": "Storage chest", "shelf": "Storage shelf", "bench": "Workshop table",
 	"pixel":  "Pixel fragment",
 	"cookie": "Cookie", "biscuit": "Biscuit", "fruit": "Fruit", "food bowl": "Food bowl", "moonberry": "Moonberry", "rare collectible": "Rare collectible", "cloth": "Cloth",
@@ -266,6 +271,9 @@ func (h *Host) worldView(fid string) WorldView {
 		}
 		for _, p := range d.Projects {
 			p.OwnerLabel = ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter")
+			if communal(p) {
+				p.OwnerLabel = "Community"
+			}
 			p.Texture = tileTexture(p)
 			if isHouse(p) {
 				view.Maintenance[p.ID] = maintenanceStatus(d, p)
@@ -331,6 +339,9 @@ func (h *Host) world(c Command) (any, error) {
 		h.DB.view(func(d *Durable) { status = pixelStatus(d) })
 		return status, nil
 	}
+	if c.Value == "travel" {
+		return h.travelInfo(c.ID), nil
+	}
 	if c.Value == "community" {
 		return h.communityView(), nil
 	}
@@ -364,6 +375,27 @@ func (h *Host) world(c Command) (any, error) {
 			return configureCommunity(d, c.Text)
 		case "community-donate":
 			return donateCommunity(d, d.Projects[c.Other], d.Objects[c.Target].normal(h.ID), c.ID)
+		case "resource-profile":
+			v, e := configureResources(d, c)
+			result = v
+			return e
+		case "travel-settings":
+			return configureTravel(d, c.Text)
+		case "travel-personal":
+			f, ok := d.Residents[c.ID]
+			if !ok {
+				return errAbsent
+			}
+			var cfg PersonalTravel
+			if json.Unmarshal([]byte(c.Text), &cfg) != nil || !validTravelHosts(d, cfg.Allowed) {
+				return errors.New("choose trusted destination hosts")
+			}
+			writePreference(&f, travelKey, cfg)
+			if !stateFits(d.Config, f) {
+				return errors.New("travel settings exceed resident quota")
+			}
+			d.Residents[f.ID] = f
+			return nil
 		case "gift-respond":
 			return respondGift(d, c)
 		case "clutter-settings":

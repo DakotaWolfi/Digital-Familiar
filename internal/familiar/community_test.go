@@ -1,0 +1,171 @@
+package familiar
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(time.Now().Unix())
+	before := simulationClock
+	simulationClock = func() time.Time { return time.Unix(clock.Load(), 0) }
+	defer func() { simulationClock = before }()
+	h := machine(t, "Household PC", "desktop")
+	p := machine(t, "PT35 virtual electronics habitat", "portable")
+	defer h.Close()
+	defer p.Close()
+	enroll(t, h, p)
+	a, b, c, away := born(t, h, "Aster"), born(t, h, "Bramble"), born(t, h, "Cedar"), born(t, h, "Juniper")
+	locals := []Familiar{a, b, c}
+	homes := []Project{}
+	for i, f := range append(locals, away) {
+		homes = append(homes, completeHouse(t, h, f, "den", 160+i*210, 710))
+	}
+	ctx := context.Background()
+	require(t, h.move(ctx, away.ID, p.ID, "simulated visit"))
+	bench := supply(t, h, "bench", homes[1].X, 720)
+	perform(t, h, Command{Value: "house-store", Other: homes[1].ID, Target: bench.ID})
+	perform(t, h, Command{Value: "resource-profile", Name: "computing"})
+	perform(t, p, Command{Value: "resource-profile", Name: "electronics"})
+	perform(t, h, Command{Value: "community-settings", Text: `{"Autonomous":true,"Limit":1}`})
+	perform(t, h, Command{Value: "settings", Text: `{"Limit":64,"Discovery":75,"Carry":1,"Storage":24,"Autonomous":true}`})
+	perform(t, h, Command{Value: "travel-settings", Text: `{"Enabled":true,"Resources":true,"MaximumVisitors":1,"MinimumBattery":30,"DurationMinutes":5,"CooldownSeconds":60,"AutoReturn":true}`})
+	perform(t, p, Command{Value: "travel-settings", Text: `{"Accept":true,"MaximumVisitors":1,"MinimumBattery":30,"DurationMinutes":5,"CooldownSeconds":60,"AutoReturn":true}`})
+	perform(t, h, Command{Value: "travel-personal", ID: b.ID, Text: `{"Enabled":true,"Resources":true}`})
+	for _, kind := range []string{"crystal", "wood", "wood", "cloth", "stone", "stone", "metal", "component", "ball", "ball", "cookie"} {
+		supply(t, h, kind, 530, 720)
+	}
+	require(t, h.DB.update(func(d *Durable) error {
+		for i, p := range homes {
+			c := condition(p)
+			if i < len(locals) {
+				for _, part := range houseParts {
+					if _, ok := c.Parts[part]; ok {
+						c.Parts[part] = 54
+					}
+				}
+			} else {
+				c.Parts["floor"] = 55
+			}
+			p = d.Projects[p.ID]
+			p.Condition = &c
+			inside := houseSettings(p)
+			inside.Maintenance = "local"
+			inside.Visitors = "local"
+			p.House = &inside
+			d.Projects[p.ID] = p
+		}
+		for _, g := range []Familiar{b, c} {
+			logHouse(d, homes[0].ID, g.ID, "entered", "")
+		}
+		for _, f := range locals {
+			v := d.Residents[f.ID]
+			v.Schedule.Steps = 12
+			if v.ID == b.ID {
+				v.Personality = "technical curious engineer"
+			}
+			d.Residents[f.ID] = v
+		}
+		t := d.Objects[bench.ID]
+		m := installedState(t)
+		m.Condition = 48
+		t.Improvement = &m
+		d.Objects[t.ID] = t
+		return nil
+	}))
+	var departure, carried, returned, ordinary, repairs, expanded, furnished, commons, realProgress bool
+	var project string
+	var vacancyHelper string
+	for n := 0; n < 2400; n++ {
+		clock.Add(3)
+		for _, host := range []*Host{h, p} {
+			host.Probe.mu.Lock()
+			host.Probe.hw.BatteryPercent = 90
+			host.Probe.hw.MeasuredAt = now()
+			host.Probe.mu.Unlock()
+			if n%20 == 0 {
+				require(t, host.DB.update(func(d *Durable) error { advanceHouseWear(d, time.Minute); return nil }))
+			}
+			host.tick()
+		}
+		if n%5 == 0 {
+			h.advanceExpeditions(ctx)
+			p.advanceExpeditions(ctx)
+		}
+		if f, ok := p.resident(b.ID); ok {
+			departure = departure || tripOf(f).Phase == "Visiting"
+			for _, it := range inventory(f) {
+				carried = carried || it.Kind == "led chip"
+			}
+		}
+		if f, ok := h.resident(b.ID); ok {
+			returned = returned || tripOf(f).Phase == "Returned"
+		}
+		if activeCount(b.ID, h, p) != 1 {
+			t.Fatal("duplicate or missing active resident")
+		}
+		h.DB.view(func(d *Durable) {
+			all := true
+			for _, initial := range homes[:3] {
+				actual := d.Projects[initial.ID]
+				_, v := worstRepair(d, actual)
+				all = all && v > 90
+				m := maintenanceStatus(d, actual)
+				realProgress = realProgress || m.Progress > 0 && m.Progress < 100
+			}
+			repairs = repairs || all && installedState(d.Objects[bench.ID]).LastMaintenance > 0
+			expanded = expanded || condition(d.Projects[homes[0].ID]).Level > 1
+			furnished = furnished || contains(condition(d.Projects[homes[1].ID]).Features, "lighting")
+			for _, e := range houseSettings(d.Projects[homes[3].ID]).History {
+				if e.Action == "completed maintenance" {
+					vacancyHelper = e.Actor
+				}
+			}
+			for _, b := range d.Projects {
+				if communal(b) && b.Finished != 0 && len(b.Contributors) > 1 {
+					commons, project = true, b.ID
+				}
+			}
+			for _, f := range d.Residents {
+				ordinary = ordinary || contains([]string{"sleeping", "playing", "resting", "socialising"}, f.Schedule.Activity)
+			}
+			if len(d.Objects)+len(d.Projects) > worldSettings(d).Limit {
+				t.Error("world exceeded configured bounds")
+			}
+		})
+		if n >= 1200 && repairs && expanded && furnished && departure && carried && returned && commons && ordinary && realProgress && vacancyHelper != "" {
+			break
+		}
+	}
+	if !repairs || !expanded || !furnished || !departure || !carried || !returned || !commons || !ordinary || !realProgress || vacancyHelper == "" {
+		t.Fatalf("maintenance=%v expansion=%v lighting=%v trip=%v cargo=%v return=%v communal=%v ordinary=%v progress=%v vacant=%v", repairs, expanded, furnished, departure, carried, returned, commons, ordinary, realProgress, vacancyHelper != "")
+	}
+	require(t, p.move(ctx, away.ID, h.ID, "manual return from test visit"))
+	f, ok := h.resident(away.ID)
+	if !ok || f.Relationships[vacancyHelper] < 2 {
+		t.Fatal("returning resident did not recognise actual maintenance")
+	}
+	hostPath, peerPath := h.Dir, p.Dir
+	h.Close()
+	p.Close()
+	x, e := Open(hostPath)
+	require(t, e)
+	defer x.Close()
+	x.view(func(d *Durable) {
+		if len(d.Residents) != 4 || d.Projects[project].Finished == 0 || condition(d.Projects[homes[0].ID]).Level < 2 || len(d.Trips) > 0 {
+			t.Error("household progress did not survive reopening")
+		}
+	})
+	y, e := Open(peerPath)
+	require(t, e)
+	defer y.Close()
+	y.view(func(d *Durable) {
+		if len(d.Residents) != 0 || len(d.Receipts) == 0 {
+			t.Error("destination recovery state is incomplete")
+		}
+	})
+	t.Log("Unattended two-host household repaired three occupied homes and an installed bench, repaired a vacant home, expanded a residence, built a shared building with multiple contributors, performed a lighting expedition and preserved durable records.")
+}

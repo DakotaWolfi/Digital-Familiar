@@ -177,6 +177,9 @@ func startHouseWork(d *Durable, p Project, actor, goal string) error {
 	}
 	for _, v := range allHousePlans(d, p) {
 		if v.Name == goal {
+			if goal == "lighting" && specialisedLighting(d, p, d.Residents[actor]) {
+				v.Materials = map[string]int{"led chip": 1, "crystal": 1}
+			}
 			p.Improvement = &HouseImprovement{Goal: goal, Lead: actor, Need: copyState(v.Materials)}
 			d.Projects[p.ID] = p
 			logHouse(d, p.ID, actor, "planned maintenance", repairLabel(d, goal))

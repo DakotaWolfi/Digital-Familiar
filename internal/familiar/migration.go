@@ -25,6 +25,11 @@ func claimed(d *Durable) map[string]bool {
 			m[o.Transfer.Familiar.ID] = true
 		}
 	}
+	for fid := range d.Trips {
+		if d.Deletions[fid].Epoch == 0 {
+			m[fid] = true
+		}
+	}
 	return m
 }
 func limit(c Config, hw Hardware) int {
@@ -83,10 +88,12 @@ func (h *Host) Summary() Summary {
 			s.SupportedInference = append(s.SupportedInference, c.Model.Engine)
 			s.ModelReady = hw.InferenceTokensPerSecond > 0
 		}
+		visitors := visitorSummary(d)
+		s.Travel, s.HabitatResources = &visitors, visitorResources(d, "")
 		s.Objects = displayObjects(d, h.ID)
 		s.WorldPaused = worldSettings(d).Paused
 		for _, f := range d.Residents {
-			s.Residents = append(s.Residents, Resident{SpeechMode: f.mind().Speech, Species: f.mind().Species, ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Palette: PaletteOf(f), Collar: CollarOf(f)})
+			s.Residents = append(s.Residents, Resident{SpeechMode: f.mind().Speech, Species: f.mind().Species, ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Expedition: visibleTrip(f), Palette: PaletteOf(f), Collar: CollarOf(f)})
 		}
 		for id, st := range d.Staged {
 			s.Transfers = append(s.Transfers, Handover{id, st.Familiar.ID, st.Source, st.Target, "prepared"})
@@ -208,6 +215,17 @@ func (h *Host) stage(from string, t Transfer) error {
 				return errors.New("familiar is frozen at source")
 			}
 		}
+		if t.Reason == expeditionDeparture {
+			trip := tripOf(t.Familiar)
+			if trip.Origin != from || trip.Destination != h.ID || trip.Phase != "Planned" || trip.ReturnAt <= now() || len(trip.Need) != 1 || trip.Need["led chip"] != 1 {
+				return errors.New("invalid resource expedition")
+			}
+			if !suppliesAdvertised(visitorResources(d, fid), trip.Need) {
+				return errors.New("required virtual supplies are unavailable")
+			}
+		} else if t.Reason == expeditionReturn && d.Trips[fid].Destination != from {
+			return errors.New("return source differs from the expedition destination")
+		}
 		if e := budget(d, hw, fid, t.Reason); e != nil {
 			return e
 		}
@@ -246,9 +264,11 @@ func (h *Host) decide(from, tx string, commit bool) error {
 			return errors.New("missing durable prepare")
 		}
 		f := arrival(t)
-		recognizeHomeRepairs(d, &f)
-		if !stateFits(d.Config, f) {
-			f = arrival(t)
+		noteExpeditionArrival(d, &f, t, h.ID)
+		updated := copyState(f)
+		recognizeHomeRepairs(d, &updated)
+		if stateFits(d.Config, updated) {
+			f = updated
 		}
 		d.Residents[f.ID] = f
 		d.Seen[f.ID] = f.Epoch
@@ -264,6 +284,9 @@ func (h *Host) decide(from, tx string, commit bool) error {
 	})
 }
 func rollback(d *Durable, tx string, o Outbox) {
+	if o.Transfer.Reason == expeditionDeparture {
+		delete(d.Trips, o.Transfer.Familiar.ID)
+	}
 	d.Residents[o.Transfer.Familiar.ID] = o.Transfer.Familiar
 	o.Phase = "cancelled"
 	o.Transfer.Familiar = Familiar{ID: o.Transfer.Familiar.ID}
@@ -276,6 +299,9 @@ func (h *Host) checkFault(point, tx string) error {
 	return nil
 }
 func (h *Host) move(ctx context.Context, fid, to, reason string) error {
+	return h.moveExpedition(ctx, fid, to, reason, nil)
+}
+func (h *Host) moveExpedition(ctx context.Context, fid, to, reason string, trip *Expedition) error {
 	if to == h.ID {
 		var ok bool
 		h.DB.view(func(d *Durable) { _, ok = d.Residents[fid] })
@@ -313,6 +339,22 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 		if (reason == "home" || reason == "return-home") && f.Home != to {
 			return errors.New("designated home changed before handover")
 		}
+		if reason == expeditionDeparture {
+			if trip == nil || !readyToDepart(d, f, *trip) || h.residentHeld(fid) {
+				return errors.New("expedition is no longer eligible")
+			}
+			writePreference(&f, expeditionKey, *trip)
+			if !stateFits(d.Config, f) {
+				return errors.New("expedition would exceed the state quota")
+			}
+			if d.Trips == nil {
+				d.Trips = map[string]Expedition{}
+			}
+			d.Trips[fid] = *trip
+		}
+		if reason == expeditionReturn && (!travelSettings(d).AutoReturn || tripOf(f).Origin != to || h.residentHeld(fid)) {
+			return errors.New("automatic return is paused")
+		}
 		h.desktopHolds.Delete(fid)
 		cancelDialogue(d, fid)
 		leaveHouse(d, fid)
@@ -333,6 +375,9 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 	if e == nil {
 		e = h.checkFault("after-prepare", t.ID)
 	}
+	if e == nil && (reason == expeditionDeparture || reason == expeditionReturn) {
+		e = h.checkDestination(ctx, p, fid, reason)
+	}
 	if e != nil {
 		re := h.DB.update(func(d *Durable) error {
 			o := d.Out[t.ID]
@@ -348,10 +393,24 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 		_ = h.settle(ctx, t.ID)
 		return e
 	}
+	paused := false
 	if e = h.DB.update(func(d *Durable) error {
 		o, ok := d.Out[t.ID]
 		if !ok || o.Phase != "offering" {
 			return errors.New("source phase changed")
+		}
+		if reason == expeditionDeparture {
+			cfg := travelSettings(d)
+			if !cfg.Enabled || cfg.Paused || !cfg.Resources || !allowedDestination(cfg.Allowed, to) || worldSettings(d).Paused {
+				paused = true
+				rollback(d, t.ID, o)
+				return nil
+			}
+		}
+		if reason == expeditionReturn && !travelSettings(d).AutoReturn {
+			paused = true
+			rollback(d, t.ID, o)
+			return nil
 		}
 		o.Phase = "released"
 		d.Out[t.ID] = o
@@ -369,6 +428,10 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 		return nil
 	}); e != nil {
 		return e
+	}
+	if paused {
+		_ = h.settle(ctx, t.ID)
+		return errors.New("autonomous travel permissions changed before release")
 	}
 	h.recordStage(fid, h.ID, to, "Transferring ownership")
 	if e = h.checkFault("after-release", t.ID); e != nil {
@@ -444,6 +507,9 @@ func (h *Host) Recover(ctx context.Context) {
 }
 
 func budget(d *Durable, hw Hardware, id, reason string) error {
+	if err := travelAdmit(d, hw, id, reason); err != nil {
+		return err
+	}
 	if reason == "leave" && (d.Config.Role == "collar" || d.Config.Role == "portable") && hw.BatteryPercent < 0 && (hw.Charging == nil || !*hw.Charging) {
 		return errors.New("travel device power reading unavailable")
 	}

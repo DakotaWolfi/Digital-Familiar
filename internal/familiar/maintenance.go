@@ -197,6 +197,9 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 				continue
 			}
 		}
+		if feature == "lighting" && specialisedLighting(d, p, f) && hasImprovementMaterials(d, p, f.ID, map[string]int{"crystal": 1}) {
+			return "lighting"
+		}
 		if hasImprovementMaterials(d, p, f.ID, furnishingPlans[feature]) {
 			return feature
 		}
@@ -205,8 +208,17 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 }
 
 func startRepairSearch(d *Durable, p Project, f *Familiar, l *Life, missing []string) bool {
+	var local []string
+	for _, kind := range missing {
+		if !expeditionResource(kind) || resourceProfile(d).Rules[kind].Capacity > 0 {
+			local = append(local, kind)
+		}
+	}
+	if len(local) == 0 {
+		return false
+	}
 	key := seedOf(f.ID, now())
-	kind := missing[key%uint32(len(missing))]
+	kind := local[key%uint32(len(local))]
 	if !canCreateObject(d, kind) && repairSpaceCandidate(d, kind) == "" {
 		l.Cooldown["house supply"] = now() + 45
 		return false
@@ -279,8 +291,17 @@ func tickRepairSearch(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		logHouse(d, p.ID, f.ID, "recycled", d.Objects[recycle].Name)
 		delete(d.Objects, recycle)
 	}
-	t := Toy{ID: id(), Kind: w.Source, Discovered: now(), Created: now(), FoundBy: f.Name, X: w.X, Y: w.Y}.normal(host)
-	d.Objects[t.ID] = t
+	var t Toy
+	if expeditionResource(w.Source) {
+		var ok bool
+		t, ok = resourceDraw(d, w.Source, [2]int{w.X, w.Y}, host, f.Name)
+		if !ok {
+			return
+		}
+	} else {
+		t = Toy{ID: id(), Kind: w.Source, Discovered: now(), Created: now(), FoundBy: f.Name, X: w.X, Y: w.Y}.normal(host)
+		d.Objects[t.ID] = t
+	}
 	f.remember("discovery", "Found "+t.Name+" for "+p.Name+".", t.ID, "private")
 	if startMaterial(d, p, f, t, false) == nil {
 		*l = f.life()
