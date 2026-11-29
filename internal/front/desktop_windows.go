@@ -86,6 +86,7 @@ type bitmap struct {
 	Used, Important    uint32
 }
 type prefs struct {
+	presentation
 	TextMode                                   string
 	Movement                                   float64
 	Companions, ClickThrough, Top, Quiet, Look bool
@@ -111,6 +112,7 @@ type choice struct {
 	host familiar.Peer
 }
 type result struct {
+	scene       *familiar.Summary
 	newUpdate   string
 	pet, speech string
 	fleet       *familiar.Fleet
@@ -121,6 +123,8 @@ type result struct {
 	refresh     bool
 }
 type desk struct {
+	pen                           uintptr
+	drag                          toyDrag
 	lastUpdateCheck               time.Time
 	notifiedUpdate                string
 	toys                          map[uintptr]familiar.Toy
@@ -174,6 +178,7 @@ func (d *desk) configureMain() {
 	d.button("Shut down PC…", 106, 166, 132, 155)
 	d.button("Companion options", 107, 329, 132, 249)
 	d.button("About", 229, 18, 225, 100)
+	d.button("Virtual workspace", 238, 128, 225, 153)
 	d.status = d.control("STATIC", "Finding residents…", 0, 18, 175, 558, 45, 0)
 }
 func (d *desk) post(r result) {
@@ -272,6 +277,41 @@ func (d *desk) action(id int) {
 		d.settings.TextMode = []string{"always", "changes", "hover", "speech", "hidden"}[id-220]
 	case 225, 226, 227:
 		d.settings.Movement = []float64{.55, 1, 1.6}[id-225]
+	case 230, 231, 232:
+		d.settings.Mode = map[int]string{230: "free", 231: "pen", 232: "hidden"}[id]
+		d.settings.Companions = true
+		d.settings.Quiet = false
+		d.settings.QuietUntil = 0
+	case 233:
+		if d.settings.QuietUntil > time.Now().Unix() {
+			d.settings.QuietUntil = 0
+		} else {
+			d.settings.QuietUntil = time.Now().Add(10 * time.Minute).Unix()
+		}
+	case 234:
+		d.settings.EditObjects = !d.settings.EditObjects
+		if d.settings.EditObjects {
+			setText(d.status, "Edit mode: drag or right-click virtual objects.")
+		} else {
+			setText(d.status, "World objects pass clicks through.")
+		}
+	case 235:
+		if s := d.selected(); s != nil {
+			d.togglePet(s.f.ID)
+		}
+		return
+	case 236:
+		d.settings.HiddenFamiliars = nil
+	case 237:
+		value := "pause-world"
+		if d.local.WorldPaused {
+			value = "resume-world"
+		}
+		d.worldCommand(familiar.Command{Value: value})
+		return
+	case 238:
+		d.webPage("", "world=1")
+		return
 	case 229:
 		d.webPage("", "about=1")
 		return
@@ -376,7 +416,23 @@ func (d *desk) popup(tray bool) {
 	}
 	add(229, "About Digital Familiar…", false)
 	add(228, "Network diagnostics and host controls…", false)
-	add(201, "Desktop companions", p.Companions)
+	add(230, "Free roam", d.mode() == "free")
+	add(231, "Confined pen", d.mode() == "pen")
+	add(232, "Hide desktop world", d.mode() == "hidden")
+	label := "Quiet for 10 minutes"
+	if d.mode() == "quiet" {
+		label = "End temporary quiet"
+	}
+	add(233, label, d.mode() == "quiet")
+	add(234, "Edit virtual objects", p.EditObjects)
+	add(235, "Show or hide selected familiar", false)
+	add(236, "Show all familiars", false)
+	if d.local.WorldPaused {
+		add(237, "Resume simulation", false)
+	} else {
+		add(237, "Pause simulation", false)
+	}
+	add(238, "Virtual workspace and inventory…", false)
 	add(202, "Click through", p.ClickThrough)
 	add(203, "Always on top", p.Top)
 	add(204, "Distraction-free", p.Quiet)
@@ -399,7 +455,7 @@ func (d *desk) popup(tray bool) {
 	}
 }
 func (d *desk) balloon(s string) {
-	if d.settings.Quiet {
+	if d.mode() == "quiet" || d.settings.Quiet {
 		return
 	}
 	d.tray.Flags = 16
@@ -521,6 +577,9 @@ var monitorCB = syscall.NewCallback(func(mon, dc, rc, data uintptr) uintptr {
 })
 
 func (d *desk) syncPets() {
+	d.updatePen()
+	mode := d.mode()
+	visible := mode == "free" || mode == "pen"
 	d.syncToys()
 	have := map[string]bool{}
 	retired := map[string]bool{}
@@ -528,7 +587,7 @@ func (d *desk) syncPets() {
 		retired[marker.ID] = true
 	}
 	for _, p := range d.pets {
-		if retired[p.f.ID] {
+		if retired[p.f.ID] || d.settings.HiddenFamiliars[p.f.ID] {
 			d.removePet(p)
 			continue
 		}
@@ -544,7 +603,7 @@ func (d *desk) syncPets() {
 				break
 			}
 		}
-		if !found && d.settings.Companions && !d.settings.Quiet && p.leaving.IsZero() {
+		if !found && visible && p.leaving.IsZero() {
 			seen := d.local.Outgoing[p.f.ID] != ""
 			for _, e := range d.local.Stages {
 				if e.Familiar == p.f.ID && e.Source == d.local.Host.ID && e.Stage == "Transferring ownership" && time.Now().UnixMilli()-e.At < 6000 {
@@ -558,20 +617,25 @@ func (d *desk) syncPets() {
 				continue
 			}
 		}
-		if !found || !d.settings.Companions || d.settings.Quiet {
+		if !found || !visible {
 			d.removePet(p)
 		} else {
 			have[p.f.ID] = true
 		}
 	}
-	if !d.settings.Companions || d.settings.Quiet {
+	if !visible {
+		return
+	}
+	areas := d.areas()
+	if len(areas) == 0 {
 		return
 	}
 	for i, f := range d.local.Residents {
-		if have[f.ID] {
+		if have[f.ID] || d.settings.HiddenFamiliars[f.ID] {
 			continue
 		}
-		r := d.monitors[i%len(d.monitors)]
+		a := areas[i%len(areas)]
+		r := rect{int32(a.Left), int32(a.Top), int32(a.Right), int32(a.Bottom)}
 		x := int(r.L) + 16 + (i*140)%max(1, int(r.R-r.L)-160)
 		ex := uintptr(0x08080080)
 		if d.settings.ClickThrough {
@@ -580,11 +644,11 @@ func (d *desk) syncPets() {
 		if d.settings.Top {
 			ex |= 8
 		}
-		win := api(user, "CreateWindowExW", ex, ptr(u("Familiar.Pet")), ptr(u(f.Name)), 0x80000000, uintptr(x), uintptr(r.B-100), 156, 100, 0, 0, d.instance, 0)
+		win := api(user, "CreateWindowExW", ex, ptr(u("Familiar.Pet")), ptr(u(f.Name)), 0x80000000, uintptr(x), uintptr(r.B-100), 156, 100, d.penOwner(), 0, d.instance, 0)
 		if win == 0 {
 			continue
 		}
-		p := &companion{f: f, win: win, size: 80, motion: motion{Pos: spot{float64(x), float64(r.B - 80)}, Monitor: i % len(d.monitors), FaceRight: true}}
+		p := &companion{f: f, win: win, size: 80, motion: motion{Pos: spot{float64(x), float64(r.B - 80)}, Monitor: i % len(areas), FaceRight: true}}
 		d.pets[win] = p
 		p.bubble = api(user, "CreateWindowExW", ex|0x20, ptr(u("Familiar.Bubble")), 0, 0x80000000, 0, 0, 1, 1, win, 0, d.instance, 0)
 		if p.bubble != 0 {
@@ -599,17 +663,15 @@ func (d *desk) syncPets() {
 var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 	d := app
 	if d != nil {
+		if v, ok := d.penMessage(hwnd, m); ok {
+			return v
+		}
 		if t, ok := d.toys[hwnd]; ok {
-			switch m {
-			case 0xf:
-				paintToy(hwnd, t.Kind)
-				return 0
-			case 0x84:
-				return ^uintptr(0)
-			case 0x21:
-				return 3
+			if v, handled := d.toyMessage(hwnd, m, l, t); handled {
+				return v
 			}
 		}
+
 		if p := d.bubbles[hwnd]; p != nil {
 			switch m {
 			case 0xf:
@@ -658,7 +720,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 		if hwnd == d.main && hwnd != 0 {
 			switch m {
 			case 0x111:
-				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 229)) {
+				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 238)) {
 					d.action(int(w & 0xffff))
 				}
 				return 0
@@ -667,6 +729,10 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 				return 0
 			case 0x7e, 0x1a:
 				d.screens()
+				if d.pen != 0 {
+					api(user, "ShowWindow", d.pen, 0)
+				}
+				d.syncPets()
 				return 0
 			case 0x11:
 				if !d.sessionEnding {
@@ -686,6 +752,12 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 			case ownerMsg:
 				select {
 				case r := <-d.ch:
+					if r.scene != nil {
+						d.local = *r.scene
+						d.syncPets()
+						d.timer()
+						return 0
+					}
 					if r.newUpdate != "" && r.newUpdate != d.notifiedUpdate {
 						d.notifiedUpdate = r.newUpdate
 						d.balloon("Digital Familiar " + r.newUpdate + " is available. Open About.")
@@ -733,7 +805,7 @@ func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 	}
 	d.instance = api(kernel, "GetModuleHandleW", 0)
 	d.screens()
-	for _, name := range []string{"Familiar.Main", "Familiar.Pet", "Familiar.Bubble", "Familiar.Object"} {
+	for _, name := range []string{"Familiar.Main", "Familiar.Pet", "Familiar.Bubble", "Familiar.Object", "Familiar.Pen"} {
 		cl := wc{Style: 8, Proc: windowCB, Instance: d.instance, Cursor: api(user, "LoadCursorW", 0, 32512), Icon: api(user, "LoadIconW", 0, 32512), Background: 6, Name: u(name)}
 		cl.Size = uint32(unsafe.Sizeof(cl))
 		if api(user, "RegisterClassExW", ptr(&cl)) == 0 {

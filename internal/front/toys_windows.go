@@ -2,20 +2,47 @@
 
 package front
 
-import "collar.pet/familiar/internal/familiar"
+import (
+	"collar.pet/familiar/internal/familiar"
+	"fmt"
+	"math"
+)
 
-// Virtual objects have no OS file representation. The overlay never accepts input.
+type toyDrag struct {
+	Win    uintptr
+	Offset point
+	Pos    spot
+}
+
+func (d *desk) penOwner() uintptr {
+	if d.mode() == "pen" {
+		return d.pen
+	}
+	return 0
+}
+func (d *desk) toySize(win uintptr, t familiar.Toy) int {
+	n := max(18, scalePet(win)*3/10)
+	if t.Structure {
+		n *= 3
+	}
+	return n
+}
 func (d *desk) syncToys() {
-	enabled := d.settings.Companions && !d.settings.Quiet && len(d.local.Residents) > 0 && len(d.monitors) > 0
 	active := map[string]familiar.Toy{}
-	if enabled {
+	if d.mode() == "free" || d.mode() == "pen" {
 		for _, t := range d.local.Objects {
-			active[t.ID] = t
+			if !t.Hidden && t.State != "stored" && t.State != "carried" {
+				active[t.ID] = t
+			}
 		}
 	}
 	for win, old := range d.toys {
 		t, ok := active[old.ID]
 		if !ok {
+			if d.drag.Win == win {
+				d.drag = toyDrag{}
+				api(user, "ReleaseCapture")
+			}
 			delete(d.toys, win)
 			api(user, "DestroyWindow", win)
 			continue
@@ -24,7 +51,7 @@ func (d *desk) syncToys() {
 		delete(active, t.ID)
 	}
 	for _, t := range active {
-		win := api(user, "CreateWindowExW", 0x080800a0, ptr(u("Familiar.Object")), ptr(u(t.Kind)), 0x80000000, 0, 0, 24, 24, 0, 0, d.instance, 0)
+		win := api(user, "CreateWindowExW", 0x080800a0, ptr(u("Familiar.Object")), ptr(u(t.Name)), 0x80000000, 0, 0, 24, 24, d.penOwner(), 0, d.instance, 0)
 		if win == 0 {
 			continue
 		}
@@ -34,58 +61,240 @@ func (d *desk) syncToys() {
 	}
 }
 func (d *desk) placeToy(win uintptr, t familiar.Toy) {
-	r := d.monitors[0]
-	size := max(16, scalePet(win)*3/10)
-	x := int(r.L) + t.X*(int(r.R-r.L)-size)/1000
-	y := int(r.T) + t.Y*(int(r.B-r.T)-size)/1000
-	z := ^uintptr(1) // HWND_NOTOPMOST
+	areas := d.areas()
+	if len(areas) == 0 {
+		return
+	}
+	a := areas[0]
+	size := d.toySize(win, t)
+	size = min(size, int(min(a.Right-a.Left, a.Bottom-a.Top)))
+	if size < 1 {
+		return
+	}
+	p := a.point(t.X, t.Y, float64(size))
+	if d.drag.Win == win {
+		p = a.clamp(d.drag.Pos, float64(size))
+	}
+	z := ^uintptr(1)
+	flags := uintptr(0x08080080)
 	if d.settings.Top {
 		z = ^uintptr(0)
+		flags |= 8
 	}
-	api(user, "SetWindowPos", win, z, uintptr(x), uintptr(y), uintptr(size), uintptr(size), 0x50)
+	if !d.settings.EditObjects {
+		flags |= 0x20
+	}
+	api(user, "SetWindowLongPtrW", win, ^uintptr(19), flags)
+	api(user, "SetWindowLongPtrW", win, ^uintptr(7), d.penOwner())
+	api(user, "SetWindowPos", win, z, uintptr(int(p.X)), uintptr(int(p.Y)), uintptr(size), uintptr(size), 0x50)
+	if old := d.toys[win]; old != t {
+		setText(win, t.Name)
+		api(user, "InvalidateRect", win, 0, 0)
+	}
 	d.toys[win] = t
 }
-func paintToy(win uintptr, kind string) {
-	var ps paint
-	dc := api(user, "BeginPaint", win, ptr(&ps))
-	defer api(user, "EndPaint", win, ptr(&ps))
-	var box rect
-	api(user, "GetClientRect", win, ptr(&box))
-	fill(dc, box, 0xff00ff)
-	colors := map[string]uintptr{"ball": 0x5275d1, "component": 0x699154, "puzzle": 0xa37895, "cushion": 0x84acce, "treat": 0x6195be}
-	s := box.R
-	block := func(x, y, w, h int32, c uintptr) {
-		fill(dc, rect{x * s / 16, y * s / 16, (x + w) * s / 16, (y + h) * s / 16}, c)
+
+func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
+	switch m {
+	case 0xf:
+		var ps paint
+		dc := api(user, "BeginPaint", win, ptr(&ps))
+		var box rect
+		api(user, "GetClientRect", win, ptr(&box))
+		fill(dc, box, 0xff00ff)
+		paintObject(dc, box, t)
+		api(user, "EndPaint", win, ptr(&ps))
+		return 0, true
+	case 0x84:
+		if !d.settings.EditObjects {
+			return ^uintptr(0), true
+		}
+		return 1, true // The layered colour key also passes transparent pixels through.
+	case 0x21:
+		return 3, true
+	case 0x201:
+		if !d.settings.EditObjects {
+			return 0, true
+		}
+		setText(d.status, t.Name+" selected. Right-click for object actions.")
+		if t.Locked || t.Actor != "" {
+			return 0, true
+		}
+		var rc rect
+		var cursor point
+		api(user, "GetWindowRect", win, ptr(&rc))
+		api(user, "GetCursorPos", ptr(&cursor))
+		d.drag = toyDrag{win, point{cursor.X - rc.L, cursor.Y - rc.T}, spot{float64(rc.L), float64(rc.T)}}
+		api(user, "SetCapture", win)
+		return 0, true
+	case 0x200:
+		if d.drag.Win == win {
+			var p point
+			api(user, "GetCursorPos", ptr(&p))
+			d.drag.Pos = spot{float64(p.X - d.drag.Offset.X), float64(p.Y - d.drag.Offset.Y)}
+			d.placeToy(win, t)
+		}
+		return 0, true
+	case 0x202:
+		if d.drag.Win != win {
+			return 0, true
+		}
+		from := d.drag.Pos
+		d.drag = toyDrag{}
+		api(user, "ReleaseCapture")
+		areas := d.areas()
+		if len(areas) == 0 {
+			return 0, true
+		}
+		a := areas[0]
+		sz := float64(d.toySize(win, t))
+		p := a.clamp(from, sz)
+		t.X = int(math.Round((p.X - a.Left) * 1000 / max(1, a.Right-a.Left-sz)))
+		t.Y = int(math.Round((p.Y - a.Top) * 1000 / max(1, a.Bottom-a.Top-sz)))
+		d.placeToy(win, t)
+		d.worldCommand(familiar.Command{Value: "move", Other: t.ID, X: t.X, Y: t.Y})
+		return 0, true
+	case 0x215:
+		if d.drag.Win == win {
+			d.drag = toyDrag{}
+			d.placeToy(win, t)
+		}
+		return 0, true
+	case 0x203:
+		if d.settings.EditObjects {
+			d.inspectToy(t)
+		}
+		return 0, true
+	case 0x205:
+		if d.settings.EditObjects {
+			d.toyMenu(t)
+		}
+		return 0, true
 	}
-	body := colors[kind]
-	switch kind {
+	return 0, false
+}
+func (d *desk) inspectToy(t familiar.Toy) {
+	text := fmt.Sprintf("%s\n%s. World position %d × %d.\n", t.Name, t.State, t.X, t.Y)
+	if t.Structure {
+		text += fmt.Sprintf("Construction progress %d%%.", t.Progress)
+	} else if t.Material != "" {
+		text += "Material: " + t.Material + "."
+	}
+	if t.Locked {
+		text += "\nLocked in place."
+	}
+	api(user, "MessageBoxW", d.main, ptr(u(text)), ptr(u("Inspect virtual object")), 0x40)
+}
+func (d *desk) toyMenu(t familiar.Toy) {
+	m := api(user, "CreatePopupMenu")
+	defer api(user, "DestroyMenu", m)
+	lock := "Lock in place"
+	action := "lock"
+	if t.Locked {
+		lock = "Unlock"
+		action = "unlock"
+	}
+	for i, s := range []string{"Inspect", lock, "Hide from view", "Store object", "Remove virtual object…", "Open workspace…"} {
+		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(s)))
+	}
+	var p point
+	api(user, "GetCursorPos", ptr(&p))
+	switch api(user, "TrackPopupMenu", m, 0x102, uintptr(p.X), uintptr(p.Y), 0, d.main, 0) {
+	case 1:
+		d.inspectToy(t)
+	case 2:
+		d.worldCommand(familiar.Command{Value: action, Other: t.ID})
+	case 3:
+		d.worldCommand(familiar.Command{Value: "hide", Other: t.ID})
+	case 4:
+		d.worldCommand(familiar.Command{Value: "store", Other: t.ID})
+	case 5:
+		if api(user, "MessageBoxW", d.main, ptr(u("Remove "+t.Name+" from the virtual world?")), ptr(u("Remove virtual object")), 0x124) == 6 {
+			d.worldCommand(familiar.Command{Value: "remove", Other: t.ID, Text: "remove virtual object"})
+		}
+	case 6:
+		d.webPage("", "world=1")
+	}
+}
+
+func paintObject(dc uintptr, box rect, t familiar.Toy) {
+	s := box.R - box.L
+	block := func(x, y, w, h int32, c uintptr) {
+		fill(dc, rect{box.L + x*s/16, box.T + y*s/16, box.L + (x+w)*s/16, box.T + (y+h)*s/16}, c)
+	}
+	colors := map[string]uintptr{
+		"ball": 0x5275d1, "component": 0x699154, "puzzle": 0xa37895, "cushion": 0x84acce, "treat": 0x6195be,
+		"wood": 0x4d83a6, "stone": 0x869392, "metal": 0xb6aaa0, "board": 0x609d67, "crystal": 0xbca473,
+		"unknown": 0x668096, "decoration": 0xca9180, "led": 0x73db92, "radio": 0x7f7880, "robot": 0x92a9a7, "sign": 0x98ccdf, "circuit": 0x6b9650,
+	}
+	body := colors[t.Kind]
+	if body == 0 {
+		body = 0x799989
+	}
+	if t.Structure {
+		switch t.Kind {
+		case "den", "shelter":
+			for y := int32(1); y < 8; y++ {
+				block(8-y, y, 2*y, 1, 0x526b83)
+			}
+			block(2, 8, 12, 7, 0x689fc1)
+			block(6, 10, 4, 5, 0x293b47)
+		case "workbench":
+			block(1, 7, 14, 2, 0x609b9c)
+			block(2, 9, 2, 6, 0x5b797f)
+			block(12, 9, 2, 6, 0x5b797f)
+			block(4, 4, 8, 3, 0x769974)
+		case "bed":
+			block(1, 8, 14, 5, 0x8da4c3)
+			block(2, 7, 4, 4, 0xcee7e4)
+			block(1, 12, 13, 2, 0x586e89)
+		case "chest":
+			block(2, 6, 12, 8, 0x618caa)
+			block(2, 8, 12, 1, 0x37566e)
+			block(7, 8, 2, 3, 0x80cddf)
+		default:
+			block(3, 11, 10, 3, 0x8a988d)
+			block(6, 6, 4, 5, body)
+			block(7, 4, 2, 2, 0xccad8a)
+		}
+		if t.Progress < 100 {
+			block(2, 13, 12, 2, 0x354c52)
+			block(2, 13, max(1, 12*int32(t.Progress)/100), 2, 0x82daac)
+			if t.Progress < 30 {
+				block(3, 8, 1, 4, 0x82aeb9)
+				block(12, 8, 1, 4, 0x82aeb9)
+			}
+		}
+		return
+	}
+	switch t.Kind {
 	case "ball":
 		br := api(gdi, "CreateSolidBrush", body)
 		old := api(gdi, "SelectObject", dc, br)
-		api(gdi, "Ellipse", dc, 2, 2, uintptr(s-2), uintptr(s-2))
+		api(gdi, "Ellipse", dc, uintptr(box.L+2), uintptr(box.T+2), uintptr(box.R-2), uintptr(box.B-2))
 		api(gdi, "SelectObject", dc, old)
 		api(gdi, "DeleteObject", br)
 		block(5, 4, 3, 2, 0xcfe7fc)
-	case "component":
+	case "component", "board", "circuit", "radio":
 		for x := int32(2); x < 15; x += 4 {
 			block(x, 3, 1, 10, 0xa0ada4)
 		}
 		block(1, 5, 14, 6, body)
 		block(5, 6, 5, 3, 0x374839)
-	case "puzzle":
-		block(3, 4, 9, 9, body)
-		block(6, 2, 3, 4, body)
-		block(11, 7, 3, 3, body)
-		block(3, 7, 3, 3, 0xff00ff)
 	case "cushion":
 		block(1, 7, 14, 6, body)
 		block(3, 5, 10, 3, body)
 		block(3, 11, 10, 1, 0x6988a1)
-	case "treat":
-		block(4, 6, 8, 4, body)
-		block(2, 4, 3, 4, body)
-		block(2, 9, 3, 3, body)
-		block(11, 4, 3, 4, body)
-		block(11, 9, 3, 3, body)
+	case "crystal", "led", "sign":
+		block(4, 5, 8, 7, body)
+		block(6, 3, 4, 3, body)
+		block(6, 5, 2, 5, 0xe2edcf)
+	default:
+		block(2, 6, 12, 7, body)
+		block(4, 4, 8, 2, body)
+		block(4, 7, 5, 1, 0xd4dacf)
+	}
+	if t.Locked {
+		block(11, 2, 3, 4, 0x72cfe7)
 	}
 }

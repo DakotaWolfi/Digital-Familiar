@@ -29,7 +29,7 @@ func Web() http.Handler {
 			fmt.Fprint(w, legal.License, "\n", legal.ThirdParty)
 		case "/palette.png":
 			paletteImage(w, r)
-		case "/", "/custom.js", "/about.js", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js":
+		case "/", "/world.js", "/custom.js", "/about.js", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)

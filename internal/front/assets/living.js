@@ -25,12 +25,13 @@ window.updateLiving=async function(f,source){
  }
  inspected=v;selectedPet=f.ID;
  showVitals(v,source); $('spot').value=v.Life.Location||'home';
- const toys=$('objects'),oldToy=toys.value;toys.replaceChildren();for(const toy of v.Objects||[])option(toys,toy.ID,toy.Kind);
+ const toys=$('objects'),oldToy=toys.value;toys.replaceChildren();for(const toy of v.Objects||[])if(!toy.Structure&&!toy.Hidden&&toy.State!=='stored'&&toy.State!=='carried')option(toys,toy.ID,toy.Kind);
  if([...toys.options].some(o=>o.value===oldToy))toys.value=oldToy;
  const dest=$('destination'),old=dest.dataset.choice;const ds=await call('destinations',{ID:f.ID});
  dest.replaceChildren();for(const d of ds||[]){option(dest,d.Host.ID,d.Host.Name+' · '+d.Detail);dest.lastChild.disabled=!d.Available}
  if([...dest.options].some(o=>o.value===old&&!o.disabled))dest.value=old;else{const first=[...dest.options].find(o=>!o.disabled);dest.value=first?.value||''}
  dest.onchange=()=>{dest.dataset.choice=dest.value};$('move').disabled=!dest.value;
+ if($('worldview')?.open)window.workspace?.().catch(()=>{});
  if(!frameID)frameID=requestAnimationFrame(drawHabitat);
 };
 function showVitals(v,source){
@@ -57,25 +58,28 @@ function drawHabitat(ts){
  for(const [base,ampl,color] of [[109,18,'#a6c6b9'],[138,12,'#83a99b'],[166,5,'#587e70']]){
   c.fillStyle=color;c.beginPath();c.moveTo(0,h);for(let x=0;x<=w+8;x+=8)c.lineTo(x,base+Math.sin(x/79+base)*ampl+Math.cos(x/44)*ampl*.4);c.lineTo(w,h);c.fill();
  }
- for(const toy of inspected.Objects||[])drawToy(c,toy,w,h);
+ for(const toy of inspected.Objects||[])window.drawWorldObject?.(c,toy,12+toy.X/1000*(w-24),18+toy.Y/1000*(h-40),ts);
  if(pointMode){c.strokeStyle='#fdfbed';c.lineWidth=2;c.strokeRect(w*keyboardPoint.x/1000-6,h*keyboardPoint.y/1000-6,12,12)}
  if(!spriteMeta||!atlas.complete)return;
  const residents=inspected.LocalResidents||[], me=residents.find(r=>r.ID===focus);if(!me)return;
  const partner=residents.find(r=>r.ID===me.Scene?.Partner&&r.Scene?.Session===me.Scene?.Session);
- const visible=partner?[me,partner]:[me];
+ const visible=partner?[me,partner,...residents.filter(r=>r.ID!==me.ID&&r.ID!==partner.ID)]:[me,...residents.filter(r=>r.ID!==me.ID)];
  for(const r of visible){
    if(!motions.has(r.ID))motions.set(r.ID,{x:.2+(parseInt(r.ID.slice(0,3),16)%60)/100,y:.88,right:true,next:0,activity:'',pose:'',since:t});
  }
  const previous=new Map(visible.map(r=>[r.ID,{...motions.get(r.ID)}]));
  for(const r of visible){
    const m=motions.get(r.ID),scene=r.Scene||{};
-   if(m.activity!==r.Activity){m.activity=r.Activity;m.next=0;m.tx=m.x;m.ty=m.y}
+   if(m.activity!==r.Activity||m.work!==scene.Work){m.activity=r.Activity;m.work=scene.Work;m.next=0;m.tx=m.x;m.ty=m.y;m.arrived=false;}
    let move=false;
-   let state=spriteMeta.aliases[r.Activity]||r.Activity;
+   let state=({'collecting':'walking','carrying':'walking','building':'playing','inspecting object':'thinking'})[r.Activity]||spriteMeta.aliases[r.Activity]||r.Activity;
    if((state==='standing'||!spriteMeta.states[state])&&spriteMeta.states[r.Emotion])state=r.Emotion;
    if(!spriteMeta.states[state])state='standing';
    const other=previous.get(scene.Partner);
-   if(other&&scene.Session&&!['sleeping','resting','sitting','recalling a memory'].includes(r.Activity)){ if(r.Activity==='approaching')state='walking';
+   if(scene.HasTarget){
+     m.tx=scene.X/1000;m.ty=.49+(scene.Y/1000)*.46;
+     move=['collecting','carrying','settling'].includes(r.Activity);
+   } else if(other&&scene.Session&&!['sleeping','resting','sitting','recalling a memory'].includes(r.Activity)){ if(r.Activity==='approaching')state='walking';
      const side=r.ID<scene.Partner?-1:1;
      m.tx=other.x+side*.15;m.ty=other.y;move=true;
      if(['playing','exploring'].includes(r.Activity)&&(side===-1)===(Math.floor(t/5)%2===0)){m.tx=Math.floor(t/5)%2?.77:.23;m.ty=.9}
@@ -89,13 +93,13 @@ function drawHabitat(ts){
      else if(t>=m.next){m.tx=.15+Math.random()*.7;m.ty=.77+Math.random()*.16;m.next=t+5+Math.random()*11;}
      move=true;
    }
-   if(move){
+   if(move&&!inspected.WorldPaused){
      m.tx=Math.max(.08,Math.min(.92,m.tx));m.ty=Math.max(.49,Math.min(.96,m.ty));
      const dx=(m.tx-m.x)*w,dy=(m.ty-m.y)*h,dist=Math.hypot(dx,dy);
      if(dist>2){
-       const speed=(['running','playing'].includes(r.Activity)?100:56)*(/quiet|shy|ruhig/i.test(r.Personality)?.72:1);
+       const speed=(scene.HasTarget?64:['running','playing'].includes(r.Activity)?100:56)*(/quiet|shy|ruhig/i.test(r.Personality)?.72:1);
        const part=Math.min(1,dt*speed*Math.min(1,.3+dist/40)/dist);
-       m.x+=dx/w*part;m.y+=dy/h*part;if(Math.abs(dx)>2)m.right=dx>0;
+       m.x+=dx/w*part;m.y+=dy/h*part;if(Math.abs(dx)>8&&t>=(m.turnAt||0)&&m.right!==(dx>0)){m.right=dx>0;m.turnAt=t+.55;}
        if(['lying down','sitting'].includes(state)||['settling','following'].includes(r.Activity))state='walking';
      }else if(['walking','running','exploring'].includes(state))state='looking around';
    }
@@ -106,6 +110,7 @@ function drawHabitat(ts){
    const mix=Math.max(0,Math.min(1,(t-m.since)/.18)),prev=spriteMeta.states[m.previous];
    if(prev&&mix<1){c.globalAlpha=1-mix;c.drawImage(window.spriteFor?.(r)||atlas,m.previousFrame*32,prev.row*32,32,32,-43,-76,86,86);c.globalAlpha=mix}
    c.drawImage(window.spriteFor?.(r)||atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();m.frame=n;
+   if(scene.Carry)window.drawWorldObject?.(c,{...scene.Carry,State:'available'},m.x*w+(m.right?-21:21),m.y*h-25,ts);
  }
 }
 function drawToy(c,toy,w,h){
@@ -129,7 +134,7 @@ async function trackTouch(event){
 $('habitat').onpointermove=e=>{const r=$('habitat').getBoundingClientRect();cursorPoint={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
 $('habitat').onclick=trackTouch;$('habitat').onkeydown=e=>{if(pointMode&&e.key.startsWith('Arrow')){e.preventDefault();const step=e.shiftKey?10:50;keyboardPoint.x=Math.max(0,Math.min(1000,keyboardPoint.x+({'ArrowLeft':-step,'ArrowRight':step}[e.key]||0)));keyboardPoint.y=Math.max(0,Math.min(1000,keyboardPoint.y+({'ArrowUp':-step,'ArrowDown':step}[e.key]||0)));$('response').textContent='Position '+keyboardPoint.x/10+'%, '+keyboardPoint.y/10+'%. Press Enter to place.';return}if(['Enter',' '].includes(e.key)){e.preventDefault();trackTouch()}}
 for(const [id,verb] of [['place','place'],['relocate','move']])wire(id,()=>{targetObject=$('objects').value;if(verb==='move'&&!targetObject)throw Error('Choose a placed toy first.');pointMode=verb;keyboardPoint={x:500,y:650};$('response').textContent='Tap the habitat to position the toy, or use the arrow keys and press Enter.';$('habitat').focus()});
-wire('offer',()=>engage('toy',{Other:$('objects').value}));wire('removeobj',async()=>{await call('object',{ID:focus,Value:'remove',Other:$('objects').value});await refresh()});
+wire('offer',()=>engage('toy',{Other:$('objects').value}));wire('removeobj',async()=>{if(!confirm('Remove the selected virtual object?'))return;await call('object',{ID:focus,Value:'remove',Other:$('objects').value,Text:'remove virtual object'});await refresh()});
 wire('savespot',()=>engage('location',{Text:$('spot').value}));
 async function diagnostics(){
  const r=await call('diagnostics');

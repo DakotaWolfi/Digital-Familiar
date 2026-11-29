@@ -35,7 +35,7 @@ func (d *desk) petAction(p *companion, verb string) {
 func (d *desk) petMenu(p *companion) {
 	m := api(user, "CreatePopupMenu")
 	defer api(user, "DestroyMenu", m)
-	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…"}
+	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…", "Hide this familiar", "Send to pen"}
 	for i, s := range entries {
 		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(s)))
 	}
@@ -45,6 +45,11 @@ func (d *desk) petMenu(p *companion) {
 	switch selection {
 	case 1, 2, 3, 4, 5:
 		d.petAction(p, []string{"pet", "play", "attention", "follow", "rest"}[selection-1])
+	case 11:
+		d.togglePet(p.f.ID)
+	case 12:
+		delete(d.settings.HiddenFamiliars, p.f.ID)
+		d.action(231)
 	case 10:
 		d.webPage(p.f.ID, "rename=1")
 	case 6, 7, 9:
@@ -118,6 +123,14 @@ func (d *desk) paintPet(win uintptr) {
 	}
 	pixels := d.pixelsFor(p)
 	api(gdi, "StretchDIBits", dc, uintptr(x), 0, uintptr(width), uintptr(s), 0, 0, 32, 32, ptr(&pixels[0]), ptr(&info), 0, 0xcc0020)
+	if t := p.f.Scene.Carry; t != nil {
+		n := int32(s) / 4
+		x := int32(s) / 5
+		if !p.motion.FaceRight {
+			x = 3 * int32(s) / 5
+		}
+		paintObject(dc, rect{x, int32(s) * 11 / 20, x + n, int32(s)*11/20 + n}, *t)
+	}
 }
 func (d *desk) animate() {
 	if time.Since(d.lastPoll) > 2*time.Second {
@@ -127,10 +140,13 @@ func (d *desk) animate() {
 	clock := float64(now.UnixMilli()) / 1000
 	dt := now.Sub(d.lastFrame).Seconds()
 	d.lastFrame = now
-	screens := make([]area, 0, len(d.monitors))
-	for _, r := range d.monitors {
-		screens = append(screens, area{float64(r.L), float64(r.T), float64(r.R), float64(r.B)})
+	if d.settings.QuietUntil != 0 && d.settings.QuietUntil <= now.Unix() {
+		d.settings.QuietUntil = 0
+		d.save()
+		d.syncPets()
+		d.timer()
 	}
+	screens := d.areas()
 	if len(screens) == 0 {
 		return
 	}
@@ -147,12 +163,26 @@ func (d *desk) animate() {
 			continue
 		}
 		s := scalePet(p.win)
+		if d.mode() == "pen" {
+			s = min(s, int(min(screens[0].Right-screens[0].Left, screens[0].Bottom-screens[0].Top)))
+		}
+		if s < 16 {
+			continue
+		}
 		p.size = s
 		w := world{Screens: screens, Others: others, Cursor: &cursor, Toys: d.local.Objects, Size: float64(s), Rate: d.settings.Movement}
-		p.motion.step(p.f, w, clock, dt)
+		if !d.local.WorldPaused {
+			p.motion.step(p.f, w, clock, dt)
+		} else {
+			p.motion.Pos = screens[p.motion.Monitor%len(screens)].clamp(p.motion.Pos, float64(s))
+		}
 		p.x, p.y = int(math.Round(p.motion.Pos.X)), int(math.Round(p.motion.Pos.Y))
-		if d.settings.Look && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
-			p.motion.FaceRight = int(pt.X) > p.x+s/2
+		if d.settings.Look && !d.local.WorldPaused && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
+			delta := int(pt.X) - (p.x + s/2)
+			if (delta < -12 || delta > 12) && p.motion.FaceRight != (delta > 0) && clock >= p.motion.Turned {
+				p.motion.FaceRight = delta > 0
+				p.motion.Turned = clock + .52
+			}
 		}
 		api(user, "SetWindowPos", p.win, 0, uintptr(p.x), uintptr(p.y), uintptr(s), uintptr(s), 0x14)
 		api(user, "InvalidateRect", p.win, 0, 0)
@@ -197,7 +227,12 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 		api(user, "ShowWindow", p.bubble, 0)
 		return
 	}
-	work := d.monitors[p.motion.Monitor]
+	areas := d.areas()
+	if len(areas) == 0 {
+		return
+	}
+	a := areas[p.motion.Monitor%len(areas)]
+	work := rect{int32(a.Left), int32(a.Top), int32(a.Right), int32(a.Bottom)}
 	width := min(int(work.R-work.L)-12, 4*p.size)
 	pad := max(4, p.size/13)
 	if label != p.label || p.layoutWidth != width || p.fontSize != p.size {

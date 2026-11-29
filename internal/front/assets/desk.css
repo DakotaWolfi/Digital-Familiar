@@ -12,3 +12,7 @@ footer{margin-top:20px}footer a{color:#3e6356;font-size:13px}
 .portrait{background-size:200px 1050px;background-position:0 0}.danger{color:#861c21}#deletedialog{max-width:min(92vw,430px);border:1px solid #8c9b8b;border-radius:10px;color:#24392f}#deletedialog::backdrop{background:#182f2ca0}
 
 .portrait{image-rendering:pixelated} #updateavailable{font-size:12px;max-width:14em} #updatenotes:empty{display:none}
+
+.worldcoords{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
+#projectdetail,#worldoutput{white-space:pre-wrap;line-height:1.4}
+#worldview .actions{margin:8px 0}

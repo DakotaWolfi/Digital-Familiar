@@ -117,6 +117,67 @@ func TestNativeDesktop(t *testing.T) {
 	wait("two independent companion windows", func() bool {
 		return find("Familiar.Pet", "Second window") != 0 && find("Familiar.Pet", "Aster desktop check") != 0
 	})
+	obj, e := home.Do(ctx, familiar.Command{Action: "world", Value: "place", Name: "component", X: 430, Y: 620})
+	if e != nil {
+		t.Fatal(e)
+	}
+	toy := obj.(familiar.Toy)
+	var handle uintptr
+	wait("native virtual object", func() bool {
+		handle = find("Familiar.Object", "Electronic component")
+		return handle != 0
+	})
+	if send(handle, 0x84, 0, 0) != ^uintptr(0) {
+		t.Fatal("normal display intercepted object input")
+	}
+	send(main, 0x111, 234, 0)
+	if send(handle, 0x84, 0, 0) != 1 {
+		t.Fatal("edit mode did not enable object input")
+	}
+	var original point
+	api(user, "GetCursorPos", ptr(&original))
+	defer api(user, "SetCursorPos", uintptr(original.X), uintptr(original.Y))
+	api(user, "GetWindowRect", handle, ptr(&r))
+	api(user, "SetCursorPos", uintptr(r.L+10), uintptr(r.T+10))
+	send(handle, 0x201, 1, 0)
+	api(user, "SetCursorPos", uintptr(r.L+62), uintptr(r.T+44))
+	send(handle, 0x200, 1, 0)
+	send(handle, 0x202, 0, 0)
+	wait("drag persisted virtual position", func() bool {
+		for _, o := range home.Summary().Objects {
+			if o.ID == toy.ID {
+				return o.X > toy.X || o.Y > toy.Y
+			}
+		}
+		return false
+	})
+	send(main, 0x111, 231, 0)
+	wait("native pen confines familiar", func() bool {
+		pen := find("Familiar.Pen", "Familiar pen  ·  Drag or resize")
+		p := find("Familiar.Pet", "Aster desktop check")
+		if pen == 0 || p == 0 || api(user, "IsWindowVisible", pen) == 0 {
+			return false
+		}
+		var rc, client rect
+		var origin point
+		api(user, "GetClientRect", pen, ptr(&client))
+		api(user, "ClientToScreen", pen, ptr(&origin))
+		api(user, "GetWindowRect", p, ptr(&rc))
+		return rc.L >= origin.X && rc.R <= origin.X+client.R && rc.T >= origin.Y && rc.B <= origin.Y+client.B
+	})
+	send(main, 0x111, 233, 0)
+	wait("temporary quiet hides native world", func() bool {
+		return find("Familiar.Pet", "Aster desktop check") == 0 && find("Familiar.Object", "Electronic component") == 0
+	})
+	if home.Summary().Current != 2 {
+		t.Fatal("quiet changed resident ownership")
+	}
+	send(main, 0x111, 233, 0)
+	wait("pen restored after quiet", func() bool {
+		p := find("Familiar.Pen", "Familiar pen  ·  Drag or resize")
+		return p != 0 && api(user, "IsWindowVisible", p) != 0 && find("Familiar.Pet", "Aster desktop check") != 0
+	})
+	send(main, 0x111, 230, 0)
 	api(user, "PostMessageW", main, 0x111, 202, 0)
 	wait("full click-through", func() bool {
 		p := find("Familiar.Pet", "Aster desktop check")

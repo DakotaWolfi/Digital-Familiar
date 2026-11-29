@@ -3,6 +3,7 @@ package front
 import (
 	legal "collar.pet/familiar"
 	"collar.pet/familiar/internal/familiar"
+	"collar.pet/familiar/internal/update"
 	"errors"
 	"os"
 	"os/exec"
@@ -26,7 +27,16 @@ func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error {
 		return e
 	}
 	if s.Version != "" {
-		return nil
+		cmp, e := update.Compare(s.Version, legal.Version())
+		if e != nil {
+			return errors.New("the running host reported an invalid version")
+		}
+		if cmp == 0 {
+			return nil
+		}
+		if cmp > 0 {
+			return errors.New("this state directory is already served by a newer version")
+		}
 	}
 	msg := "An earlier background host is running. Save all residents and restart this host from the new installation?"
 	if api(user, "MessageBoxW", 0, ptr(u(msg)), ptr(u("Digital Familiar upgrade")), 0x24) != 6 {

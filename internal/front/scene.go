@@ -45,6 +45,14 @@ func poseOf(act, mood string) string {
 	if (act == "standing" || act == "idle") && (mood == "happy" || mood == "excited" || mood == "curious" || mood == "confused") {
 		return mood
 	}
+	switch act {
+	case "collecting", "carrying":
+		return "walking"
+	case "inspecting object":
+		return "thinking"
+	case "building":
+		return "playing"
+	}
 	if v := poses.Aliases[act]; v != "" {
 		return v
 	}
@@ -65,14 +73,19 @@ func (a area) clamp(p spot, size float64) spot {
 }
 
 type motion struct {
-	Pos, Target        spot
-	Monitor, Frame     int
-	Pose, Activity     string
-	Previous           string
-	PreviousFrame, Mix int
-	Since, Next        float64
-	FaceRight          bool
-	Serial             uint32
+	Pos, Target                        spot
+	Monitor, Frame                     int
+	Pose, Activity                     string
+	Previous                           string
+	PreviousFrame, Mix                 int
+	Since, Next                        float64
+	FaceRight                          bool
+	Serial                             uint32
+	Intent                             string
+	Bounds                             area
+	Replan, Deadline, Progress, Turned float64
+	LastProgress                       spot
+	Arrived                            bool
 }
 
 func (m *motion) random(id string) float64 {
@@ -94,6 +107,55 @@ type world struct {
 	Size, Rate float64
 }
 
+func (a area) point(x, y int, size float64) spot {
+	return a.clamp(spot{a.Left + float64(x)*max(0, a.Right-a.Left-size)/1000,
+		a.Top + float64(y)*max(0, a.Bottom-a.Top-size)/1000}, size)
+}
+
+func distance(a, b spot) float64 { return math.Hypot(a.X-b.X, a.Y-b.Y) }
+
+func (m *motion) aim(a area, p spot, size, now float64) {
+	p = a.clamp(p, size)
+	if m.Deadline != 0 && (now < m.Replan || distance(m.Target, p) < max(14, size*.24)) {
+		return
+	}
+	m.Target = p
+	m.Replan = now + .8
+	m.Deadline = now + max(9, distance(m.Pos, p)/15+8)
+	m.LastProgress = m.Pos
+	m.Progress = now
+	m.Arrived = false
+}
+
+func (m *motion) travel(a area, size, now, dt, speed float64) bool {
+	if m.Deadline == 0 || m.Arrived {
+		return false
+	}
+	if distance(m.Pos, m.LastProgress) > 3 {
+		m.LastProgress = m.Pos
+		m.Progress = now
+	}
+	dx, dy := m.Target.X-m.Pos.X, m.Target.Y-m.Pos.Y
+	d := math.Hypot(dx, dy)
+	if d <= max(4, size*.09) {
+		m.Arrived = true
+		return false
+	}
+	if now > m.Deadline || now-m.Progress > 2.4 {
+		m.Arrived = true
+		m.Replan = now + 2
+		m.Next = max(m.Next, m.Replan)
+		return false
+	}
+	step := min(d, dt*speed*min(1, .45+d/32))
+	m.Pos = a.clamp(spot{m.Pos.X + dx/d*step, m.Pos.Y + dy/d*step}, size)
+	if math.Abs(dx) > max(9, size*.14) && now >= m.Turned && m.FaceRight != (dx > 0) {
+		m.FaceRight = dx > 0
+		m.Turned = now + .52
+	}
+	return true
+}
+
 func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	if len(w.Screens) == 0 {
 		return
@@ -105,7 +167,11 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	a := w.Screens[m.Monitor]
 	size := w.Size
 	activity := f.Activity
-	if m.Activity != activity {
+	intent := activity + "|" + f.Scene.Toy + "|" + f.Scene.Partner + "|" + f.Scene.Session + "|" + f.Scene.Location + "|" + f.Scene.Work
+	if m.Intent != intent || a != m.Bounds {
+		m.Intent, m.Bounds = intent, a
+		m.Deadline, m.Replan = 0, 0
+		m.Arrived = false
 		m.Activity = activity
 		m.Since = now
 		m.Next = 0
@@ -124,7 +190,14 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		speed *= w.Rate
 	}
 	moving := false
-	if other, ok := w.Others[f.Scene.Partner]; ok && f.Scene.Session != "" && activity != "sleeping" && activity != "resting" && activity != "sitting" && activity != "recalling a memory" {
+	var target spot
+	if f.Scene.HasTarget {
+		m.Monitor = 0
+		a = w.Screens[0]
+		target = a.point(f.Scene.X, f.Scene.Y, size)
+		speed = max(speed, math.Max(a.Right-a.Left, a.Bottom-a.Top)*.045)
+		moving = activity == "collecting" || activity == "carrying" || activity == "settling"
+	} else if other, ok := w.Others[f.Scene.Partner]; ok && f.Scene.Session != "" && activity != "sleeping" && activity != "resting" && activity != "sitting" && activity != "recalling a memory" {
 		side := 1.0
 		if f.ID < f.Scene.Partner {
 			side = -1
@@ -136,7 +209,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 				break
 			}
 		}
-		m.Target = spot{other.X + side*(size+6), other.Y}
+		target = spot{other.X + side*(size+6), other.Y}
 		moving = true
 		if activity == "approaching" {
 			state = "walking"
@@ -144,7 +217,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		if activity == "playing" || activity == "exploring" {
 			turn := int(now/5)%2 == 0
 			if (f.ID < f.Scene.Partner) == turn {
-				m.Target = spot{a.Left + (a.Right-a.Left-size)*(.2+.6*float64(int(now/5)%2)), a.Bottom - size - 12}
+				target = spot{a.Left + (a.Right-a.Left-size)*(.2+.6*float64(int(now/5)%2)), a.Bottom - size - 12}
 				speed *= 1.4
 			}
 		}
@@ -159,7 +232,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 						break
 					}
 				}
-				m.Target = spot{w.Cursor.X - size/2, w.Cursor.Y + 12}
+				target = spot{w.Cursor.X - size/2, w.Cursor.Y + 12}
 				moving = true
 			}
 		case "settling":
@@ -172,22 +245,24 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			if f.Scene.Location == "right" || f.Scene.Location == "corner" || f.Scene.Goal == "reach my sleeping spot" && f.Scene.Location == "home" {
 				offset = .85
 			}
-			m.Target = spot{a.Left + (a.Right-a.Left-size)*offset, a.Bottom - size}
+			target = spot{a.Left + (a.Right-a.Left-size)*offset, a.Bottom - size}
 			moving = true
 		case "walking", "running", "exploring", "play", "playing", "explore":
 			if now >= m.Next {
-				if activity == "exploring" && m.random(f.ID) < .18 {
+				if activity == "exploring" && m.Deadline == 0 && m.random(f.ID) < .18 {
 					m.Monitor = (m.Monitor + 1) % len(w.Screens)
 					a = w.Screens[m.Monitor]
 				}
-				m.Target = spot{a.Left + m.random(f.ID)*(a.Right-a.Left-size), a.Bottom - size - m.random(f.ID)*math.Min(75, (a.Bottom-a.Top)/5)}
+				target = spot{a.Left + (.10+.8*m.random(f.ID))*max(0, a.Right-a.Left-size), a.Bottom - size - m.random(f.ID)*math.Min(75, (a.Bottom-a.Top)/5)}
 				m.Next = now + 5 + m.random(f.ID)*14
+			} else {
+				target = m.Target
 			}
 			for _, t := range w.Toys {
 				if t.ID == f.Scene.Toy {
 					m.Monitor = 0
 					a = w.Screens[0]
-					m.Target = spot{a.Left + float64(t.X)/1000*(a.Right-a.Left-size), a.Top + float64(t.Y)/1000*(a.Bottom-a.Top-size)}
+					target = a.point(t.X, t.Y, size)
 					break
 				}
 			}
@@ -197,23 +272,23 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			}
 		}
 	}
-	m.Pos = a.clamp(m.Pos, size)
-	m.Target = a.clamp(m.Target, size)
-	dx, dy := m.Target.X-m.Pos.X, m.Target.Y-m.Pos.Y
-	dist := math.Hypot(dx, dy)
-	if moving && dist > 3 {
-		d := math.Min(dist, dt*speed*math.Min(1, .25+dist/35))
-		m.Pos = spot{m.Pos.X + dx/dist*d, m.Pos.Y + dy/dist*d}
-		if math.Abs(dx) > 2 {
-			m.FaceRight = dx > 0
-		}
-		if state == "lying down" || state == "sitting" || activity == "following" || activity == "settling" {
-			state = "walking"
-		}
-	} else if moving && (state == "walking" || state == "running" || state == "exploring") {
-		state = "looking around"
+	if a != m.Bounds {
+		m.Bounds = a
+		m.Deadline = 0
+		m.Replan = 0
 	}
 	m.Pos = a.clamp(m.Pos, size)
+	if moving {
+		m.aim(a, target, size, now)
+		if m.travel(a, size, now, dt, speed) {
+			if state == "lying down" || state == "sitting" || activity == "following" || activity == "settling" || f.Scene.HasTarget {
+				state = "walking"
+			}
+		} else if state == "walking" || state == "running" || state == "exploring" {
+			state = "looking around"
+		}
+	}
+
 	if m.Pose != state {
 		m.Previous, m.PreviousFrame = m.Pose, m.Frame
 		m.Pose = state
