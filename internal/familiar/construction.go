@@ -92,7 +92,7 @@ func taskActivity(f *Familiar, l *Life, act, goal, reason string) {
 }
 func discover(d *Durable, f *Familiar, host, environment string, preferred []string) bool {
 	cfg := worldSettings(d)
-	if !fitsObject(d) || cfg.Discovery == 0 || now()-d.LastDiscovery < 20 {
+	if cfg.Discovery == 0 || now()-d.LastDiscovery < 20 {
 		return false
 	}
 	chance := cfg.Discovery
@@ -124,8 +124,15 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 			}
 		}
 	}
-	if expeditionResource(kind) || !canCreateObject(d, kind) {
+	if expeditionResource(kind) {
 		return false
+	}
+	if !canCreateObject(d, kind) {
+		item := repairSpaceCandidate(d, kind)
+		if item == "" || !contains(preferred, kind) || kind == "pixel" {
+			return false
+		}
+		delete(d.Objects, item)
 	}
 	if kind == "pixel" {
 		t, e := placePixel(d, Command{Value: "pixel-generate", Name: "8", X: 130 + int(n%715), Y: 310 + int(n/17%545)}, host)
@@ -498,20 +505,15 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host string) bool {
 				}
 			}
 		}
-		if f.Schedule.Activity != "exploring" {
-			taskActivity(f, l, "exploring", "find materials for "+p.Name, "The project needs more supplies.")
-		} else {
-			preferred := make([]string, 0, len(need))
-			for k, count := range need {
-				if count > 0 {
-					preferred = append(preferred, k)
-				}
-			}
-			sort.Strings(preferred)
-			discover(d, f, host, d.Config.Role, preferred)
+		if worldSettings(d).Discovery == 0 || worldSettings(d).Carry == 0 || l.Cooldown["construction supply"] > now() {
+			continue
 		}
-		f.Schedule.Next = now() + 12
-		return true
+		l.Cooldown["construction supply"] = now() + 27
+		preferred := missingKinds(need)
+		if discover(d, f, host, d.Config.Role, preferred) {
+			taskActivity(f, l, "exploring", "find materials for "+p.Name, "I found a resource to bring to the project.")
+			return true
+		}
 	}
 	return false
 }
@@ -558,6 +560,9 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if planCommunity(d, f, l, host) {
 		return true
 	}
+	if planConstruction(d, f, l, host) {
+		return true
+	}
 	if organiseHouse(d, f, l) {
 		return true
 	}
@@ -574,9 +579,6 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		return true
 	}
 	if autoHabits(d, f, l, host) {
-		return true
-	}
-	if planConstruction(d, f, l, host) {
 		return true
 	}
 	cfg := worldSettings(d)
