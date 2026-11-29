@@ -73,7 +73,7 @@ function drawHabitat(ts){
    if((state==='standing'||!spriteMeta.states[state])&&spriteMeta.states[r.Emotion])state=r.Emotion;
    if(!spriteMeta.states[state])state='standing';
    const other=previous.get(scene.Partner);
-   if(other&&scene.Session){
+   if(other&&scene.Session&&!['sleeping','resting','sitting','recalling a memory'].includes(r.Activity)){ if(r.Activity==='approaching')state='walking';
      const side=r.ID<scene.Partner?-1:1;
      m.tx=other.x+side*.15;m.ty=other.y;move=true;
      if(['playing','exploring'].includes(r.Activity)&&(side===-1)===(Math.floor(t/5)%2===0)){m.tx=Math.floor(t/5)%2?.77:.23;m.ty=.9}
@@ -127,7 +127,26 @@ for(const [id,verb] of [['place','place'],['relocate','move']])wire(id,()=>{targ
 wire('offer',()=>engage('toy',{Other:$('objects').value}));wire('removeobj',async()=>{await call('object',{ID:focus,Value:'remove',Other:$('objects').value});await refresh()});
 wire('savespot',()=>engage('location',{Text:$('spot').value}));
 async function diagnostics(){
- const r=await call('diagnostics');$('netinfo').textContent=JSON.stringify(r,null,2);
+ const r=await call('diagnostics');
+ const when=seconds=>seconds?new Date(seconds*1000).toLocaleString():'No successful connection recorded';
+ const lines=[
+   r.Name+' · '+r.HostID,'Runtime '+r.Runtime+' · protocol '+r.Protocol,
+   (r.Hosting?'Ready for arrivals':'Admissions unavailable')+' · '+r.Available+' general slots',
+   'IP addresses: '+(r.Addresses||[]).join(', '),'Peer listener: '+r.Listener,'Advertised address: '+r.Advertised,
+   'Discovery: '+r.Discovery,'Last successful connection: '+when(r.LastConnection)
+ ];
+ if(r.AdmissionIssue)lines.push('Capacity: '+r.AdmissionIssue);
+ for(const p of r.Peers||[]){
+   lines.push('',p.Name+' · '+p.ID,p.Address+' · '+p.Authentication+' · '+p.Compatibility,
+   'Latest route: '+(p.Transport||'awaiting peer')+' · '+(p.Slots<0?'capacity unknown':p.Slots+' slots'),
+   'Incoming: '+when(p.Incoming),'Outgoing: '+when(p.Outgoing),
+   'Last LAN advertisement: '+(p.Advertisement?when(p.Advertisement)+(Date.now()/1000-p.Advertisement>45?' (expired)':' (fresh)'):'none'),
+   'Last authenticated return channel: '+(p.ReturnPath?when(p.ReturnPath):'none'));
+   if(p.Advice)lines.push(p.Advice);
+ }
+ if(r.LastMigrationFailure)lines.push('','Last migration failure: '+r.LastMigrationFailure);
+ for(const warning of r.Warnings||[])lines.push(warning);
+ $('netinfo').textContent=lines.join('\n');
  const peer=$('netpeer'),old=peer.value;peer.replaceChildren();for(const p of r.Peers||[])option(peer,p.ID,p.Name+' · '+(p.Transport||'unverified'));if([...peer.options].some(o=>o.value===old))peer.value=old;
 }
 $('network').ontoggle=()=>{if($('network').open)diagnostics().catch(e=>$('notice').textContent=e.message)};

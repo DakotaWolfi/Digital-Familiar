@@ -122,7 +122,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		speed *= w.Rate
 	}
 	moving := false
-	if other, ok := w.Others[f.Scene.Partner]; ok && f.Scene.Session != "" {
+	if other, ok := w.Others[f.Scene.Partner]; ok && f.Scene.Session != "" && activity != "sleeping" && activity != "resting" && activity != "sitting" && activity != "recalling a memory" {
 		side := 1.0
 		if f.ID < f.Scene.Partner {
 			side = -1
@@ -136,6 +136,9 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		}
 		m.Target = spot{other.X + side*(size+6), other.Y}
 		moving = true
+		if activity == "approaching" {
+			state = "walking"
+		}
 		if activity == "playing" || activity == "exploring" {
 			turn := int(now/5)%2 == 0
 			if (f.ID < f.Scene.Partner) == turn {
@@ -180,6 +183,8 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			}
 			for _, t := range w.Toys {
 				if t.ID == f.Scene.Toy {
+					m.Monitor = 0
+					a = w.Screens[0]
 					m.Target = spot{a.Left + float64(t.X)/1000*(a.Right-a.Left-size), a.Top + float64(t.Y)/1000*(a.Bottom-a.Top-size)}
 					break
 				}

@@ -22,6 +22,8 @@ type peerContact struct {
 }
 type routeBook struct {
 	mdnsSockets              int
+	firewallAt               int64
+	firewall                 string
 	mu                       sync.Mutex
 	peers                    map[string]peerContact
 	waiters                  map[string]chan *returnCall
@@ -218,6 +220,8 @@ type PeerDiagnostic struct {
 	Slots                                         int
 }
 type NetworkReport struct {
+	LastConnection                                                               int64
+	Protocol                                                                     int
 	HostID, Name, Runtime, Listener, Advertised, Discovery, LastMigrationFailure string
 	Addresses, Warnings                                                          []string
 	Peers                                                                        []PeerDiagnostic
@@ -244,7 +248,7 @@ func (h *Host) diagnostics(ctx context.Context, redacted bool) NetworkReport {
 	if cfg.Discover {
 		dis += fmt.Sprintf("; DNS-SD %s, %d multicast sockets", serviceName, mdns)
 	}
-	r := NetworkReport{HostID: h.ID, Name: s.Host.Name, Runtime: "running", Listener: h.addr, Addresses: h.addresses(), Advertised: s.Host.Address, Discovery: dis, LastMigrationFailure: fail, Available: s.Available, AdmissionIssue: s.AdmissionIssue, Hosting: !s.Draining && s.AdmissionIssue == "" && s.Available > 0}
+	r := NetworkReport{Protocol: Protocol, HostID: h.ID, Name: s.Host.Name, Runtime: "running", Listener: h.addr, Addresses: h.addresses(), Advertised: s.Host.Address, Discovery: dis, LastMigrationFailure: fail, Available: s.Available, AdmissionIssue: s.AdmissionIssue, Hosting: !s.Draining && s.AdmissionIssue == "" && s.Available > 0}
 	for _, p := range h.peers() {
 		c := h.routes.contact(p.ID)
 		pd := PeerDiagnostic{ID: p.ID, Name: p.Name, Address: p.Address, Incoming: c.Incoming, Outgoing: c.Outgoing, Advertisement: c.Beacon, ReturnPath: c.Callback, Transport: c.Transport, Paired: true, Slots: -1, Authentication: "Paired, awaiting connection", Compatibility: "Unknown"}
@@ -256,9 +260,11 @@ func (h *Host) diagnostics(ctx context.Context, redacted bool) NetworkReport {
 		} else {
 			pd.Advice = help(c.Problem)
 		}
+		r.LastConnection = max(r.LastConnection, c.Incoming, c.Outgoing)
 		r.Peers = append(r.Peers, pd)
 	}
 	if runtime.GOOS == "windows" {
+		r.Warnings = append(r.Warnings, h.windowsPolicy(ctx))
 		r.Warnings = append(r.Warnings, "Check the inbound TCP rule for the actual host executable on the Private profile. LocalSubnet scope is sufficient on a home LAN.")
 	}
 	if runtime.GOOS == "android" {
@@ -285,6 +291,37 @@ func (h *Host) diagnostics(ctx context.Context, redacted bool) NetworkReport {
 		}
 	}
 	return r
+}
+
+// Report policy categories only. Profile names and interface labels can identify a home.
+func (h *Host) windowsPolicy(ctx context.Context) string {
+	h.routes.mu.Lock()
+	value, fresh := h.routes.firewall, now()-h.routes.firewallAt < 120
+	h.routes.mu.Unlock()
+	if fresh && value != "" {
+		return value
+	}
+	q, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	output := toolOutput(q, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop'; $c=@(Get-NetConnectionProfile | Select-Object -ExpandProperty NetworkCategory -Unique); $f=Get-NetFirewallProfile -Name Private; Write-Output (($c -join ',')+'|'+$f.Enabled+'|'+$f.DefaultInboundAction)`)
+	value = "Windows firewall profile information is unavailable to this user."
+	fields := strings.Split(strings.TrimSpace(output), "|")
+	if len(fields) == 3 {
+		valid := true
+		for _, v := range strings.Split(fields[0], ",") {
+			if !contains([]string{"Public", "Private", "DomainAuthenticated"}, v) {
+				valid = false
+			}
+		}
+		if valid && contains([]string{"True", "False"}, fields[1]) && contains([]string{"Block", "Allow", "NotConfigured"}, fields[2]) {
+			value = fmt.Sprintf("Active network categories %s. Private firewall enabled %s, default inbound action %s.", fields[0], fields[1], fields[2])
+		}
+	}
+	h.routes.mu.Lock()
+	h.routes.firewall = value
+	h.routes.firewallAt = now()
+	h.routes.mu.Unlock()
+	return value
 }
 func portOnly(s string) string {
 	_, p, e := net.SplitHostPort(s)

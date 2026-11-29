@@ -110,8 +110,9 @@ def animate():
         act=f["Activity"];scene=f.get("Scene") or {};pose=metadata["aliases"].get(act,act)
         if pose not in metadata["states"]:pose="standing"
         partner=pets.get(scene.get("Partner"));moving=act in ("exploring","walking","playing","play","following","settling","running")
-        if partner and scene.get("Session"):
-            p[4]=partner[1]+(72 if fid>scene["Partner"] else -72);moving=act!="sleeping"
+        if partner and scene.get("Session") and act not in ("sleeping","resting","sitting","recalling a memory"):
+            p[4]=partner[1]+(72 if fid>scene["Partner"] else -72);moving=True
+            if act=="approaching":pose="walking"
         elif act=="following":p[4]=root.winfo_pointerx()-32
         elif act=="settling":p[4]=width*.85 if scene.get("Location") in ("right","corner") else width*.15
         elif moving and now>p[5]:p[4]=p[3].uniform(0,width);p[5]=now+p[3].uniform(5,16)

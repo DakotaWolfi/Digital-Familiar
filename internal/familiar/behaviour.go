@@ -102,6 +102,9 @@ func (h *Host) tick() {
 				continue
 			}
 			l := f.life()
+			if finishApproach(d, f, l) {
+				continue
+			}
 			if l.Partner != "" {
 				releasePartner(d, k, l.Partner, l.Session)
 			}

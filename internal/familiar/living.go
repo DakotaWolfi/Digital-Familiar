@@ -14,6 +14,7 @@ import (
 const lifePreference = "digital-familiar/living/2"
 
 type Life struct {
+	AfterApproach                                         string `json:",omitempty"`
 	Energy, Interest, Affection                           int
 	Since, Until, SpokenAt                                int64
 	Goal, Reason, Partner, Session, Toy, Location, Speech string
@@ -64,6 +65,7 @@ func (f *Familiar) setLife(l Life) {
 }
 func chooseActivity(f *Familiar, l *Life, act, goal, reason string, duration int64) {
 	f.Schedule.Activity = act
+	l.AfterApproach = ""
 	l.Since = now()
 	l.Until = l.Since + duration
 	f.Schedule.Next = l.Until
@@ -161,17 +163,64 @@ func coordinate(f, g *Familiar, kind string) {
 	if act == "" {
 		return
 	}
+	settle := ""
+	if kind == "sit" || kind == "sleep" {
+		settle = act
+		if kind == "sleep" {
+			settle = "sleeping"
+		}
+		act = "approaching"
+	}
 	session := id()
 	duration := int64(45)
 	if kind == "welcome" || kind == "goodbye" || kind == "greet" {
 		duration = 10
 	}
+	if settle != "" {
+		duration = 18
+	}
 	chooseActivity(f, &a, act, "spend time with "+g.Name, "We agreed to "+kind+" together.", duration)
 	chooseActivity(g, &b, act, "spend time with "+f.Name, "We agreed to "+kind+" together.", duration)
+	a.AfterApproach, b.AfterApproach = settle, settle
 	a.Partner, b.Partner = g.ID, f.ID
 	a.Session, b.Session = session, session
 	f.setLife(a)
 	g.setLife(b)
+}
+
+// End a mutually agreed approach together. A lost partner cannot move a sleeper.
+func finishApproach(d *Durable, f Familiar, l Life) bool {
+	if l.AfterApproach == "" || l.Session == "" || f.Schedule.Activity != "approaching" {
+		return false
+	}
+	other, ok := d.Residents[l.Partner]
+	if !ok {
+		return false
+	}
+	b := other.life()
+	if b.Session != l.Session || b.Partner != f.ID || b.AfterApproach != l.AfterApproach {
+		return false
+	}
+	settled := []Familiar{f, other}
+	for i, v := range settled {
+		state := v.life()
+		v.Schedule.Activity = state.AfterApproach
+		state.AfterApproach = ""
+		state.Goal = "rest together"
+		state.Reason = "We reached the end of our approach."
+		state.Since = now()
+		state.Until = state.Since + 90
+		v.Schedule.Next = state.Until
+		v.setLife(state)
+		if !stateFits(d.Config, v) {
+			return false
+		}
+		settled[i] = v
+	}
+	for _, v := range settled {
+		d.Residents[v.ID] = v
+	}
+	return true
 }
 func (h *Host) objects() []Toy {
 	var toys []Toy
