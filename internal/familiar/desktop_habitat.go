@@ -9,6 +9,7 @@ import (
 type DisplayInfo struct {
 	ID, Name, Device         string
 	X, Y, Width, Height, DPI int
+	ResolutionX, ResolutionY int `json:",omitempty"`
 	Primary                  bool
 }
 

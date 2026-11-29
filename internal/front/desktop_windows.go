@@ -646,7 +646,7 @@ var monitorCB = syscall.NewCallback(func(mon, dc, rc, data uintptr) uintptr {
 		if monitorDPI.Find() == nil {
 			monitorDPI.Call(mon, 0, ptr(&dpi), ptr(&dy))
 		}
-		app.displays = append(app.displays, familiar.DisplayInfo{ID: id, Name: name, Device: legacy, X: int(info.Work.L), Y: int(info.Work.T), Width: int(info.Work.R - info.Work.L), Height: int(info.Work.B - info.Work.T), DPI: int(dpi), Primary: info.Flags&1 != 0})
+		app.displays = append(app.displays, familiar.DisplayInfo{ID: id, Name: name, Device: legacy, X: int(info.Work.L), Y: int(info.Work.T), Width: int(info.Work.R - info.Work.L), Height: int(info.Work.B - info.Work.T), DPI: int(dpi), ResolutionX: int(info.Monitor.R - info.Monitor.L), ResolutionY: int(info.Monitor.B - info.Monitor.T), Primary: info.Flags&1 != 0})
 	}
 	return 1
 })

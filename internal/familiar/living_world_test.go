@@ -278,11 +278,22 @@ func TestThreeResidentLivingWorld(t *testing.T) {
 			return nil
 		}))
 	}
-	perform(t, h, Command{Value: "fetch", ID: f.ID, Other: ball.ID, Hosts: []string{g.ID, k.ID}})
-	for i := 0; i < 105; i++ {
+	// Drive this explicit game to its end before testing the returned ball.
+	// Other fixtures cover the scheduler's separate pickup and replay rules.
+	perform(t, h, Command{Value: "settings", Text: `{"Limit":48,"Discovery":0,"Carry":1,"Storage":16,"Autonomous":false}`})
+	game := perform(t, h, Command{Value: "fetch", ID: f.ID, Other: ball.ID, Hosts: []string{g.ID, k.ID}}).(FetchGame)
+	finished := false
+	for i := 0; i < 105 && !finished; i++ {
 		for _, fid := range []string{f.ID, g.ID, k.ID} {
 			runWorldStep(t, h, fid)
+			h.DB.view(func(d *Durable) { _, active := d.Fetch[game.ID]; finished = !active })
+			if finished {
+				break
+			}
 		}
+	}
+	if !finished {
+		t.Fatal("the game exceeded its movement budget")
 	}
 	v := perform(t, h, Command{Value: "inspect", Other: ball.ID}).(Toy)
 	if v.ID != ball.ID || v.Actor != "" {
@@ -302,6 +313,7 @@ func TestThreeResidentLivingWorld(t *testing.T) {
 	}
 	perform(t, h, Command{Value: "gift-respond", ID: g.ID, Other: cookie.ID, Target: f.ID, Reserve: true})
 	t.Log("A carried cookie was accepted with its original UUID and both residents gained a memory.")
+	perform(t, h, Command{Value: "settings", Text: `{"Limit":48,"Discovery":0,"Carry":1,"Storage":16,"Autonomous":true}`})
 	perform(t, h, Command{Value: "pixel-config", Text: strings.Replace(pcfg, "false", "true", 1)})
 	require(t, h.withFamiliar(f.ID, func(v *Familiar) error {
 		l := v.life()

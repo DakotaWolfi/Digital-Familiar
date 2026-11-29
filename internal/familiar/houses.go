@@ -336,7 +336,7 @@ func startTidy(d *Durable, f *Familiar, l *Life, host string) bool {
 	if !worldSettings(d).Autonomous || l.Partner != "" || l.Session != "" || l.Energy < 32 || l.Cooldown["tidying"] > now() {
 		return false
 	}
-	if now()-l.Since < 6 && f.Schedule.Activity != "happy" {
+	if contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) || now()-l.Since < 6 && f.Schedule.Activity != "happy" {
 		return false
 	}
 	var best Toy

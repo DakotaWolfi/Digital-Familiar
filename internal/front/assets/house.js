@@ -244,7 +244,7 @@ async function refreshDesktopHabitat(){
  displaySettings=await call('desktop-habitat');
  const s=displaySettings,d=s.Displays||[];
  $('desktop-mode').value=s.Habitat.Mode;
- const options=d.map((m,i)=>[m.ID,(i+1)+' · '+m.Name+' · '+m.Width+' × '+m.Height+' · ('+m.X+', '+m.Y+')'+(m.DPI?' · '+Math.round(m.DPI/96*100)+'%':'')+(m.Primary?' · '+tr('Primary monitor'):'')]);
+ const options=d.map((m,i)=>[m.ID,(i+1)+' · '+m.Name+' · '+(m.ResolutionX||m.Width)+' × '+(m.ResolutionY||m.Height)+' · ('+m.X+', '+m.Y+')'+(m.DPI?' · '+Math.round(m.DPI/96*100)+'%':'')+(m.Primary?' · '+tr('Primary monitor'):'')]);
  for(const id of ['desktop-monitors','desktop-limits'])chooseOptions($(id),options);
  for(const option of $('desktop-monitors').options)option.selected=(s.Habitat.Displays||[]).includes(option.value);
  const summary=local||await call('status');

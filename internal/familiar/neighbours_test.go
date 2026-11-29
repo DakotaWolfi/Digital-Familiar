@@ -192,3 +192,25 @@ func TestCollarSurvivesAuthenticatedMigration(t *testing.T) {
 		t.Fatal("collar or authority was lost")
 	}
 }
+
+func TestTidyingWaitsForRest(t *testing.T) {
+	h := machine(t, "Quiet den", "desktop")
+	f := born(t, h, "River")
+	completeHouse(t, h, f, "den", 220, 700)
+	ball := supply(t, h, "ball", 350, 720)
+	require(t, h.DB.update(func(d *Durable) error {
+		worldInit(d)
+		res := d.Residents[f.ID]
+		l := res.life()
+		l.Since = now() - 25
+		res.Schedule.Activity = "resting"
+		if startTidy(d, &res, &l, h.ID) {
+			t.Fatal("tidying interrupted rest")
+		}
+		res.Schedule.Activity = "sitting"
+		if !startTidy(d, &res, &l, h.ID) || d.Work[f.ID].Object != ball.ID {
+			t.Fatal("tidying did not resume after rest")
+		}
+		return nil
+	}))
+}
