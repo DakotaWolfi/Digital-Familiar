@@ -1,0 +1,159 @@
+package familiar
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"time"
+)
+
+const Protocol = 1
+const MiB = 1024 * 1024
+const maxWire = 4 * MiB
+
+func id() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+func now() int64             { return time.Now().UTC().Unix() }
+
+var errAbsent = errors.New("familiar is not active here")
+
+type Memory struct {
+	ID, Kind, Text, Visibility, Other string
+	At                                int64
+}
+type Journey struct {
+	Tx, From, To, Reason string
+	Epoch                uint64
+	At                   int64
+}
+type Scheduler struct {
+	Activity    string
+	Next, Steps int64
+}
+type Familiar struct {
+	ID, Owner, Name, Appearance, Personality, Emotion, Home string
+	Epoch                                                   uint64
+	Memories                                                []Memory
+	Relationships                                           map[string]int
+	Preferences                                             map[string][]string
+	Sharing                                                 string
+	ShareWith                                               []string
+	RemoteInference                                         string
+	Schedule                                                Scheduler
+	History                                                 []Journey
+}
+
+func (f *Familiar) remember(kind, text, other, vis string) {
+	f.Memories = append(f.Memories, Memory{id(), kind, text, vis, other, now()})
+}
+
+type Transfer struct {
+	ID, Source, Target, Reason string
+	Familiar                   Familiar
+}
+type Outbox struct {
+	Transfer Transfer
+	Phase    string
+}
+type Receipt struct {
+	Finalized                             bool
+	Source, Target, Familiar, Hash, Phase string
+	Epoch                                 uint64
+}
+type Peer struct{ ID, Name, Address, Role string }
+type Invite struct {
+	Host    Peer
+	Code    string
+	Expires int64
+	Owner   string
+}
+type ModelConfig struct {
+	Engine, URL, Model      string
+	Provide, SocialDialogue bool
+	Workers                 int
+	Accelerated             bool
+	MinimumRAMMiB           int
+}
+type ResidentBudget struct{ RAMMiB, StateKiB int }
+type Config struct {
+	ResidentLimits                                                                          map[string]ResidentBudget
+	Name, Role, Profile                                                                     string
+	MaxResidents, ReservedSlots, ReserveRAMMiB, PerFamiliarMiB, PerStateKiB, ReserveDiskMiB int
+	MaxCPUPercent, MaxTempC, MinBattery, CustomFPS, CustomTickSeconds                       int
+	AutoCapacity, LowPower, Discover                                                        bool
+	ShutdownPolicy, Sanctuary, Advertise                                                    string
+	Model                                                                                   ModelConfig
+}
+
+func defaults(name string) Config {
+	return Config{Name: name, Role: "general", Profile: "Balanced", MaxResidents: 8, AutoCapacity: true,
+		ReserveRAMMiB: 512, PerFamiliarMiB: 96, PerStateKiB: 512, ReserveDiskMiB: 64, MaxCPUPercent: 95, MaxTempC: 82, MinBattery: 12,
+		CustomFPS: 12, CustomTickSeconds: 45, Discover: true, ShutdownPolicy: "persist", Model: ModelConfig{Workers: 1, MinimumRAMMiB: 1024}}
+}
+
+type Durable struct {
+	Version                     int
+	PrivateKey, RealmKey, Token string
+	Config                      Config
+	Peers                       map[string]Peer
+	Residents                   map[string]Familiar
+	Out                         map[string]Outbox
+	Staged                      map[string]Transfer
+	Receipts                    map[string]Receipt
+	Seen                        map[string]uint64
+	Reservations                map[string]string
+	InviteCode, InvitePeer      string
+	InviteUntil                 int64
+	Draining, ResumeOnRestart   bool
+}
+type Resident struct {
+	ID, Name, Home, Appearance, Activity, Emotion string
+	Epoch                                         uint64
+}
+type Handover struct{ ID, Familiar, From, To, Phase string }
+type Summary struct {
+	ResidentLimits                                                                                       map[string]ResidentBudget
+	Transfers                                                                                            []Handover
+	AdmissionIssue                                                                                       string
+	SupportedInference                                                                                   []string
+	ModelReady                                                                                           bool
+	Host                                                                                                 Peer
+	Peers                                                                                                []Peer
+	Protocol                                                                                             int
+	Owner                                                                                                string
+	Residents                                                                                            []Resident
+	Outgoing                                                                                             map[string]string
+	Reserved                                                                                             []string
+	Capacity, Current, Available, Recommended, ReservedSlots, PerFamiliarMiB, PerStateKiB, ReserveRAMMiB int
+	Draining, LowPower                                                                                   bool
+	Profile                                                                                              string
+	Hardware                                                                                             Hardware
+	Performance                                                                                          Performance
+}
+type Job struct{ ID, Destination string }
+type Progress struct {
+	ID, Source, Destination, Phase, Detail string
+	Alternatives                           []Peer
+	Ready                                  bool
+}
+type Report struct {
+	Items               []Progress
+	Ready, SafeShutdown bool
+}
+type Command struct {
+	Via                                                  string
+	Action, ID, Other, Target, Reason, Name, Text, Value string
+	Hosts                                                []string
+	Jobs                                                 []Job
+	Reserve                                              bool
+	Settings                                             *Config
+	Invitation                                           *Invite
+	Card                                                 *Peer
+}

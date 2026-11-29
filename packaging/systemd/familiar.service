@@ -1,0 +1,16 @@
+[Unit]
+Description=Digital Familiar resident host
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/familiar serve
+ExecStop=-%h/.local/bin/familiar evacuate --timeout 4s
+TimeoutStopSec=7s
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

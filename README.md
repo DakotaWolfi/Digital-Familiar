@@ -1,0 +1,91 @@
+# Digital Familiar
+
+A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a headless sanctuary. Each host can run several residents. A familiar carries its identity, relationships, memories, appearance and schedule when it moves. Any paired owner device can call it home.
+
+## Run it
+
+| Platform | Start the host | Open the interface |
+| --- | --- | --- |
+| Windows 10/11 x64 | Double-click **Familiar.exe**. The first launch starts a background process under your account. | Use the native window or tray icon. **Dashboard** opens the complete owner controls. |
+| Orange Pi Zero 3W or PT35 | Copy the Linux ARM64 binary, name it `familiar`, make it executable and run `familiar serve --role collar --name "Collar Pet"` or `familiar serve --role portable --name PT35`. | `familiar gui` opens the local dashboard. Use the CLI over SSH on a headless collar. |
+| Linux desktop or server | Run the matching Linux binary with `familiar serve`. A sanctuary uses `--role sanctuary`. | `familiar gui` opens the dashboard. `familiar companion` adds optional X11 desktop pets with Python 3, Tk and X Shape installed. |
+| Android ARM64, API 26+ | Install **Familiar-android.apk** and open **Digital Familiar**. The app starts a foreground host service. | Open the app or tap its ongoing notification. |
+
+Windows runs without a separate installation of Go, Python or an AI engine. The standalone GUI and the console executable share the same per-user host. Closing the native window folds it into the tray. **Close desktop interface** leaves the resident runtime running. **Companion options** controls input passthrough, monitor-aware animation, frame rate, topmost mode, distraction-free mode and current-user startup.
+
+## Pair the first two hosts
+
+1. On the collar, start the host with the **collar** role. Create the original familiar there. It receives the collar's permanent host ID as its home and a reserved home slot.
+2. On the collar dashboard open **Pair devices → Create invitation**. A headless host can run `familiar invite`.
+3. Transfer the entire invitation privately to the new Windows host. Open **Dashboard → Pair devices**, paste the invitation and choose **Join owner’s devices**. In a terminal, use `familiar-cli.exe join --file invitation.json`. Enrol each additional fresh device before creating residents on it.
+4. Select the familiar and choose **Interact** to set a destination or talk to it. **Return Home** is available from a paired device even if it has zero residents.
+
+Invitations expire in ten minutes. Host identity persists through IP changes. On networks with multiple adapters, set the host's **Advertise** field to its reachable LAN address and peer port before creating an invitation. The default peer listener uses TCP 47440. Authenticated discovery uses IPv4 multicast 239.255.47.41 UDP 47441. Explicit address cards and paired roster lookup also work on routed networks. An existing OS firewall policy can require permission for inbound LAN connections. Ordinary application commands use a separate authenticated loopback listener.
+
+## Departure and shutdown
+
+**Prepare to Leave** accepts one or more selected familiars. Each card has its own travel destination. The default travel device is the collar. The workflow checks identity, protocol, battery and resource commitments, then verifies destination activation and source release for each transfer. A source may keep its other residents. The report lists alternative destinations when a requested move fails.
+
+The collar’s fuel gauge may live behind the ESP32-S3 instead of Linux power-supply sysfs. Feed actual samples into `power.json` with the supplied adapter. The sample expires after 90 seconds. Android supplies its own BatteryManager measurements. Unknown portable-device power keeps **Prepare to Leave** pending.
+
+```sh
+python3 scripts/power-sample.py --dir ~/.config/DigitalFamiliar --percent 78 --charging no
+familiar return-home --id FAMILIAR_ID
+familiar prepare-to-leave --jobs FAMILIAR_A=COLLAR_ID,FAMILIAR_B=PHONE_ID
+familiar home-availability --id FAMILIAR_ID
+familiar set-home --id FAMILIAR_ID --to PT35_ID --reserve
+familiar preferences --id FAMILIAR_ID --reason fallback --hosts SANCTUARY_ID,PT35_ID
+familiar return-home --id FAMILIAR_ID --via PAIRED_HOST_ID
+```
+
+**Evacuate this host** supports local persistence, an owner decision, individual homes, fallback, portable, sanctuary and explicitly selected destinations. **SafeShutdown** requires a settled journal and the selected persistence or evacuation outcome. Failed transfers display their status and remain recoverable. **Resume admissions** opens a host after an abandoned evacuation. After a completed shutdown workflow, admissions resume on the next start.
+
+Windows **Shut down PC** requests confirmation and runs the configured policy before invoking Windows shutdown. The default is **persist**. Set **ShutdownPolicy** to **home** to send residents home. Linux includes a user systemd unit and an explicit `familiar-shutdown` wrapper. The wrapper proceeds only after a successful report. External OS shutdown always has a bounded best-effort path.
+
+## Administration and intelligence
+
+```sh
+familiar status
+familiar fleet
+familiar config > host-config.json
+# Edit the returned settings, then apply them.
+familiar configure --file host-config.json
+familiar config --via SANCTUARY_ID
+familiar get --id FAMILIAR_ID
+familiar remember --id FAMILIAR_ID --text "Blue pebble at the demo dock"
+familiar interact --id FAMILIAR_A --other FAMILIAR_B --value play
+familiar summarise --id FAMILIAR_ID
+familiar plan --id FAMILIAR_ID
+```
+
+The CLI accepts `--dir PATH` before the command. Windows console examples use `familiar-cli.exe`. Normal locations are `%LOCALAPPDATA%\DigitalFamiliar` on Windows, the XDG user configuration directory on Linux and private app storage on Android. A second daemon cannot open the same host directory. Run each active host from its own local filesystem.
+
+All five performance profiles work on ARM64 and x86-64. Start with **Balanced**. **ReserveRAMMiB** leaves headroom for the existing Collar Pet or PT35 software. `AutoCapacity` applies a recommendation under the configured ceiling. Optional **ResidentLimits** entries override the default budgets by familiar ID, for example `{"<ID>":{"RAMMiB":160,"StateKiB":768}}`. Manual capacity still enforces memory, disk, temperature, CPU and battery admission limits. Host **Role** expresses where a resident can travel. Measurements determine intelligence and capacity.
+
+Model use is optional. For a locally installed Ollama model, set **Model.Engine** to `ollama`, **URL** to `http://127.0.0.1:11434`, and **Model** to the installed model name. For an existing llama.cpp server, use `llama.cpp` and its loopback URL. Run `familiar benchmark` to measure generation speed. Enable **Provide** on a compute host and choose it under a resident's **Inference provider** to permit remote inference. Basic behaviour, migration and ownership work offline.
+
+## Build and reproduce
+
+Go 1.23 or newer is required. Builds for this delivery used Go 1.27.4 and the standard library. From the repository root:
+
+```sh
+go test -race -count=1 ./...
+go vet ./...
+go build -trimpath -o familiar ./cmd/familiar
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o Familiar.exe ./cmd/familiar
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o familiar-linux-arm64 ./cmd/familiar
+go build -tags familiar_demo -o familiar-demo ./cmd/familiar
+python3 scripts/demo.py --binary ./familiar-demo
+python3 scripts/demo.py --binary ./familiar-demo --faults
+```
+
+The Android build uses JDK 17+ and Android SDK platform 35 / build-tools 35.0.0. Run `scripts/build-android.sh` with `ANDROID_HOME` set. ARM64 is included by default. Setting `ANDROID_NDK_HOME` additionally builds the x86-64 emulator ABI on a Linux build machine. Set `FAMILIAR_KEYSTORE`, `FAMILIAR_KEY_ALIAS` and `FAMILIAR_KEYPASS` for your own signing identity. The supplied APK is development-signed.
+
+Read the [architecture and protocol](docs/architecture.md), [hardware notes](docs/hardware.md) and [verification record and limitations](docs/verification.md).
+
+
+## License
+
+Digital Familiar, its original wolf artwork and its documentation are available under the [MIT License](LICENSE). The linked Go runtime and third-party contributions retain their own notices. Read the [dependency and asset inventory](docs/licensing.md) and the [full distribution notices](THIRD_PARTY_NOTICES.txt). The desktop dashboard includes **Licenses and credits**. Every executable also exposes `familiar licenses` offline.
+
+Download published packages and checksums from [GitHub Releases](https://github.com/DakotaWolfi/Digital-Familiar/releases). The release workflow verifies the Windows and Linux runtimes and an Android emulator transfer before packaging a new version.

@@ -1,0 +1,527 @@
+package familiar
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Host struct {
+	DB          *Store
+	ID, Dir     string
+	Probe       *Probe
+	cert        tls.Certificate
+	addr, admin string
+	ctx         context.Context
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	wire, local *http.Server
+	busyMu      sync.Mutex
+	busy        int
+	activeJobs  sync.Map
+	fault       func(string, string) error // test transport fault boundary
+}
+type LocalEndpoint struct{ URL, Token string }
+type reply struct {
+	Data  json.RawMessage
+	Error string
+}
+
+func decode(r io.Reader, v any) error { return json.NewDecoder(r).Decode(v) }
+func validAddress(a string) error {
+	h, p, e := net.SplitHostPort(a)
+	port, pe := strconv.Atoi(p)
+	if e != nil || pe != nil || port < 1 || port > 65535 || h == "" || strings.ContainsAny(h, "/\\?#@ \t\r\n") {
+		return errors.New("address must be host:port")
+	}
+	return nil
+}
+func signature(k, path, from, to string, b []byte) string {
+	m := hmac.New(sha256.New, []byte(k))
+	fmt.Fprintf(m, "familiar-v1\n%s\n%s\n%s\n", path, from, to)
+	m.Write(b)
+	return hex.EncodeToString(m.Sum(nil))
+}
+func secureEqual(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+func publicID(c *x509.Certificate) string {
+	key, ok := c.PublicKey.(ed25519.PublicKey)
+	if !ok {
+		return ""
+	}
+	return digest(key)
+}
+func makeCert(key ed25519.PrivateKey) (tls.Certificate, error) {
+	n, e := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if e != nil {
+		return tls.Certificate{}, e
+	}
+	t := &x509.Certificate{SerialNumber: n, Subject: pkix.Name{CommonName: "Digital Familiar"}, NotBefore: time.Unix(0, 0), NotAfter: time.Date(2120, 1, 1, 0, 0, 0, 0, time.UTC), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth}}
+	der, e := x509.CreateCertificate(rand.Reader, t, t, key.Public(), key)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, e
+}
+func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
+	s, e := Open(dir)
+	if e != nil {
+		return nil, e
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			s.Close()
+		}
+	}()
+	k, _ := hex.DecodeString(s.data.PrivateKey)
+	key := ed25519.PrivateKey(k)
+	cert, e := makeCert(key)
+	if e != nil {
+		return nil, e
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	h := &Host{DB: s, ID: digest(key.Public().(ed25519.PublicKey)), Dir: dir, Probe: newProbe(dir), cert: cert, ctx: ctx, cancel: cancel}
+	installDemoFaults(h)
+	// Only pre-decision transfers can roll back after a crash.
+	if len(s.data.Out) > 0 || s.data.ResumeOnRestart {
+		if e = s.update(func(d *Durable) error {
+			if d.ResumeOnRestart {
+				d.Draining = false
+				d.ResumeOnRestart = false
+			}
+			for tx, o := range d.Out {
+				if o.Phase == "offering" {
+					rollback(d, tx, o)
+				}
+			}
+			return nil
+		}); e != nil {
+			cancel()
+			return nil, e
+		}
+	}
+	l, e := net.Listen("tcp", listen)
+	if e != nil {
+		cancel()
+		return nil, e
+	}
+	defer func() {
+		if !ok {
+			l.Close()
+		}
+	}()
+	h.addr = l.Addr().String()
+	a, e := net.Listen("tcp", admin)
+	if e != nil {
+		cancel()
+		return nil, e
+	}
+	if !a.Addr().(*net.TCPAddr).IP.IsLoopback() {
+		a.Close()
+		cancel()
+		return nil, errors.New("control listener must be loopback")
+	}
+	h.admin = "http://" + a.Addr().String()
+	ep, _ := json.Marshal(LocalEndpoint{h.admin, s.data.Token})
+	if e = atomicWrite(filepath.Join(dir, "control.json"), ep); e != nil {
+		a.Close()
+		cancel()
+		return nil, e
+	}
+	baseContext := func(net.Listener) context.Context { return h.ctx }
+	h.wire = &http.Server{BaseContext: baseContext, Handler: http.HandlerFunc(h.handleWire), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 12 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/local", h.handleLocal)
+	if ui != nil {
+		mux.Handle("/", ui)
+	}
+	h.local = &http.Server{BaseContext: baseContext, Handler: mux, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 12 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	tlsListener := tls.NewListener(l, &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS13})
+	h.goRun(func() { _ = h.wire.Serve(tlsListener) })
+	h.goRun(func() { _ = h.local.Serve(a) })
+	h.goRun(h.maintenance)
+	h.goRun(h.discovery)
+	h.goRun(h.Probe.accelerators)
+	ok = true
+	return h, nil
+}
+func (h *Host) goRun(f func()) { h.wg.Add(1); go func() { defer h.wg.Done(); f() }() }
+func (h *Host) Close() {
+	h.cancel()
+	ctx, c := context.WithTimeout(context.Background(), 5*time.Second)
+	defer c()
+	h.local.Shutdown(ctx)
+	h.wire.Shutdown(ctx)
+	h.local.Close()
+	h.wire.Close()
+	h.wg.Wait()
+	h.DB.Close()
+}
+func (h *Host) card(d *Durable) Peer {
+	a := d.Config.Advertise
+	if a == "" {
+		a = h.addr
+		host, p, _ := net.SplitHostPort(a)
+		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+			a = net.JoinHostPort(lanIP(), p)
+		}
+	}
+	return Peer{h.ID, d.Config.Name, a, d.Config.Role}
+}
+func lanIP() string {
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			ip, _, _ := net.ParseCIDR(a.String())
+			if ip.To4() != nil {
+				return ip.String()
+			}
+		}
+	}
+	return "127.0.0.1"
+}
+func (h *Host) Card() (p Peer) { h.DB.view(func(d *Durable) { p = h.card(d) }); return }
+func (h *Host) peer(id string) (Peer, error) {
+	if id == h.ID {
+		return h.Card(), nil
+	}
+	var p Peer
+	h.DB.view(func(d *Durable) { p = d.Peers[id] })
+	if p.ID == "" {
+		return p, errors.New("unknown host " + id)
+	}
+	return p, nil
+}
+func (h *Host) peers() []Peer {
+	var a []Peer
+	h.DB.view(func(d *Durable) {
+		for _, p := range d.Peers {
+			a = append(a, p)
+		}
+	})
+	sort.Slice(a, func(i, j int) bool { return a[i].ID < a[j].ID })
+	return a
+}
+func (h *Host) rememberPeer(p Peer) error {
+	if len(p.ID) != 64 || p.ID == h.ID || validAddress(p.Address) != nil {
+		return errors.New("invalid peer card")
+	}
+	old, _ := h.peer(p.ID)
+	if old == p {
+		return nil
+	}
+	return h.DB.update(func(d *Durable) error { d.Peers[p.ID] = p; return nil })
+}
+func (h *Host) client(p Peer) *http.Client {
+	t := &http.Transport{DisableKeepAlives: true, TLSHandshakeTimeout: 3 * time.Second, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+		TLSClientConfig: &tls.Config{Certificates: []tls.Certificate{h.cert}, MinVersion: tls.VersionTLS13,
+			// Identities are pinned Ed25519 keys, independent of DNS and public CAs.
+			InsecureSkipVerify: true, VerifyConnection: func(c tls.ConnectionState) error {
+				if len(c.PeerCertificates) != 1 || !secureEqual(publicID(c.PeerCertificates[0]), p.ID) {
+					return errors.New("peer identity mismatch")
+				}
+				return nil
+			}}}
+	return &http.Client{Transport: t, Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+func (h *Host) call(ctx context.Context, p Peer, path string, in, out any) error {
+	if e := validAddress(p.Address); e != nil {
+		return e
+	}
+	b, e := json.Marshal(in)
+	if e != nil {
+		return e
+	}
+	if len(b) > maxWire {
+		return errors.New("request too large")
+	}
+	req, e := http.NewRequestWithContext(ctx, "POST", "https://"+p.Address+"/v1/"+path, bytes.NewReader(b))
+	if e != nil {
+		return e
+	}
+	var key string
+	h.DB.view(func(d *Durable) { key = d.RealmKey })
+	req.Header.Set("X-Familiar-Proof", signature(key, path, h.ID, p.ID, b))
+	res, e := h.client(p).Do(req)
+	if e != nil {
+		return e
+	}
+	defer res.Body.Close()
+	return readReply(res, out)
+}
+func readReply(res *http.Response, out any) error {
+	var a reply
+	if e := decode(io.LimitReader(res.Body, maxWire+1), &a); e != nil {
+		return e
+	}
+	if a.Error != "" {
+		return errors.New(a.Error)
+	}
+	if res.StatusCode != 200 {
+		return errors.New(res.Status)
+	}
+	if out != nil {
+		return json.Unmarshal(a.Data, out)
+	}
+	return nil
+}
+func writeReply(w http.ResponseWriter, v any, e error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if e != nil {
+		w.WriteHeader(409)
+		json.NewEncoder(w).Encode(reply{Error: e.Error()})
+		return
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		writeReply(w, nil, err)
+		return
+	}
+	json.NewEncoder(w).Encode(reply{Data: b})
+}
+func readRequest(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	if r.Method != "POST" {
+		return nil, errors.New("expected POST")
+	}
+	return io.ReadAll(http.MaxBytesReader(w, r.Body, maxWire))
+}
+func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
+	var token string
+	h.DB.view(func(d *Durable) { token = d.Token })
+	origin := r.Header.Get("Origin")
+	if origin != "" && origin != "http://"+r.Host {
+		http.Error(w, "origin denied", 403)
+		return
+	}
+	if !secureEqual(r.Header.Get("Authorization"), "Bearer "+token) {
+		http.Error(w, "owner authentication required", 403)
+		return
+	}
+	b, e := readRequest(w, r)
+	var cmd Command
+	if e == nil {
+		e = json.Unmarshal(b, &cmd)
+	}
+	if e != nil {
+		writeReply(w, nil, e)
+		return
+	}
+	v, e := h.Do(r.Context(), cmd)
+	writeReply(w, v, e)
+}
+func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) != 1 {
+		http.Error(w, "device credential required", 403)
+		return
+	}
+	from := publicID(r.TLS.PeerCertificates[0])
+	if from == "" {
+		http.Error(w, "unknown credential", 403)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/v1/")
+	b, e := readRequest(w, r)
+	if e != nil {
+		writeReply(w, nil, e)
+		return
+	}
+	var key string
+	h.DB.view(func(d *Durable) { key = d.RealmKey })
+	if path != "join" && !secureEqual(r.Header.Get("X-Familiar-Proof"), signature(key, path, from, h.ID, b)) {
+		http.Error(w, "owner authentication failed", 403)
+		return
+	}
+	var v any
+	switch path {
+	case "join":
+		var j joinRequest
+		if e = json.Unmarshal(b, &j); e == nil {
+			v, e = h.acceptJoin(from, j)
+		}
+	case "status":
+		v = h.Summary()
+	case "control":
+		var c Command
+		if e = json.Unmarshal(b, &c); e == nil {
+			if !remoteAction(c.Action) || c.Via != "" {
+				e = errors.New("unsupported remote owner operation")
+			} else {
+				v, e = h.Do(r.Context(), c)
+			}
+		}
+	case "admit":
+		var c Command
+		if e = json.Unmarshal(b, &c); e == nil {
+			e = h.admission(c.ID, c.Reason)
+		}
+	case "prepare":
+		var t Transfer
+		if e = json.Unmarshal(b, &t); e == nil {
+			e = h.stage(from, t)
+		}
+	case "finish", "closed":
+		var tx string
+		if e = json.Unmarshal(b, &tx); e == nil {
+			if path == "finish" {
+				e = h.finishIncoming(from, tx)
+			} else {
+				v = h.closed(tx)
+			}
+		}
+	case "commit", "abort":
+		var tx string
+		if e = json.Unmarshal(b, &tx); e == nil {
+			e = h.decide(from, tx, path == "commit")
+		}
+	case "owner":
+		var c Command
+		if e = json.Unmarshal(b, &c); e == nil {
+			v, e = h.onResident(r.Context(), c)
+		}
+	case "reserve", "unreserve":
+		var fid string
+		if e = json.Unmarshal(b, &fid); e == nil {
+			e = h.reserve(fid, path == "reserve")
+		}
+	case "infer":
+		var req inferenceRequest
+		if e = json.Unmarshal(b, &req); e == nil {
+			v, e = h.serveInference(r.Context(), req, true)
+		}
+	default:
+		e = errors.New("unsupported protocol operation")
+	}
+	writeReply(w, v, e)
+}
+
+type joinRequest struct {
+	Code string
+	Host Peer
+}
+type joined struct {
+	Key   string
+	Peers []Peer
+}
+
+func (h *Host) invite() (Invite, error) {
+	var i Invite
+	e := h.DB.update(func(d *Durable) error {
+		i = Invite{Host: h.card(d), Code: id() + id(), Expires: now() + 600, Owner: realm(d)}
+		d.InviteCode = digest([]byte(i.Code))
+		d.InvitePeer = ""
+		d.InviteUntil = i.Expires
+		return nil
+	})
+	return i, e
+}
+func (h *Host) acceptJoin(from string, j joinRequest) (joined, error) {
+	var a joined
+	e := h.DB.update(func(d *Durable) error {
+		if !secureEqual(d.InviteCode, digest([]byte(j.Code))) || d.InviteUntil < now() || (d.InvitePeer != "" && d.InvitePeer != from) || from != j.Host.ID || validAddress(j.Host.Address) != nil {
+			return errors.New("invalid, expired or used invitation")
+		}
+		d.InvitePeer = from
+		d.Peers[from] = j.Host
+		a.Key = d.RealmKey
+		a.Peers = append(a.Peers, h.card(d))
+		for _, p := range d.Peers {
+			if p.ID != from {
+				a.Peers = append(a.Peers, p)
+			}
+		}
+		return nil
+	})
+	return a, e
+}
+func (h *Host) join(ctx context.Context, i *Invite) error {
+	if i == nil || len(i.Code) != 64 || i.Host.ID == h.ID {
+		return errors.New("invalid invitation")
+	}
+	var occupied bool
+	h.DB.view(func(d *Durable) {
+		occupied = realm(d) != i.Owner && len(d.Seen)+len(d.Peers)+len(d.Receipts)+len(d.Reservations) > 0
+	})
+	if occupied {
+		return errors.New("only a fresh host can join another owner")
+	}
+	var a joined
+	if e := h.call(ctx, i.Host, "join", joinRequest{i.Code, h.Card()}, &a); e != nil {
+		return e
+	}
+	if len(a.Key) != 64 || digest([]byte(a.Key)) != i.Owner {
+		return errors.New("invalid enrollment response")
+	}
+	return h.DB.update(func(d *Durable) error {
+		if d.RealmKey != a.Key && (len(d.Seen)+len(d.Peers)+len(d.Receipts)+len(d.Reservations) > 0) {
+			return errors.New("only a fresh host can join a different owner")
+		}
+		d.RealmKey = a.Key
+		for _, p := range a.Peers {
+			if p.ID != h.ID && validAddress(p.Address) == nil {
+				d.Peers[p.ID] = p
+			}
+		}
+		return nil
+	})
+}
+func Endpoint(dir string) (LocalEndpoint, error) {
+	b, e := os.ReadFile(filepath.Join(dir, "control.json"))
+	var p LocalEndpoint
+	if e == nil {
+		e = json.Unmarshal(b, &p)
+	}
+	return p, e
+}
+func Control(ctx context.Context, ep LocalEndpoint, c Command, out any) error {
+	u, e := url.Parse(ep.URL)
+	if e != nil || u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback() {
+		return errors.New("invalid local control endpoint")
+	}
+	b, e := json.Marshal(c)
+	if e != nil {
+		return e
+	}
+	r, e := http.NewRequestWithContext(ctx, "POST", ep.URL+"/local", bytes.NewReader(b))
+	if e != nil {
+		return e
+	}
+	r.Header.Set("Authorization", "Bearer "+ep.Token)
+	res, e := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(r)
+	if e != nil {
+		return e
+	}
+	defer res.Body.Close()
+	return readReply(res, out)
+}
+func convert(v, out any) error {
+	b, e := json.Marshal(v)
+	if e != nil {
+		return e
+	}
+	return json.Unmarshal(b, out)
+}
