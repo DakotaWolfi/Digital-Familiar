@@ -12,11 +12,13 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 [Life & Companionship in v0.4.4](docs/companionship.md) introduces native Wayland companions and more varied offline routines.
 
-## Download v0.4.4
+[Little Architects & Explorers in v0.4.5](docs/little-architects.md) adds component repairs, shared buildings, and opt-in resource expeditions.
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.4/Digital-Familiar-0.4.4-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.4/Digital-Familiar-0.4.4-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.4/Digital-Familiar-0.4.4-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.4/SHA256SUMS)
+## Download v0.4.5
 
-**Android Living users.** The public v0.4.4 APK uses a different signer from v0.4.3. Move all residents to a trusted paired host, verify their arrival and settle pending transfers before replacing the empty phone app. Pair the new installation before migrating residents back. [Safe Android upgrade](docs/android-signing.md)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.5/Digital-Familiar-0.4.5-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.5/Digital-Familiar-0.4.5-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.5/Digital-Familiar-0.4.5-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.5/SHA256SUMS)
+
+**Android users.** Check the APK signing certificate before replacing your installation. If it changed, move all residents to a trusted paired host and verify their arrival before replacing the empty app. [Safe Android upgrade](docs/android-signing.md)
 
 **Upgrading an existing installation?** Start on the computer that currently owns the residents. The Windows package can upgrade a running, inhabited host. Android Living can coexist with the original v0.1 app. If upgrading an existing Living installation with a different signer, move its residents to another trusted host first. [Upgrade and return a phone-born familiar](docs/upgrade.md)
 

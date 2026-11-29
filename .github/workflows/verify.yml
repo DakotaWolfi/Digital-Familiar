@@ -1,7 +1,7 @@
 name: Verify and package Familiar
 on:
   push:
-    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044]
+    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -43,12 +43,13 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./home-base.exe ./familiar-demo.exe same
       - run: python scripts/legacy-fixture.py life-base.exe 0.4.3
       - run: python scripts/upgrade-smoke.py ./life-base.exe ./familiar-demo.exe same
+      - run: python scripts/legacy-fixture.py architects-base.exe 0.4.4
+      - run: python scripts/upgrade-smoke.py ./architects-base.exe ./familiar-demo.exe same
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery
         run: |
-          go build -ldflags="-X collar.pet/familiar.version=0.4.5" -o familiar-next.exe ./cmd/familiar
-          python scripts/update-handoff-smoke.py ./familiar-demo.exe ./familiar-next.exe
+          python scripts/update-handoff-smoke.py ./architects-base.exe ./familiar-demo.exe
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -61,16 +62,18 @@ jobs:
           $env:FAMILIAR_GUI_TEST_EXE = (Resolve-Path dist/Familiar.exe).Path
           go test -v -count=1 -run TestNativeDesktop ./internal/front
       - if: runner.os == 'Windows'
-        run: python scripts/windows-upgrade-smoke.py ./life-base.exe dist
+        run: python scripts/windows-upgrade-smoke.py ./architects-base.exe dist
       - if: runner.os == 'Linux'
         name: Check touch and owner controls at PT35 and phone sizes
         run: |
           python -m pip install playwright==1.62.0
           if command -v google-chrome >/dev/null; then
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
+            python scripts/architects-dashboard.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
           else
             python -m playwright install chromium --only-shell
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe
+            python scripts/architects-dashboard.py --binary ./familiar-demo.exe
           fi
       - if: runner.os == 'Linux'
         name: Exercise native Sway companions at PT35 resolution

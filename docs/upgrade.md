@@ -1,5 +1,11 @@
 # Upgrade an inhabited household
 
+## v0.4.5
+
+Use **About → Check for updates** or replace the binary while retaining the same private runtime directory. Install on the host where the familiars reside, then upgrade other paired hosts before enabling autonomous expeditions. Manual authenticated migration uses protocol version 1 and remains available with v0.4.4 peers. Automatic trips require v0.4.5 at both ends. Existing objects keep their UUIDs and placement. Legacy interior improvements start with 75% build quality and their recorded condition, or 100% condition where no wear had been recorded. The upgrade adds optional fields to the existing private store. Keep the checkpoint taken by the updater or stop the runtime and copy the private directory before a manual replacement.
+
+For Android, compare the public certificate recorded in the release with your installed signer. If they differ, migrate all residents to a verified paired host before replacing the empty application and pairing it again. [Android signing and safe replacement](android-signing.md)
+
 ## v0.4.4
 
 Use **About → Check for updates** or replace the binary while retaining the same private runtime directory. New learned preferences use the existing per-familiar state and leave its identity and possessions intact. On Sway, run `familiar companion --show --backend wayland` from the desktop session. The public Android v0.4.4 certificate differs from the v0.4.3 certificate. Move residents to a trusted paired host and settle pending migrations before replacing the empty phone app. Pair the fresh installation before moving residents back. [Android signing and safe replacement](android-signing.md)
