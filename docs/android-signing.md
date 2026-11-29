@@ -4,7 +4,7 @@ The package name is `ch.collarpet.familiar.living`. Android requires the install
 
 ## Keep the original resident and host history first
 
-The public v0.2.0 Living APK was signed by a disposable runner key. The published certificate SHA-256 is `39a0187eace556e5dd54d20ba996ab7608f391f925db8e71f1f5f05d1917409a`. A private copy of that key was unavailable. Compare the certificate in the new release's verification to the installed version before attempting an in-place update.
+The v0.2.1 Living APK signer is recorded in the [v0.2.1 verification report](verification-v021.md). The public v0.2.0 Living APK was signed by a disposable runner key. The published certificate SHA-256 is `39a0187eace556e5dd54d20ba996ab7608f391f925db8e71f1f5f05d1917409a`. A private copy of that key was unavailable. Compare the certificate in the new release's verification to the installed version before attempting an in-place update.
 
 If the keys differ, leave the installed app running. Move every local resident to a trusted paired Windows or Linux host. Verify its UUID, memories, home and journeys on the receiving host, and verify that the old Android app has zero residents and no pending transfers. Skip replacement if you cannot verify these conditions. Only once the familiar is safely settled, replace the empty Android installation with the new release. Android requires uninstalling the empty, differently signed installation before installing the new copy of the same package. That loses the old phone's local configuration and host UUID. Pair the fresh phone before migrating familiar residents back. If it should be their home, assign and reserve the new phone identity. The transferred familiar data and its migration history stay with the authoritative resident.
 

@@ -1,5 +1,13 @@
 # Upgrade an inhabited household
 
+## v0.3.0
+
+On v0.2.1, open **About → Check for updates**, download the verified package and confirm installation. If installing manually on Windows, extract the full ZIP and open Familiar.exe. The existing background host is detected and its state is backed up before the replacement takes over. Linux also supports the ordinary user service or a restart with the new executable at the original path. Keep your existing state directory.
+
+The new world fields are additive. Existing object UUIDs and positions, wolf colours and migration records are unchanged. Keep the old backup private. Run the newer version on any host where you have built structures. Personal inventory uses the existing migration protocol, and older hosts can forward it.
+
+If the Android signer differs, leave your existing app installed while you migrate each resident to a trusted host. See [Android signing](android-signing.md) before replacing it.
+
 ## v0.2.1
 
 On Windows, extract the verified ZIP into a new folder and open the new Familiar.exe. It detects older v0.1 and v0.2.0 background hosts and offers the included upgrade automatically. The application runs its embedded helper under the normal PowerShell policy so a downloaded standalone script does not need to be launched manually. Managed PowerShell policy still applies. After stopping the old host, it saves a private backup of the exact state before opening it in the new version. Close the old tray interface first. The previous state directory is reused. On Linux stop the old daemon after a safe persistence report and replace its executable at the original path. For the next release use **About → Check for updates** to download and verify packages in the application.
