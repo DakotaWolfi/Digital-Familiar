@@ -58,7 +58,7 @@ function drawHabitat(ts){
  for(const [base,ampl,color] of [[109,18,'#a6c6b9'],[138,12,'#83a99b'],[166,5,'#587e70']]){
   c.fillStyle=color;c.beginPath();c.moveTo(0,h);for(let x=0;x<=w+8;x+=8)c.lineTo(x,base+Math.sin(x/79+base)*ampl+Math.cos(x/44)*ampl*.4);c.lineTo(w,h);c.fill();
  }
- for(const toy of inspected.Objects||[])window.drawWorldObject?.(c,toy,12+toy.X/1000*(w-24),18+toy.Y/1000*(h-40),ts);
+ for(const toy of inspected.Objects||[])window.drawWorldObject?.(c,toy,(.08+.84*toy.X/1000)*w,(.49+.46*toy.Y/1000)*h,ts);
  if(pointMode){c.strokeStyle='#fdfbed';c.lineWidth=2;c.strokeRect(w*keyboardPoint.x/1000-6,h*keyboardPoint.y/1000-6,12,12)}
  if(!spriteMeta||!atlas.complete)return;
  const residents=inspected.LocalResidents||[], me=residents.find(r=>r.ID===focus);if(!me)return;
@@ -77,7 +77,7 @@ function drawHabitat(ts){
    if(!spriteMeta.states[state])state='standing';
    const other=previous.get(scene.Partner);
    if(scene.HasTarget){
-     m.tx=scene.X/1000;m.ty=.49+(scene.Y/1000)*.46;
+     m.tx=.08+.84*scene.X/1000;m.ty=.49+(scene.Y/1000)*.46;
      move=['collecting','carrying','settling'].includes(r.Activity);
    } else if(other&&scene.Session&&!['sleeping','resting','sitting','recalling a memory'].includes(r.Activity)){ if(r.Activity==='approaching')state='walking';
      const side=r.ID<scene.Partner?-1:1;
@@ -89,7 +89,7 @@ function drawHabitat(ts){
      m.tx=['right','corner'].includes(scene.Location)||scene.Goal==='reach my sleeping spot'?.87:.15;m.ty=.93;move=true;
    } else if(['walking','running','exploring','playing'].includes(r.Activity)){
      const toy=(inspected.Objects||[]).find(o=>o.ID===scene.Toy);
-     if(toy){m.tx=toy.X/1000;m.ty=toy.Y/1000;}
+     if(toy){m.tx=.08+.84*toy.X/1000;m.ty=.49+.46*toy.Y/1000;}
      else if(t>=m.next){m.tx=.15+Math.random()*.7;m.ty=.77+Math.random()*.16;m.next=t+5+Math.random()*11;}
      move=true;
    }

@@ -337,6 +337,9 @@ func (h *Host) world(c Command) (any, error) {
 			}
 			err = beginWork(d, &f, &l, t, "", c.Value)
 		case "suggest":
+			if _, working := d.Work[f.ID]; working {
+				interruptWork(d, f.ID)
+			}
 			chooseActivity(&f, &l, "exploring", "look for useful materials", "The owner suggested gathering supplies.", 24)
 		case "drop", "stow", "carry-to":
 			work, ok := d.Work[f.ID]

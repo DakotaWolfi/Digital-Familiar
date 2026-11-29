@@ -28,6 +28,17 @@ func (d *desk) updatePen() {
 	if primary.Right-primary.Left < 125 {
 		primary = area{0, 0, 800, 600}
 	}
+	if position := d.settings.Pen; position[2] > 0 {
+		most := 0.0
+		for _, r := range d.monitors {
+			x := max(0, min(float64(r.R), float64(position[0]+position[2]))-max(float64(r.L), float64(position[0])))
+			y := max(0, min(float64(r.B), float64(position[1]+position[3]))-max(float64(r.T), float64(position[1])))
+			if x*y > most {
+				most = x * y
+				primary = desktopArea(r)
+			}
+		}
+	}
 	p := penBounds(primary, d.settings.Pen)
 	if d.pen == 0 {
 		d.pen = api(user, "CreateWindowExW", 0x80, ptr(u("Familiar.Pen")), ptr(u("Familiar pen  ·  Drag or resize")), 0x00cc0000,

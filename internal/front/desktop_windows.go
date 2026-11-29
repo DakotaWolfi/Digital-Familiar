@@ -123,6 +123,7 @@ type result struct {
 	refresh     bool
 }
 type desk struct {
+	blink                         int64
 	pen                           uintptr
 	drag                          toyDrag
 	lastUpdateCheck               time.Time
@@ -389,7 +390,18 @@ func (d *desk) action(id int) {
 }
 func (d *desk) save() {
 	b, _ := json.Marshal(d.settings)
-	_ = os.WriteFile(filepath.Join(d.dir, "desktop.json"), b, 0600)
+	f, e := os.CreateTemp(d.dir, ".desktop-prefs-")
+	if e != nil {
+		return
+	}
+	defer os.Remove(f.Name())
+	if _, e = f.Write(b); e == nil {
+		e = f.Sync()
+	}
+	closeErr := f.Close()
+	if e == nil && closeErr == nil {
+		_ = os.Rename(f.Name(), filepath.Join(d.dir, "desktop.json"))
+	}
 }
 func (d *desk) popup(tray bool) {
 	m := api(user, "CreatePopupMenu")

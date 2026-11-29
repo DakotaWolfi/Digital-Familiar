@@ -6,6 +6,7 @@ import (
 	"collar.pet/familiar/internal/familiar"
 	"fmt"
 	"math"
+	"time"
 )
 
 type toyDrag struct {
@@ -234,11 +235,18 @@ func paintObject(dc uintptr, box rect, t familiar.Toy) {
 	if t.Structure {
 		switch t.Kind {
 		case "den", "shelter":
-			for y := int32(1); y < 8; y++ {
-				block(8-y, y, 2*y, 1, 0x526b83)
+			block(2, 12, 12, 3, 0x689fc1)
+			if t.Progress >= 50 {
+				for y := int32(1); y < 8; y++ {
+					block(8-y, y, 2*y, 1, 0x526b83)
+				}
+				block(2, 8, 12, 7, 0x689fc1)
+				block(6, 10, 4, 5, 0x293b47)
+			} else {
+				block(2, 6, 2, 8, 0x689fc1)
+				block(12, 6, 2, 8, 0x689fc1)
+				block(2, 6, 12, 2, 0x689fc1)
 			}
-			block(2, 8, 12, 7, 0x689fc1)
-			block(6, 10, 4, 5, 0x293b47)
 		case "workbench":
 			block(1, 7, 14, 2, 0x609b9c)
 			block(2, 9, 2, 6, 0x5b797f)
@@ -288,7 +296,9 @@ func paintObject(dc uintptr, box rect, t familiar.Toy) {
 	case "crystal", "led", "sign":
 		block(4, 5, 8, 7, body)
 		block(6, 3, 4, 3, body)
-		block(6, 5, 2, 5, 0xe2edcf)
+		if t.Kind == "crystal" || time.Now().UnixMilli()/550%2 == 0 {
+			block(6, 5, 2, 5, 0xe2edcf)
+		}
 	default:
 		block(2, 6, 12, 7, body)
 		block(4, 4, 8, 2, body)

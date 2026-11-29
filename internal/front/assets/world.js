@@ -21,7 +21,7 @@ async function workspace(fill=false){
  $('personalworld').hidden=!focus;
  $('worldsummary').textContent=Settings.Paused?'Simulation paused':(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
  $('workspacepause').textContent=Settings.Paused?'Resume simulation':'Pause simulation';
- setBuildInfo();
+ setBuildInfo();renderWorldMap();
  if(fill){
   $('maxobjects').value=Settings.Limit;
   $('maxinventory').value=Settings.Storage;
@@ -51,7 +51,7 @@ $('projects').onchange=setBuildInfo;$('recipe').onchange=()=>{
 };
 $('worlditems').onchange=()=>{
  const t=[...(worldData?.Objects||[]),...(worldData?.Projects||[])].find(t=>t.ID===$('worlditems').value);
- if(t){$('worldx').value=t.X;$('worldy').value=t.Y;}
+ if(t){$('worldx').value=t.X;$('worldy').value=t.Y;}renderWorldMap();
 };
 async function worldAction(Value,extra={},resident=true){
  const data=await call('world',{ID:resident?focus||'':'',Value,...extra});
@@ -59,7 +59,7 @@ async function worldAction(Value,extra={},resident=true){
  if(focus)await refresh();
  return data;
 }
-function chosen(id){
+function workspaceChoice(id){
  if(!$(id).value)throw Error('Choose an item first.');
  return $(id).value;
 }
@@ -68,13 +68,13 @@ for(const [id,verb] of [
  ['worldstore','store'],['worldrestore','restore'],['worldremove','remove']
 ]){
  wire(id,async()=>{
-  const Other=chosen('worlditems');
+  const Other=workspaceChoice('worlditems');
   if(verb==='remove'&&!confirm('Permanently remove this virtual object from the workspace?'))return;
   await worldAction(verb,{Other,...pos(),Text:verb==='remove'?'remove virtual object':''});
  });
 }
 wire('worldinspect',async()=>{
- const item=chosen('worlditems');
+ const item=workspaceChoice('worlditems');
  if(focus&&(worldData?.Objects||[]).some(t=>t.ID===item)){
   await worldAction('inspect',{Other:item});
   $('worldoutput').textContent='The familiar will approach and examine the object.';
@@ -85,18 +85,18 @@ wire('worldinspect',async()=>{
 });
 wire('worldsupply',()=>worldAction('place',{Name:$('supplykind').value,...pos()}));
 for(const [id,verb] of [['collectworld','collect'],['carryworld','carry'],['giveworld','give']]){
- wire(id,()=>worldAction(verb,{Other:chosen('worlditems')}));
+ wire(id,()=>worldAction(verb,{Other:workspaceChoice('worlditems')}));
 }
 for(const [id,verb] of [['dropworld','drop'],['stowworld','stow'],['transport','carry-to'],['suggest','suggest']]){
  wire(id,()=>worldAction(verb,pos()));
 }
-wire('takeworld',()=>worldAction('take',{Other:chosen('inventory'),...pos()}));
-wire('giftworld',()=>worldAction('gift',{Other:chosen('inventory'),Target:chosen('helper')}));
-wire('worldbuild',()=>worldAction('build',{Name:chosen('recipe'),...pos()}));
+wire('takeworld',()=>worldAction('take',{Other:workspaceChoice('inventory'),...pos()}));
+wire('giftworld',()=>worldAction('gift',{Other:workspaceChoice('inventory'),Target:workspaceChoice('helper')}));
+wire('worldbuild',async()=>{const p=await worldAction('build',{Name:workspaceChoice('recipe'),...pos()});$('projects').value=p.ID;setBuildInfo()});
 for(const [id,verb] of [['buildpause','pause'],['buildresume','resume'],['buildcancel','cancel'],['cooperate','invite'],['restden','rest-den']]){
  wire(id,async()=>{
   if(verb==='cancel'&&!confirm('Cancel this project? Incorporated materials stay used.'))return;
-  await worldAction(verb,{Other:chosen('projects'),Target:verb==='invite'?chosen('helper'):'',Text:'cancel project'});
+  await worldAction(verb,{Other:workspaceChoice('projects'),Target:verb==='invite'?workspaceChoice('helper'):'',Text:'cancel project'});
  });
 }
 wire('workspacepause',()=>worldAction(worldData?.Settings.Paused?'resume-world':'pause-world'));
@@ -107,10 +107,10 @@ wire('worldsave',()=>worldAction('settings',{Text:JSON.stringify({
  Discovery:Number($('discoveryrate').value), Limit:Number($('maxobjects').value), Storage:Number($('maxinventory').value), Carry:Number($('maxcarry').value), Autonomous:$('autonomous').checked, Paused:!!worldData?.Settings.Paused
 })}));
 wire('loadrecipe',()=>{
- const k=chosen('recipe');
+ const k=workspaceChoice('recipe');
  $('recipejson').value=JSON.stringify(worldData.Recipes[k],null,2);
 });
-wire('saverecipe',()=>worldAction('recipe',{Name:chosen('recipe'),Text:$('recipejson').value}));
+wire('saverecipe',()=>worldAction('recipe',{Name:workspaceChoice('recipe'),Text:$('recipejson').value}));
 $('worldview').ontoggle=()=>{if($('worldview').open)workspace(true).catch(e=>$('worldoutput').textContent=e.message);};
 if(new URLSearchParams(location.search).has('world')){
  $('worldview').open=true;setTimeout(()=>$('worldview').scrollIntoView(),150);
@@ -124,8 +124,11 @@ window.drawWorldObject=function(c,t,x,y,ticks){
  if(t.Structure){
   const box=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
   if(['den','shelter'].includes(t.Kind)){
-   c.fillStyle='#6a6052';c.beginPath();c.moveTo(-19,-4);c.lineTo(0,-23);c.lineTo(19,-4);c.fill();
-   box(-15,-5,30,18,'#b98461');box(-4,1,8,12,'#51483e');
+   box(-15,8,30,5,'#b98461');
+   if(t.Progress>=50){
+    c.fillStyle='#6a6052';c.beginPath();c.moveTo(-19,-4);c.lineTo(0,-23);c.lineTo(19,-4);c.fill();
+    box(-15,-5,30,18,'#b98461');box(-4,1,8,12,'#51483e');
+   }else{box(-13,-4,3,14,'#9e7c60');box(10,-4,3,14,'#9e7c60');box(-13,-4,26,3,'#9e7c60');}
   }else if(t.Kind==='workbench'){
    box(-20,-1,40,4,'#815e4c');box(-17,3,5,13,'#6b7f74');box(12,3,5,13,'#6b7f74');box(-9,-9,17,7,'#588768');
   }else if(t.Kind==='bed'){
@@ -145,3 +148,47 @@ window.drawWorldObject=function(c,t,x,y,ticks){
  }else{c.fillRect(-8,-3,15,8);c.fillStyle='#e8d9bb';c.fillRect(-5,-3,6,2);}
  c.restore();
 }
+
+const mapCanvas=$('worldmap');
+let mapDrag;
+function worldPoints(){
+ return [
+  ...(worldData?.Objects||[]),
+  ...(worldData?.Projects||[]).map(p=>({...p,Structure:true,Progress:p.Finished?100:Math.min(99,100*p.Stage/worldData.Recipes[p.Kind].Stages.length)}))
+ ].filter(t=>!t.Hidden&&t.State!=='stored'&&t.State!=='carried');
+}
+function mapPoint(ev){
+ const r=mapCanvas.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width*mapCanvas.width,y=(ev.clientY-r.top)/r.height*mapCanvas.height;
+ return {X:Math.max(0,Math.min(1000,Math.round((x-30)*1000/(mapCanvas.width-60)))),Y:Math.max(0,Math.min(1000,Math.round((y-26)*1000/(mapCanvas.height-52))))};
+}
+function renderWorldMap(){
+ const c=mapCanvas.getContext('2d'),w=mapCanvas.width,h=mapCanvas.height;
+ c.fillStyle='#dce9d8';c.fillRect(0,0,w,h);c.strokeStyle='#adc3ab';c.strokeRect(13,13,w-26,h-26);
+ for(const t of worldPoints()){
+  const p=mapDrag?.id===t.ID?mapDrag:t;
+  const x=30+p.X/1000*(w-60),y=26+p.Y/1000*(h-52);
+  if(t.ID===$('worlditems').value){
+   c.strokeStyle='#4b6a5a';c.beginPath();c.ellipse(x,y+3,t.Structure?27:14,t.Structure?24:13,0,0,Math.PI*2);c.stroke();
+  }
+  window.drawWorldObject?.(c,t,x,y,performance.now());
+ }
+}
+mapCanvas.onpointerdown=e=>{
+ if(!$('mapedit').checked||e.button!==0)return;
+ const p=mapPoint(e),w=mapCanvas.width-60,h=mapCanvas.height-52;
+ const nearest=worldPoints().map(t=>({t,d:Math.hypot((t.X-p.X)*w/1000,(t.Y-p.Y)*h/1000)})).sort((a,b)=>a.d-b.d)[0];
+ if(nearest&&nearest.d<(nearest.t.Structure?26:16)){
+  const t=nearest.t;$('worlditems').value=t.ID;$('worlditems').onchange();
+  if(!t.Locked&&!t.Actor){mapDrag={id:t.ID,X:t.X,Y:t.Y};mapCanvas.setPointerCapture(e.pointerId)}
+ }else{$('worldx').value=p.X;$('worldy').value=p.Y;}
+};
+mapCanvas.onpointermove=e=>{
+ if(mapDrag){Object.assign(mapDrag,mapPoint(e));renderWorldMap();}
+};
+mapCanvas.onpointerup=async()=>{
+ if(!mapDrag)return;
+ const {id,X,Y}=mapDrag;mapDrag=null;
+ try{await worldAction('move',{Other:id,X,Y});$('worldx').value=X;$('worldy').value=Y;}
+ catch(e){$('worldoutput').textContent=e.message;renderWorldMap();}
+};
+mapCanvas.onpointercancel=()=>{mapDrag=null;renderWorldMap()};

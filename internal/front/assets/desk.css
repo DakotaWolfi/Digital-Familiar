@@ -16,3 +16,5 @@ footer{margin-top:20px}footer a{color:#3e6356;font-size:13px}
 .worldcoords{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
 #projectdetail,#worldoutput{white-space:pre-wrap;line-height:1.4}
 #worldview .actions{margin:8px 0}
+
+#worldmap{display:block;width:100%;max-width:640px;height:auto;border-radius:8px;touch-action:none}

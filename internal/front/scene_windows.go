@@ -133,6 +133,15 @@ func (d *desk) paintPet(win uintptr) {
 	}
 }
 func (d *desk) animate() {
+	blink := time.Now().UnixMilli() / 550
+	if blink != d.blink {
+		d.blink = blink
+		for win, t := range d.toys {
+			if t.Kind == "led" || t.Kind == "sign" {
+				api(user, "InvalidateRect", win, 0, 0)
+			}
+		}
+	}
 	if time.Since(d.lastPoll) > 2*time.Second {
 		d.poll()
 	}
