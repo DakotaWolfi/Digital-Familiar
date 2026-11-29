@@ -315,6 +315,12 @@ func (d *desk) action(id int) {
 		}
 		d.worldCommand(familiar.Command{Value: value})
 		return
+	case 239:
+		d.webPage("", "cleanup=1")
+		return
+	case 240:
+		d.selectWallpaper()
+		return
 	case 238:
 		d.webPage("", "world=1")
 		return
@@ -451,6 +457,8 @@ func (d *desk) popup(tray bool) {
 		add(237, "Pause simulation", false)
 	}
 	add(238, "Virtual workspace and inventory…", false)
+	add(239, "Desktop cleanup", false)
+	add(240, "Use current wallpaper", false)
 	add(202, "Click through", p.ClickThrough)
 	add(203, "Always on top", p.Top)
 	add(204, "Distraction-free", p.Quiet)
@@ -498,7 +506,7 @@ func (d *desk) update(r result) {
 		d.refreshing = false
 	}
 	if r.message != "" {
-		setText(d.status, r.message)
+		setText(d.status, d.tr(r.message))
 		return
 	}
 	if r.report != nil {
@@ -616,7 +624,7 @@ func (d *desk) syncPets() {
 		}
 		found := false
 		for _, r := range d.local.Residents {
-			if r.ID == p.f.ID {
+			if r.ID == p.f.ID && r.Scene.Inside == "" {
 				if p.f.Name != r.Name {
 					setText(p.win, r.Name)
 				}
@@ -654,7 +662,7 @@ func (d *desk) syncPets() {
 		return
 	}
 	for i, f := range d.local.Residents {
-		if have[f.ID] || d.settings.HiddenFamiliars[f.ID] {
+		if have[f.ID] || d.settings.HiddenFamiliars[f.ID] || f.Scene.Inside != "" {
 			continue
 		}
 		a := areas[i%len(areas)]
@@ -758,7 +766,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 		if hwnd == d.main && hwnd != 0 {
 			switch m {
 			case 0x111:
-				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 238)) {
+				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 240)) {
 					d.action(int(w & 0xffff))
 				}
 				return 0
@@ -798,7 +806,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 					if r.placed != "" {
 						delete(d.pendingToys, r.placed)
 						if r.message != "" {
-							setText(d.status, r.message)
+							setText(d.status, d.tr(r.message))
 						}
 					}
 					if r.scene != nil {

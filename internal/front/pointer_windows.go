@@ -177,6 +177,9 @@ func (d *desk) endPointer(commit bool) {
 	p := d.pets[g.win]
 	t, obj := d.toys[g.win]
 	if !g.gesture.dragging {
+		if obj && t.IsHouse && g.double && commit {
+			d.openHouse(t.ID)
+		}
 		if p != nil && commit {
 			if g.double {
 				d.web(p.f.ID)

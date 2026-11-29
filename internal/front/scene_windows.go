@@ -353,11 +353,9 @@ func (d *desk) removePet(p *companion) {
 func (p *companion) carryRect() rect {
 	s := int32(p.size)
 	n := s / 4
-	x := s / 5
-	if !p.motion.FaceRight {
-		x = 3 * s / 5
-	}
-	y := s * 11 / 20
+	mx, my := p.motion.anchor("mouth")
+	x := max(0, min(s-n, int32(mx)*s/32-n/2))
+	y := max(0, min(s-n, int32(my)*s/32-n/4))
 	return rect{x, y, x + n, y + n}
 }
 func (p *companion) opaque(x, y int) bool {

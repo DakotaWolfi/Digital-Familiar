@@ -131,8 +131,12 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 	case 0x201, 0x203:
 		if !d.settings.ClickThrough {
 			setText(d.status, t.Name+" selected")
+			if t.IsHouse && t.Locked && m == 0x203 {
+				d.openHouse(t.ID)
+				return 0, true
+			}
 			if t.DesktopMovable() && d.pendingToys[t.ID].ID == "" {
-				d.startPointer(win, false)
+				d.startPointer(win, m == 0x203 && t.IsHouse)
 			}
 		}
 		return 0, true
@@ -182,12 +186,15 @@ func (d *desk) toyMenu(t familiar.Toy) {
 		lock = "Unlock"
 		action = "unlock"
 	}
-	for i, s := range []string{"Inspect", lock, "Hide from view", "Store object", "Remove virtual object…", "Open workspace…"} {
+	entries := []string{"Inspect", lock, "Hide from view", "Store object", "Remove virtual object…", "Move", "Give to familiar", "Recycle"}
+	if t.IsHouse {
+		entries = append(entries, "Look inside", "Inspect inventory", "Inspect occupants", "Manage house", "Activity history")
+	}
+	for i, s := range entries {
 		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(d.tr(s))))
 	}
-	var p point
-	api(user, "GetCursorPos", ptr(&p))
-	switch api(user, "TrackPopupMenu", m, 0x102, uintptr(p.X), uintptr(p.Y), 0, d.main, 0) {
+	p := mouseAt()
+	switch api(user, "TrackPopupMenu", m, 0x102, uintptr(int(p.X)), uintptr(int(p.Y)), 0, d.main, 0) {
 	case 1:
 		d.inspectToy(t)
 	case 2:
@@ -197,13 +204,32 @@ func (d *desk) toyMenu(t familiar.Toy) {
 	case 4:
 		d.worldCommand(familiar.Command{Value: "store", Other: t.ID})
 	case 5:
-		if api(user, "MessageBoxW", d.main, ptr(u("Remove "+t.Name+" from the virtual world?")), ptr(u("Remove virtual object")), 0x124) == 6 {
-			d.worldCommand(familiar.Command{Value: "remove", Other: t.ID, Text: "remove virtual object"})
+		if t.IsHouse {
+			d.openHouse(t.ID)
+			return
+		}
+		if api(user, "MessageBoxW", d.main, ptr(u(d.tr("Permanently remove the selected virtual object?"))), ptr(u(t.Name)), 0x124) == 6 {
+			d.worldCommand(familiar.Command{Value: "remove", Other: t.ID, Reserve: true, Text: "remove virtual object"})
 		}
 	case 6:
-		d.webPage("", "world=1")
+		d.webPage("", "world=1&object="+t.ID)
+	case 7:
+		if selected := d.selected(); selected != nil && selected.host.ID == d.local.Host.ID {
+			d.worldCommand(familiar.Command{Value: "give", ID: selected.f.ID, Other: t.ID})
+		} else {
+			d.webPage("", "world=1&object="+t.ID)
+		}
+	case 8:
+		if api(user, "MessageBoxW", d.main, ptr(u(d.tr("Recycle this virtual object?"))), ptr(u(t.Name)), 0x124) == 6 {
+			d.worldCommand(familiar.Command{Value: "recycle", Other: t.ID, Text: "recycle virtual object"})
+		}
+	case 9, 10, 11, 12, 13:
+		d.openHouse(t.ID)
 	}
+
 }
+
+func (d *desk) openHouse(id string) { d.webPage("", "house="+id) }
 
 func paintObject(dc uintptr, box rect, t familiar.Toy) {
 	if paintPixels(dc, box, t) {

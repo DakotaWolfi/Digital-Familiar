@@ -1,5 +1,6 @@
 'use strict';
 
+let pendingObject=new URLSearchParams(location.search).get("object");
 let worldData,worldRevision=0,pendingWorldActions=0;
 const buildNames={pillow:'Pillow','nap cushion':'Nap cushion',nest:'Nest',blanket:'Blanket',corner:'Sleeping corner',mosaic:'Pixel mosaic',den:'Personal den',bed:'Sleeping bed',chest:'Storage chest',workbench:'Electronics workbench',ornament:'Garden ornament',shelter:'Shared shelter',led:'LED decoration',radio:'Toy radio',circuit:'Circuit board',robot:'Robot toy',sign:'Illuminated sign'};
 function pos() {return {X:Number($('worldx').value),Y:Number($('worldy').value)}}
@@ -22,6 +23,7 @@ async function workspace(fill=false){
  const {Projects,Objects,Inventory,Recipes,Settings}=worldData;
  const all=[...(Objects||[]),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
  chooseOptions($('worlditems'),all.map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
+ if(pendingObject&&all.some(t=>t.ID===pendingObject)){ $('worlditems').value=pendingObject;pendingObject=null;$('worlditems').onchange();}
  chooseOptions($('inventory'),(Inventory||[]).map(t=>[t.ID,t.Name]));
  chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,tr(p.Name)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
  chooseOptions($('recipe'),Object.entries(buildNames).map(([k,n])=>[k,n]));
@@ -36,6 +38,7 @@ async function workspace(fill=false){
  $('worldsummary').textContent=Settings.Paused?'Simulation paused':(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
  $('workspacepause').textContent=Settings.Paused?'Resume simulation':'Pause simulation';
  setBuildInfo();renderWorldMap();
+ if(typeof listGiftOffers==="function")listGiftOffers(worldData);
  if(fill){
   $('maxobjects').value=Settings.Limit;
   $('maxinventory').value=Settings.Storage;
@@ -88,7 +91,7 @@ for(const [id,verb] of [
  wire(id,async()=>{
   const Other=workspaceChoice('worlditems');
   if(verb==='remove'&&!confirm('Permanently remove this virtual object from the workspace?'))return;
-  await worldAction(verb,{Other,...pos(),Text:verb==='remove'?'remove virtual object':''});
+  await worldAction(verb,{Other,...pos(),Reserve:verb==='remove',Text:verb==='remove'?'remove virtual object':''});
  });
 }
 wire('worldinspect',async()=>{
@@ -174,8 +177,9 @@ function worldPoints(){
  return [
   ...(worldData?.Objects||[]),
   ...(worldData?.Projects||[]).map(p=>({...p,Structure:true,Progress:p.Finished?100:Math.min(99,100*p.Stage/worldData.Recipes[p.Kind].Stages.length)}))
- ].filter(t=>!t.Hidden&&t.State!=='stored'&&t.State!=='carried'&&t.State!=='buried');
+ ].filter(t=>!t.Hidden&&!t.House&&t.State!=='stored'&&t.State!=='carried'&&t.State!=='buried');
 }
+mapCanvas.ondblclick=e=>{const p=mapPoint(e);const t=worldPoints().find(o=>o.Structure&&houseProject({...o,Finished:o.Progress===100})&&Math.hypot(o.X-p.X,o.Y-p.Y)<65);if(t)location.assign(houseLink(t.ID));};
 function mapPoint(ev){
  const r=mapCanvas.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width*mapCanvas.width,y=(ev.clientY-r.top)/r.height*mapCanvas.height;
  return {X:Math.max(0,Math.min(1000,Math.round((x-30)*1000/(mapCanvas.width-60)))),Y:Math.max(0,Math.min(1000,Math.round((y-26)*1000/(mapCanvas.height-52))))};

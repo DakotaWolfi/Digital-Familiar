@@ -118,3 +118,43 @@ func TestPostureTransitionPreservesStationaryHitRegion(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+func TestHeadFirstLocomotionAndMirroredMouth(t *testing.T) {
+	for _, species := range []string{"wolf", "fox", "cat", "dragon"} {
+		m := motion{Pose: "walking", FaceRight: true}
+		head, tail := 0, 0
+		for y := 0; y < 32; y++ {
+			for x := 0; x < 32; x++ {
+				if !m.opaqueSpecies(x, y, 32, species) {
+					continue
+				}
+				if x < 6 {
+					tail++
+				}
+				if x > 23 && y < 22 {
+					head++
+				}
+			}
+		}
+		if tail == 0 || head <= tail {
+			t.Fatal(species, "profile should place the head ahead of the narrower tail", head, tail)
+		}
+		x, y := m.anchor("mouth")
+		m.FaceRight = false
+		mx, my := m.anchor("mouth")
+		if x < 23 || x+mx != 31 || y != my {
+			t.Fatal(species, x, y, mx, my)
+		}
+	}
+	a := area{0, 0, 900, 500}
+	m := motion{Pos: spot{260, 200}, FaceRight: false}
+	m.aim(a, spot{720, 200}, 80, 10)
+	if !m.travel(a, 80, 10.1, .1, 42) || !m.FaceRight {
+		t.Fatal(m)
+	}
+	m.Deadline = 0
+	m.aim(a, spot{80, 200}, 80, 11)
+	if !m.travel(a, 80, 11.1, .1, 42) || m.FaceRight {
+		t.Fatal(m)
+	}
+}

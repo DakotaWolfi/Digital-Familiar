@@ -18,3 +18,5 @@ footer{margin-top:20px}footer a{color:#3e6356;font-size:13px}
 #worldview .actions{margin:8px 0}
 
 #worldmap{display:block;width:100%;max-width:640px;height:auto;border-radius:8px;touch-action:none}
+
+.house-hidden{display:none!important} #interior{width:100%;background:#deceb9;border-radius:12px} #house-history{max-height:16rem;overflow:auto}

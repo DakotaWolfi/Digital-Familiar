@@ -40,6 +40,8 @@ function showVitals(v,source){
  $('activitycaption').textContent=f.Name+' · '+tr(f.Schedule.Activity)+' · '+tr(f.Emotion);
  $('vitals').replaceChildren();
  detailLine('Residence',(source?.Host.ID===local.Host.ID?'On this device · ':'Remote · ')+v.Residence.Name);
+ const own=(v.LocalResidents||[]).find(r=>r.ID===f.ID);
+ if(own?.Scene?.Inside){const a=node('a','Look inside');a.href=houseLink(own.Scene.Inside);$('vitals').append(node('dt','Inside house'),node('dd'));$('vitals').lastChild.append(a);}
  detailLine('Home',name(f.Home));detailLine('Personality',f.Personality);detailLine('Mood',f.Emotion);
  detailLine('Energy / curiosity / affection',life.Energy+' / '+life.Interest+' / '+life.Affection);
  detailLine('Appetite',life.Appetite||0);
@@ -62,7 +64,7 @@ function drawHabitat(ts){
  for(const toy of inspected.Objects||[])window.drawWorldObject?.(c,toy,(.08+.84*toy.X/1000)*w,(.49+.46*toy.Y/1000)*h,ts);
  if(pointMode){c.strokeStyle='#fdfbed';c.lineWidth=2;c.strokeRect(w*keyboardPoint.x/1000-6,h*keyboardPoint.y/1000-6,12,12)}
  if(!spriteMeta||!atlas.complete)return;
- const residents=inspected.LocalResidents||[], me=residents.find(r=>r.ID===focus);if(!me)return;
+ const residents=(inspected.LocalResidents||[]).filter(r=>!r.Scene?.Inside), me=residents.find(r=>r.ID===focus);if(!me)return;
  const partner=residents.find(r=>r.ID===me.Scene?.Partner&&r.Scene?.Session===me.Scene?.Session);
  const visible=partner?[me,partner,...residents.filter(r=>r.ID!==me.ID&&r.ID!==partner.ID)]:[me,...residents.filter(r=>r.ID!==me.ID)];
  for(const r of visible){
@@ -102,7 +104,7 @@ function drawHabitat(ts){
        const speed=(scene.HasTarget?64:['running','playing'].includes(r.Activity)?100:56)*(/quiet|shy|ruhig/i.test(r.Personality)?.72:1);
        const part=Math.min(1,dt*speed*Math.min(1,.3+dist/40)/dist);
        m.x+=dx/w*part;m.y+=dy/h*part;if(Math.abs(dx)>8&&t>=(m.turnAt||0)&&m.right!==(dx>0)){m.right=dx>0;m.turnAt=t+.55;}
-       if(['lying down','sitting'].includes(state)||['settling','following'].includes(r.Activity))state='walking';
+       if(scene.Carry)state='carrying object';else if(speed>72)state='trotting';else if(state!=='running')state='walking';
      }else if(['walking','running','exploring'].includes(state))state='looking around';
    }
    if(m.pose!==state){m.previous=m.pose;m.previousFrame=m.frame||0;m.pose=state;m.since=t}
@@ -113,7 +115,10 @@ function drawHabitat(ts){
    if(prev&&mix<1){c.globalAlpha=1-mix;c.drawImage(window.spriteFor?.(r)||atlas,m.previousFrame*32,prev.row*32,32,32,-43,-76,86,86);c.globalAlpha=mix}
    c.drawImage(window.spriteFor?.(r)||atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();m.frame=n;
    if(r.Activity==='digging'&&scene.DirtParticles){c.fillStyle='#966b52';for(let i=0;i<5;i++){const n=(i+t*5)%5;c.fillRect(m.x*w-24+i*4,m.y*h-18-n*2,2,2)}}
-   if(scene.Carry)window.drawWorldObject?.(c,{...scene.Carry,State:'available'},m.x*w+(m.right?-21:21),m.y*h-25,ts);
+   if(scene.Carry){
+    const [mouthX,mouthY]=def.anchors?.[n]?.mouth||[27,18];
+    window.drawWorldObject?.(c,{...scene.Carry,State:'available'},m.x*w+(m.right?1:-1)*(mouthX-16)*86/32,m.y*h-76+mouthY*86/32,ts);
+   }
    if(r.SpeechMode!=='disabled'&&scene.Speech){
     const elapsed=Date.now()/1000-scene.SpokenAt,limit=Math.min(28,Math.max(5,3+Array.from(scene.Speech).length/15));
     if(elapsed>=0&&elapsed<limit)habitatSpeech(c,scene.Speech,m.x*w,m.y*h-72,w,h,elapsed,speechBoxes);

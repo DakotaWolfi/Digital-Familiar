@@ -71,13 +71,18 @@ def load_palette(key):
                 responses.put(("palette",(key,base64.b64encode(r.read()).decode())))
         except OSError:responses.put(("palette",(key,None)))
     threading.Thread(target=fetch,daemon=True).start()
-def pose_frame(state,n,palette):
-    key=(state,n,palette)
+def pose_frame(state,n,palette,right=True):
+    key=(state,n,palette,right)
     if len(frames)>420:frames.clear()
     if key in frames:return frames[key]
     source=metadata["states"][state];sx=n*32;sy=source["row"]*32
     image=tk.PhotoImage(width=64,height=64)
     root.tk.call(str(image),"copy",str(custom_sheets.get(palette,sheet)),"-from",sx,sy,sx+32,sy+32,"-zoom",2,2)
+    if not right:
+        mirrored=tk.PhotoImage(width=64,height=64)
+        for x0 in range(64):
+            root.tk.call(str(mirrored),"copy",str(image),"-from",x0,0,x0+1,64,"-to",63-x0,0)
+        image=mirrored
     runs=[]
     for y in range(64):
         start=None
@@ -123,7 +128,7 @@ def sync():
         win.bind("<Double-Button-1>",lambda _,fid=f["ID"]:dashboard(fid))
         win.bind("<Button-3>",lambda _,fid=f["ID"]:dashboard(fid))
         rng=random.Random(f["ID"]);pos=24+(i*88)%max(1,root.winfo_screenwidth()-88)
-        pets[f["ID"]]=[win,float(pos),label,rng,pos,0,None]
+        pets[f["ID"]]=[win,float(pos),label,rng,pos,0,None,True]
 def animate():
     now=time.monotonic();fps=max(1,settings["fps"].get());width=max(1,root.winfo_screenwidth()-64)
     for fid,p in pets.items():
@@ -132,7 +137,9 @@ def animate():
         act=f["Activity"];scene=f.get("Scene") or {};pose=metadata["aliases"].get(act,act)
         if pose not in metadata["states"]:pose="standing"
         partner=pets.get(scene.get("Partner"));moving=act in ("exploring","walking","playing","play","following","settling","running")
-        if partner and scene.get("Session") and act not in ("sleeping","resting","sitting","recalling a memory"):
+        if scene.get("HasTarget"):
+            p[4]=width*scene.get("X",500)/1000;moving=True;pose="carrying object" if scene.get("Carry") else "walking"
+        elif partner and scene.get("Session") and act not in ("sleeping","resting","sitting","recalling a memory"):
             p[4]=partner[1]+(72 if fid>scene["Partner"] else -72);moving=True
             if act=="approaching":pose="walking"
         elif act=="following":p[4]=root.winfo_pointerx()-32
@@ -140,12 +147,13 @@ def animate():
         elif moving and now>p[5]:p[4]=p[3].uniform(0,width);p[5]=now+p[3].uniform(5,16)
         if moving:
             dist=max(0,min(width,p[4]))-p[1];p[1]+=math.copysign(min(abs(dist),42/fps),dist)
+            if abs(dist)>9:p[7]=dist>0
             if abs(dist)<3 and pose in ("walking","exploring","running"):pose="looking around"
         desc=metadata["states"][pose];n=int(now*1000/desc["ms"])%desc["frames"]
         palette=palette_id(f);load_palette(palette)
         key=palette if palette in custom_sheets else ()
-        if (pose,n,key)!=p[6]:
-            img,regions=pose_frame(pose,n,key);p[2].configure(image=img);shape_window(p[0],regions);p[6]=(pose,n,key)
+        if (pose,n,key,p[7])!=p[6]:
+            img,regions=pose_frame(pose,n,key,p[7]);p[2].configure(image=img);shape_window(p[0],regions);p[6]=(pose,n,key,p[7])
         p[0].geometry(f"+{int(p[1])}+{root.winfo_screenheight()-88}")
     root.after(max(16,1000//fps),animate)
 
@@ -165,7 +173,7 @@ def consume():
                 if len(custom_sheets)>32:custom_sheets.pop(next(iter(custom_sheets)))
                 custom_sheets[key]=tk.PhotoImage(data=png)
             continue
-        local,fleet=data;prev=selected();residents=local["Residents"]
+        local,fleet=data;prev=selected();residents=[f for f in local["Residents"] if not (f.get("Scene") or {}).get("Inside")]
         rows=[(f["ID"],f["Name"]+" — "+s["Host"]["Name"]) for s in fleet["Online"] for f in s["Residents"]]
         combo["values"]=[v for _,v in rows]
         if rows:combo.current(next((i for i,r in enumerate(rows) if r[0]==prev),0))

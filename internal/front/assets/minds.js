@@ -46,8 +46,8 @@ wire('uilanguage',async()=>{
  await call('interface-language',{Value});
  localStorage.setItem('familiar-language',Value);location.reload();
 });
-const models={Engine:'engine',URL:'modelurl',Model:'hostmodel',Background:'modelbackground',Provide:'modelpeer',SharePrivateContext:'modelprivate',Workers:'modelworkers',MinimumRAMMiB:'modelram',ContextBytes:'modelcontext',ReplyTokens:'modelreply',TimeoutSeconds:'modeltimeout'};
-const flags=new Set(['Provide','SharePrivateContext','Background']), numeric=new Set(['Workers','MinimumRAMMiB','ContextBytes','ReplyTokens','TimeoutSeconds']);
+const models={LanguageCorrection:'model-language-correction',Engine:'engine',URL:'modelurl',Model:'hostmodel',Background:'modelbackground',Provide:'modelpeer',SharePrivateContext:'modelprivate',Workers:'modelworkers',MinimumRAMMiB:'modelram',ContextBytes:'modelcontext',ReplyTokens:'modelreply',TimeoutSeconds:'modeltimeout'};
+const flags=new Set(['Provide','SharePrivateContext','Background','LanguageCorrection']), numeric=new Set(['Workers','MinimumRAMMiB','ContextBytes','ReplyTokens','TimeoutSeconds']);
 async function loadProvider(){
  const cfg=await call('config');
  for(const [key,id] of Object.entries(models)){
@@ -72,4 +72,32 @@ wire('modellist',async()=>{
 wire('conversation',async()=>{
  const lines=await call('world',{ID:focus,Value:'conversation',Other:$('other').value});
  $('speech').textContent=lines.map(r=>r.Role+': '+r.Text).join('\n');
+});
+
+async function renderInference(){
+ const v=await call('inference-diagnostics',{ID:focus});
+ $('diagnostic-output').textContent=[
+  tr('Provider')+' · '+(v.Provider||tr('Offline')),
+  tr('Model')+' · '+v.Model,
+  tr('Speech language')+' · '+v.Language,
+  tr('Route')+' · '+tr(v.Route),
+  tr('Current mode')+' · '+tr(v.Mode),
+  tr('Generation latency')+' · '+v.LatencyMS+' ms',
+  tr('Last successful generation')+' · '+(v.LastSuccess.startsWith('0001')?'–':new Date(v.LastSuccess).toLocaleString()),
+  tr('Last generation failure')+' · '+tr(v.LastFailure||'–'),
+  tr('Context bytes')+' · '+v.ContextBytes,
+  tr('Reply tokens')+' · '+v.ReplyTokens,
+  '',tr('Sanitised language instruction'),v.Prompt
+ ].join('\n');
+}
+wire('refresh-diagnostic',renderInference);
+wire('language-test',async()=>{
+ const ID=focus;
+ let j=await call('language-test',{ID,Value:$('diagnostic-language').value});
+ while(j.Status==='pending'){
+  await new Promise(r=>setTimeout(r,350));
+  j=await call('chat-poll',{ID,Other:j.ID});
+ }
+ $('language-result').textContent=j.Status==='complete'?j.Answer.Text+' · '+tr(j.Answer.Mode):tr('Reply cancelled.');
+ await renderInference();
 });

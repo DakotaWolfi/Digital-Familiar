@@ -14,6 +14,7 @@ import (
 type pose struct {
 	Row, Frames, MS int
 	Fallback        string
+	Anchors         []map[string][2]int
 }
 type library struct {
 	Size    int
@@ -80,6 +81,8 @@ type motion struct {
 	PreviousFrame, Mix                 int
 	Since, Next                        float64
 	FaceRight                          bool
+	GaitScale                          float64
+	WasMoving                          bool
 	Serial                             uint32
 	Intent                             string
 	Bounds                             area
@@ -182,7 +185,7 @@ func (m *motion) setPose(state string, now float64) {
 		m.Previous = ""
 	}
 	def := poses.States[m.Pose]
-	m.Frame = int((now-m.Since)*1000/float64(def.MS)) % def.Frames
+	m.Frame = int((now-m.Since)*1000/float64(def.MS)*max(.6, m.GaitScale)) % def.Frames
 	if m.Frame < 0 {
 		m.Frame = 0
 	}
@@ -348,16 +351,42 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		m.Replan = 0
 	}
 	m.Pos = a.clamp(m.Pos, size)
+	m.GaitScale = 1
+	walking := false
 	if moving {
 		m.aim(a, target, size, now)
+		previous := m.Pos
 		if m.travel(a, size, now, dt, speed) {
-			if state == "lying down" || state == "sitting" || activity == "following" || activity == "settling" || f.Scene.HasTarget {
+			walking = true
+			actual := distance(previous, m.Pos) / max(.001, dt)
+			m.GaitScale = max(.65, min(1.45, actual/max(20, speed)))
+			switch {
+			case f.Scene.Carry != nil:
+				state = "carrying object"
+			case !m.WasMoving:
+				state = "starting"
+			case now < m.Turned-.34:
+				state = "turning"
+			case activity == "playing" && f.Species == "cat" && actual >= 50 && distance(m.Pos, m.Target) < 85:
+				state = "pouncing"
+			case activity == "running":
+				state = "running"
+			case actual >= 65:
+				state = "trotting"
+			case actual <= 26:
+				state = "slow walking"
+			default:
 				state = "walking"
 			}
+		} else if m.WasMoving {
+			state = "stopping"
+		} else if m.Pose == "stopping" && now-m.Since < .35 {
+			state = "stopping"
 		} else if state == "walking" || state == "running" || state == "exploring" {
 			state = "looking around"
 		}
 	}
+	m.WasMoving = walking
 
 	m.setPose(state, now)
 }
@@ -425,4 +454,18 @@ func wrapText(s string, width int, measure func(string) int) []string {
 		}
 	}
 	return lines
+}
+
+func (m motion) anchor(name string) (int, int) {
+	v := poses.States[poseOf(m.Pose, "")]
+	p := [2]int{16, 18}
+	if len(v.Anchors) > 0 {
+		if a, ok := v.Anchors[m.Frame%len(v.Anchors)][name]; ok {
+			p = a
+		}
+	}
+	if !m.FaceRight {
+		p[0] = 31 - p[0]
+	}
+	return p[0], p[1]
 }
