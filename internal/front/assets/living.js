@@ -23,7 +23,7 @@ window.updateLiving=async function(f,source){
   $('response').textContent='The v0.1 host supports talk and migration. Move this familiar to an updated host for the new interactions.';return;
  }
  inspected=v;selectedPet=f.ID;
- showVitals(v,source); $('spot').value=life.Location||'home';
+ showVitals(v,source); $('spot').value=v.Life.Location||'home';
  const toys=$('objects'),oldToy=toys.value;toys.replaceChildren();for(const toy of v.Objects||[])option(toys,toy.ID,toy.Kind);
  if([...toys.options].some(o=>o.value===oldToy))toys.value=oldToy;
  const dest=$('destination'),old=dest.dataset.choice;const ds=await call('destinations',{ID:f.ID});
