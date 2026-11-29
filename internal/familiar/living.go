@@ -23,7 +23,10 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
-	FoundBy, CraftedBy string `json:",omitempty"`
+	Interior           *InteriorPlacement `json:",omitempty"`
+	ReservedFor        string             `json:",omitempty"`
+	Condition          map[string]int     `json:",omitempty"`
+	FoundBy, CraftedBy string             `json:",omitempty"`
 
 	IsHouse                                   bool   `json:",omitempty"`
 	House                                     string `json:",omitempty"`

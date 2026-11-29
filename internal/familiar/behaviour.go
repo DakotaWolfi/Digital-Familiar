@@ -108,6 +108,7 @@ func (h *Host) tick() {
 		if worldSettings(d).Paused {
 			return nil
 		}
+
 		perf := resources(d.Config, hw)
 		ids := make([]string, 0, len(d.Residents))
 		for k := range d.Residents {
@@ -173,6 +174,8 @@ func (h *Host) tick() {
 func (h *Host) maintenance() {
 	temperatures := time.NewTicker(45 * time.Second)
 	defer temperatures.Stop()
+	wear := time.NewTicker(time.Minute)
+	defer wear.Stop()
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	recovery := time.NewTicker(5 * time.Second)
@@ -185,6 +188,26 @@ func (h *Host) maintenance() {
 			return
 		case <-tick.C:
 			h.tick()
+		case <-wear.C:
+			active := false
+			h.DB.view(func(d *Durable) {
+				if !worldSettings(d).Paused && wearSettings(d).Speed > 0 && len(d.Residents) > 0 {
+					for _, p := range d.Projects {
+						if isHouse(p) {
+							active = true
+							break
+						}
+					}
+				}
+			})
+			if active {
+				_ = h.DB.update(func(d *Durable) error {
+					if !worldSettings(d).Paused {
+						advanceHouseWear(d, time.Minute)
+					}
+					return nil
+				})
+			}
 		case <-temperatures.C:
 			h.goRun(h.Probe.thermal)
 		case <-sampling.C:

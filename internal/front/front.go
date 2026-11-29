@@ -33,7 +33,7 @@ func Web() http.Handler {
 			_, _ = w.Write(locale.German())
 		case "/palette.png":
 			paletteImage(w, r)
-		case "/", "/world.js", "/custom.js", "/about.js", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js", "/locale.js", "/minds.js", "/habits.js", "/house.js":
+		case "/", "/world.js", "/custom.js", "/about.js", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js", "/locale.js", "/minds.js", "/habits.js", "/house.js", "/theme.js":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)

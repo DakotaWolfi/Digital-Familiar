@@ -105,6 +105,8 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
+	Wear            *WearSettings              `json:",omitempty"`
+	WearTime        int64                      `json:",omitempty"`
 	HouseExits      map[string]ExteriorExit    `json:",omitempty"`
 	PixelStatus     PixelStatus                `json:",omitempty,omitzero"`
 	LastPixel       int64                      `json:",omitempty"`

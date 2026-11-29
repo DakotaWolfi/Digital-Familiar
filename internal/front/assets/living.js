@@ -56,9 +56,10 @@ function drawHabitat(ts){
  frameID=requestAnimationFrame(drawHabitat);const fps=Math.max(3,Math.min(24,inspected.Performance.FPS||12));
  if(ts-lastFrame<1000/fps)return;const dt=Math.min(.2,(ts-lastFrame)/1000);lastFrame=ts;
  const cv=$('habitat'),c=cv.getContext('2d'),w=cv.width,h=cv.height,t=ts/1000;
- const sky=c.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#d7eae3');sky.addColorStop(1,'#f9e8cb');c.fillStyle=sky;c.fillRect(0,0,w,h);
- c.fillStyle='#ecd5a6';c.beginPath();c.arc(w*.8,42,22,0,Math.PI*2);c.fill();
- for(const [base,ampl,color] of [[109,18,'#a6c6b9'],[138,12,'#83a99b'],[166,5,'#587e70']]){
+ const dark=document.documentElement.dataset.theme==='dark';
+ const sky=c.createLinearGradient(0,0,0,h);sky.addColorStop(0,dark?'#17242f':'#d7eae3');sky.addColorStop(1,dark?'#373b40':'#f9e8cb');c.fillStyle=sky;c.fillRect(0,0,w,h);
+ c.fillStyle=dark?'#d3d9ce':'#ecd5a6';c.beginPath();c.arc(w*.8,42,22,0,Math.PI*2);c.fill();
+ for(const [base,ampl,color] of (dark?[[109,18,'#394658'],[138,12,'#354f50'],[166,5,'#2a413a']]:[[109,18,'#a6c6b9'],[138,12,'#83a99b'],[166,5,'#587e70']])){
   c.fillStyle=color;c.beginPath();c.moveTo(0,h);for(let x=0;x<=w+8;x+=8)c.lineTo(x,base+Math.sin(x/79+base)*ampl+Math.cos(x/44)*ampl*.4);c.lineTo(w,h);c.fill();
  }
  for(const toy of inspected.Objects||[])window.drawWorldObject?.(c,toy,(.08+.84*toy.X/1000)*w,(.49+.46*toy.Y/1000)*h,ts);

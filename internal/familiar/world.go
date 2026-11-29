@@ -29,12 +29,14 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
-	Workshop                    string        `json:",omitempty"`
-	House                       *HomeInterior `json:",omitempty"`
-	Texture                     string        `json:",omitempty"`
-	Decoration                  []Tile        `json:",omitempty"`
-	OwnerLabel                  string        `json:",omitempty"`
-	Display                     string        `json:",omitempty"`
+	Condition                   *HouseCondition   `json:",omitempty"`
+	Improvement                 *HouseImprovement `json:",omitempty"`
+	Workshop                    string            `json:",omitempty"`
+	House                       *HomeInterior     `json:",omitempty"`
+	Texture                     string            `json:",omitempty"`
+	Decoration                  []Tile            `json:",omitempty"`
+	OwnerLabel                  string            `json:",omitempty"`
+	Display                     string            `json:",omitempty"`
 	ID, Kind, Owner, Host, Name string
 	X, Y, Stage, Work           int
 	Used                        map[string]int
@@ -68,6 +70,7 @@ type WorldView struct {
 }
 
 var materials = map[string]string{
+	"chest": "Storage chest", "shelf": "Storage shelf", "bench": "Workshop table",
 	"pixel":  "Pixel fragment",
 	"cookie": "Cookie", "biscuit": "Biscuit", "fruit": "Fruit", "food bowl": "Food bowl", "moonberry": "Moonberry", "rare collectible": "Rare collectible", "cloth": "Cloth",
 	"component": "Electronic component", "board": "Circuit board", "wood": "Wood", "stone": "Stone", "metal": "Metal", "crystal": "Crystal",
@@ -216,7 +219,11 @@ func displayObjects(d *Durable, host string) []Toy {
 		if p.Finished != 0 {
 			progress = 100
 		}
-		out = append(out, Toy{ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Texture: tileTexture(p), OwnerLabel: ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter"), Shared: p.Shared || p.Kind == "shelter",
+		var wear map[string]int
+		if p.Condition != nil {
+			wear = copyState(p.Condition.Parts)
+		}
+		out = append(out, Toy{Condition: wear, ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Texture: tileTexture(p), OwnerLabel: ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter"), Shared: p.Shared || p.Kind == "shelter",
 			X: p.X, Y: p.Y, State: "incorporated", Hidden: p.Hidden, Locked: p.Locked, Structure: true, IsHouse: isHouse(p), Progress: progress, Created: p.Started})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -278,7 +285,7 @@ func (h *Host) world(c Command) (any, error) {
 			v.HideObjects = c.Reserve
 			d.Clutter = &v
 			return nil
-		case "house-config", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
+		case "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
 			v, e := houseCommand(d, c, h.ID)
 			result = v
 			return e
@@ -581,6 +588,9 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 		if t.House != "" && !contains([]string{"favourite", "lock", "unlock", "remove"}, c.Value) {
 			return nil, errors.New("use the house inventory to manage this item")
 		}
+		if t.ReservedFor != "" {
+			return nil, errors.New("this item is reserved for an improvement")
+		}
 		if t.State == "buried" && c.Value != "remove" {
 			return nil, errors.New("retrieve buried objects before changing them")
 		}
@@ -644,6 +654,9 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 		delete(d.Objects, t.ID)
 		return nil, nil
 	case "remove":
+		if len(contentsOf(d, t.ID)) > 0 {
+			return nil, errors.New("empty this container first")
+		}
 		if t.Locked || (!c.Reserve && protectedObject(d, t)) || c.Text != "remove virtual object" {
 			return nil, errors.New("unlock and confirm removal of the virtual object")
 		}
@@ -658,7 +671,7 @@ func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) er
 	if kind != "inspect" && kind != "eat" && worldSettings(d).Carry == 0 {
 		return errors.New("carrying is disabled on this host")
 	}
-	if t.ID == "" || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
+	if t.ID == "" || t.ReservedFor != "" || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
 		(t.State != "available" && t.State != "stored") {
 		return errors.New("object is not available to this familiar")
 	}
@@ -722,7 +735,7 @@ func storePossession(d *Durable, f *Familiar, t Toy) error {
 		}
 	}
 	t.Owner, t.Host, t.State, t.Actor, t.Shared = f.ID, "", "stored", "", false
-	t.House, t.Display = "", ""
+	t.House, t.Display, t.Interior = "", "", nil
 	t.Hidden, t.Locked = false, false
 	setInventory(f, append(items, t))
 	if !stateFits(d.Config, *f) {
@@ -735,7 +748,7 @@ func storePossession(d *Durable, f *Familiar, t Toy) error {
 func transferObject(d *Durable, host string, f *Familiar, c Command) error {
 	if c.Value == "give" {
 		t := d.Objects[c.Other].normal(host)
-		if t.ID == "" || t.Actor != "" || t.Locked || t.House != "" && (t.State != "stored" || !houseAccess(d.Projects[t.House], f.ID)) || t.State == "buried" || (t.Owner != "" && t.Owner != f.ID) {
+		if t.ID == "" || t.ReservedFor != "" || t.Actor != "" || t.Locked || t.House != "" && (t.State != "stored" || !houseAccess(d.Projects[t.House], f.ID)) || t.State == "buried" || (t.Owner != "" && t.Owner != f.ID) {
 			return errors.New("object is unavailable")
 		}
 		if e := storePossession(d, f, t); e != nil {

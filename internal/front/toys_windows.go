@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -97,7 +98,7 @@ func (d *desk) placeToy(win uintptr, t familiar.Toy) {
 		moveFlags |= 4
 	}
 	api(user, "SetWindowPos", win, z, uintptr(int(p.X)), uintptr(int(p.Y)), uintptr(size), uintptr(size), moveFlags)
-	if old := d.toys[win]; old != t {
+	if old := d.toys[win]; !reflect.DeepEqual(old, t) {
 		setText(win, t.Name)
 		api(user, "InvalidateRect", win, 0, 0)
 	}
@@ -232,13 +233,17 @@ func (d *desk) toyMenu(t familiar.Toy) {
 func (d *desk) openHouse(id string) { d.webPage("", "house="+id) }
 
 func paintObject(dc uintptr, box rect, t familiar.Toy) {
-	if paintPixels(dc, box, t) {
+	hasTexture := paintPixels(dc, box, t)
+	if hasTexture && !t.IsHouse {
 		return
 	}
-
 	s := box.R - box.L
 	block := func(x, y, w, h int32, c uintptr) {
 		fill(dc, rect{box.L + x*s/16, box.T + y*s/16, box.L + (x+w)*s/16, box.T + (y+h)*s/16}, c)
+	}
+	if hasTexture {
+		drawHouseWear(t, block)
+		return
 	}
 	drawObject(t, block, func(color uintptr) {
 		br := api(gdi, "CreateSolidBrush", color)
@@ -317,9 +322,14 @@ func drawObject(t familiar.Toy, block func(x, y, w, h int32, c uintptr), ellipse
 				block(12, 8, 1, 4, 0x82aeb9)
 			}
 		}
+		drawHouseWear(t, block)
 		return
 	}
 	switch t.Kind {
+	case "chest", "shelf", "bench":
+		block(2, 5, 12, 9, 0x618caa)
+		block(2, 8, 12, 1, 0x37566e)
+		block(7, 8, 2, 2, 0x80cddf)
 	case "ball":
 		ellipse(body)
 		block(5, 4, 3, 2, 0xcfe7fc)

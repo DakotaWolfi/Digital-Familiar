@@ -69,7 +69,8 @@ func looseRoom(d *Durable, kind, ignore string) bool {
 	return all < limits.Loose && category < limits.cap(group)
 }
 func canCreateObject(d *Durable, kind string) bool { return fitsObject(d) && looseRoom(d, kind, "") }
-func storedRoom(d *Durable, p string) bool {
+func storedRoom(d *Durable, p string) bool         { return storedRoomReplacing(d, p, "") }
+func storedRoomReplacing(d *Durable, p, replaced string) bool {
 	total, inHouse := 0, 0
 	for _, w := range d.Work {
 		if w.ReturnHouse != "" {
@@ -87,11 +88,17 @@ func storedRoom(d *Durable, p string) bool {
 			}
 		}
 	}
+	if replaced != "" {
+		total--
+		if replaced == p {
+			inHouse--
+		}
+	}
 	return total < clutter(d).Stored && (p == "" || inHouse < houseSettings(d.Projects[p]).Storage)
 }
 func lastTouched(t Toy) int64 { return max(t.Created, t.Discovered, t.Touched, t.Moved) }
 func protectedObject(d *Durable, t Toy) bool {
-	if t.Locked || t.Favourite || t.Owner != "" || t.Actor != "" || t.Structure || t.Kind == "rare collectible" || !isLoose(t) {
+	if t.ReservedFor != "" || t.Locked || t.Favourite || t.Owner != "" || t.Actor != "" || t.Structure || t.Kind == "rare collectible" || !isLoose(t) {
 		return true
 	}
 	for _, p := range d.Projects {

@@ -17,11 +17,21 @@ type HouseEvent struct {
 	At                          int64
 }
 type HouseView struct {
-	Structure Project
-	Interior  HomeInterior
-	Items     []Toy
-	Occupants []Resident
-	Projects  []Project
+	Condition         HouseCondition
+	Overall, Comfort  int
+	Wear              WearSettings
+	Plans             []HousePlan
+	OccupantPositions []InteriorOccupant
+	Residents         []Resident
+	Depot             []Toy
+	DestinationHouses []Project
+	Recipes           map[string]Recipe
+	MaterialsNeeded   map[string]int
+	Structure         Project
+	Interior          HomeInterior
+	Items             []Toy
+	Occupants         []Resident
+	Projects          []Project
 }
 
 func isHouse(p Project) bool {
@@ -41,6 +51,9 @@ func houseAccess(p Project, fid string) bool {
 	return isHouse(p) && (p.Owner == fid || p.Shared && contains(p.Helpers, fid) || p.Kind == "shelter" && contains(p.Helpers, fid))
 }
 func houseHasContents(d *Durable, pid string) bool {
+	if d.Projects[pid].Improvement != nil {
+		return true
+	}
 	for _, q := range d.Projects {
 		if q.Workshop == pid && q.Finished == 0 {
 			return true
@@ -98,24 +111,53 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 			return
 		}
 		p.OwnerLabel = ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter")
+		v.Condition = copyState(condition(p))
+		v.Overall = conditionPercent(v.Condition)
+		v.Comfort = v.Condition.Parts["floor"]/2 + 6*v.Condition.Level
+		v.Wear = wearSettings(d)
+		v.Plans = copyState(plansFor(p))
+		if p.Improvement != nil {
+			v.MaterialsNeeded = remainingImprovement(d, p)
+		}
+		v.Recipes = map[string]Recipe{}
+		for k := range recipes {
+			v.Recipes[k] = copyState(recipe(d, k))
+		}
 		v.Structure, v.Interior = copyState(p), copyState(houseSettings(p))
 		for _, t := range d.Objects {
 			if t.House == pid || t.Actor != "" && t.State != "carried" && d.Work[t.Actor].ReturnHouse == pid {
 				t.OwnerLabel = ownershipLabel(d, t.Owner, nil, t.Shared)
+				t.Interior = copyState(placementFor(t))
 				v.Items = append(v.Items, t.normal(h.ID))
+				if t.Kind == "cushion" || t.Kind == "pillow" || t.Kind == "blanket" {
+					v.Comfort += 4
+				}
+			} else if t.Actor == "" && t.ReservedFor == "" && !t.Hidden && !t.Locked && t.State != "buried" {
+				t.Pixels, t.Texture = "", ""
+				v.Depot = append(v.Depot, t.normal(h.ID))
 			}
 		}
-		for fid, id := range d.HouseOccupants {
-			if f, ok := d.Residents[fid]; ok && id == pid {
-				v.Occupants = append(v.Occupants, Resident{ID: fid, Name: f.Name, Species: f.mind().Species, Activity: f.Schedule.Activity, Appearance: f.Appearance, Scene: Scene{Carry: worldScene(d, f, h.ID).Carry}, Palette: PaletteOf(f), Collar: CollarOf(f)})
+		for fid, f := range d.Residents {
+			v.Residents = append(v.Residents, Resident{ID: fid, Name: f.Name})
+			if d.HouseOccupants[fid] != pid {
+				continue
 			}
+			v.OccupantPositions = append(v.OccupantPositions, InteriorOccupant{fid, occupantLocation(d, p, f)})
+			v.Occupants = append(v.Occupants, Resident{ID: fid, Name: f.Name, Species: f.mind().Species, Activity: f.Schedule.Activity, Appearance: f.Appearance, Scene: Scene{Carry: worldScene(d, f, h.ID).Carry}, Palette: PaletteOf(f), Collar: CollarOf(f)})
 		}
+		v.Comfort = min(100, v.Comfort+7*len(v.Condition.Features))
 		for _, q := range d.Projects {
+			if q.ID != p.ID && isHouse(q) {
+				v.DestinationHouses = append(v.DestinationHouses, Project{ID: q.ID, Name: q.Name, Kind: q.Kind, Finished: q.Finished})
+			}
 			if q.Finished == 0 && (q.Workshop == p.ID || p.Kind != "workbench" && q.Workshop == "" && q.Owner == p.Owner) {
 				v.Projects = append(v.Projects, copyState(q))
 			}
 		}
 	})
+	sort.Slice(v.Residents, func(i, j int) bool { return v.Residents[i].Name < v.Residents[j].Name })
+	sort.Slice(v.Depot, func(i, j int) bool { return v.Depot[i].ID < v.Depot[j].ID })
+	sort.Slice(v.DestinationHouses, func(i, j int) bool { return v.DestinationHouses[i].Name < v.DestinationHouses[j].Name })
 	sort.Slice(v.Items, func(i, j int) bool { return v.Items[i].ID < v.Items[j].ID })
 	sort.Slice(v.Occupants, func(i, j int) bool { return v.Occupants[i].ID < v.Occupants[j].ID })
 	return v, e
@@ -135,6 +177,13 @@ func enterHouse(d *Durable, f Familiar, p Project) error {
 	}
 	delete(d.HouseExits, f.ID)
 	d.HouseOccupants[f.ID] = p.ID
+	if wearSettings(d).Speed > 0 {
+		wear := condition(p)
+		wear.Use = min(16, wear.Use+1)
+		p = d.Projects[p.ID]
+		p.Condition = &wear
+		d.Projects[p.ID] = p
+	}
 	d.Positions[f.ID] = [2]int{p.X, p.Y}
 	logHouse(d, p.ID, f.ID, "entered", "")
 	return nil
@@ -146,6 +195,10 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 	}
 	t := d.Objects[c.Target].normal(host)
 	switch c.Value {
+	case "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement":
+		return improvementCommand(d, p, c)
+	case "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item":
+		return interiorItem(d, p, t, c)
 	case "house-config":
 		var cfg HomeInterior
 		if json.Unmarshal([]byte(c.Text), &cfg) != nil || cfg.Storage < 0 || cfg.Storage > 96 || cfg.Capacity < 1 || cfg.Capacity > 12 || !contains([]string{"owner", "local"}, cfg.Visitors) {
@@ -201,17 +254,22 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		d.Objects[t.ID] = t
 		logHouse(d, p.ID, c.ID, "stored", t.Name)
 	case "house-take":
-		if t.ID == "" || t.House != p.ID || t.Locked || t.Actor != "" || !looseRoom(d, t.Kind, t.ID) {
+		if t.ID == "" || t.House != p.ID || t.Locked || t.Actor != "" || t.ReservedFor != "" || !looseRoom(d, t.Kind, t.ID) {
 			return nil, errors.New("item is not available or loose object limit reached")
 		}
+		if len(contentsOf(d, t.ID)) > 0 {
+			return nil, errors.New("empty this container first")
+		}
+		t.Interior = nil
 		t.State, t.House, t.X, t.Y, t.Display, t.Touched = "available", "", p.X, p.Y, p.Display, now()
 		d.Objects[t.ID] = t
 		logHouse(d, p.ID, c.ID, "retrieved", t.Name)
 	case "house-install", "house-move-item":
-		if t.ID == "" || t.House != p.ID || t.Locked || t.Actor != "" || !posValid(c.X, c.Y) {
+		if t.ID == "" || t.House != p.ID || t.Locked || t.Actor != "" || t.ReservedFor != "" || !posValid(c.X, c.Y) {
 			return nil, errors.New("choose an available item and valid interior coordinates")
 		}
-		t.State, t.X, t.Y, t.Touched = "installed", c.X, c.Y, now()
+		t.State, t.Touched = "installed", now()
+		t.Interior = &InteriorPlacement{X: c.X, Y: c.Y, Room: roomFor(t), Manual: true}
 		d.Objects[t.ID] = t
 		logHouse(d, p.ID, c.ID, "arranged", t.Name)
 	case "house-enter", "house-visit", "house-outside":
@@ -239,6 +297,9 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			}
 		}
 	case "house-remove":
+		if p.Improvement != nil {
+			return nil, errors.New("finish or cancel the house improvement first")
+		}
 		for _, q := range d.Projects {
 			if q.Workshop == p.ID && q.Finished == 0 {
 				return nil, errors.New("finish or cancel the workshop project before removing the workbench")
@@ -271,6 +332,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 					return nil, errors.New("destination house storage is full")
 				}
 				o.State, o.House, o.X, o.Y = "stored", target.ID, target.X, target.Y
+				o.Interior = nil
 				d.Objects[o.ID] = o
 			case "personal":
 				owner = d.Residents[o.Owner]

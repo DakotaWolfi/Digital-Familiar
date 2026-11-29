@@ -10,7 +10,7 @@ function initLocale(lang){
  localStorage.setItem('familiar-language',uiLanguage);
  fetch('/de.json').then(r=>r.json()).then(data=>{
   words=data;
-  document.querySelectorAll('button,summary,label,option,h1,h2,h3,small,a').forEach(el=>{
+  document.querySelectorAll('button,summary,label,option,h1,h2,h3,small,a,.house-overview span,.theme-picker span').forEach(el=>{
    if(el.tagName==='OPTION'&&!el.hasAttribute('value'))el.value=el.textContent.trim();
    for(const n of el.childNodes){
     if(n.nodeType!==3||!n.textContent.trim())continue;

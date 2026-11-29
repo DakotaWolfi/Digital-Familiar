@@ -136,6 +136,10 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		tickVisit(d, f, l, w)
 		return
 	}
+	if w.Kind == "home improvement" {
+		tickImprovement(d, f, l, w)
+		return
+	}
 	if w.Kind == "gift" {
 		tickGift(d, f, l, w, host)
 		return
@@ -467,6 +471,12 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		if f.Schedule.Next <= now() {
 			f.Schedule.Next = now() + 3
 		}
+		return true
+	}
+	if planImprovement(d, f, l, host) {
+		return true
+	}
+	if organiseHouse(d, f, l) {
 		return true
 	}
 	if pid := d.HouseOccupants[f.ID]; pid != "" && now()-l.Since >= 12 && !contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) {

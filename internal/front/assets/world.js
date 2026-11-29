@@ -159,7 +159,16 @@ window.drawWorldObject=function(c,t,x,y,ticks){
    box(-15,-6,30,17,'#b88c66');box(-15,0,30,2,'#746153');box(-2,-2,4,7,'#e0bb7b');
   }else{box(-12,9,24,3,'#466157');box(-5,0,10,10,'#896e77');box(-3,-5,6,5,'#cbb484')}
   if(t.Progress<100){box(-14,13,28,3,'#35483e');box(-14,13,28*t.Progress/100,3,'#c4e2a9');}
+  const wear=t.Condition?.Parts||t.Condition||{};
+  if(wear.roof<=80&&['den','shelter'].includes(t.Kind)){box(0,-14,6,2,'#9b816a');if(wear.roof<=60){box(4,-14,2,5,'#302b26');box(6,-11,3,2,'#302b26')}}
+  if(wear.walls<=80){box(-12,1,4,2,'#9b816a');if(wear.walls<=60)box(-8,2,2,4,'#493d32')}
+  if(wear.floor<=70)box(6,10,6,2,'#493d32');
+  if(wear.equipment<=80&&t.Kind==='workbench')box(-3,-6,6,2,'#493d32');
   c.restore();return;
+ }
+ if(['chest','shelf','bench'].includes(t.Kind)){
+  c.fillStyle='#b88c66';c.fillRect(-10,-6,20,13);c.fillStyle='#746153';c.fillRect(-10,-1,20,2);
+  c.fillStyle='#e0bb7b';c.fillRect(-2,-2,4,4);c.restore();return;
  }
  const shades={wood:'#ab815c',stone:'#8b938f',metal:'#9d9da5',board:'#679c75',crystal:'#976ab4',unknown:'#8a756f',decoration:'#dd9674',led:'#70d595',radio:'#817782',robot:'#a8a693',sign:'#91caa0',circuit:'#6f9f75'};
  if(!shades[t.Kind]){c.restore();return drawToy(c,t,x,y)}
@@ -186,7 +195,8 @@ function mapPoint(ev){
 }
 function renderWorldMap(){
  const c=mapCanvas.getContext('2d'),w=mapCanvas.width,h=mapCanvas.height;
- c.fillStyle='#dce9d8';c.fillRect(0,0,w,h);c.strokeStyle='#adc3ab';c.strokeRect(13,13,w-26,h-26);
+ const dark=document.documentElement.dataset.theme==='dark';
+ c.fillStyle=dark?'#20332a':'#dce9d8';c.fillRect(0,0,w,h);c.strokeStyle=dark?'#607a67':'#adc3ab';c.strokeRect(13,13,w-26,h-26);
  for(const t of worldPoints()){
   const p=mapDrag?.id===t.ID?mapDrag:t;
   const x=30+p.X/1000*(w-60),y=26+p.Y/1000*(h-52);
@@ -224,3 +234,5 @@ mapCanvas.onpointerup=async()=>{
  catch(e){$('worldoutput').textContent=e.message;renderWorldMap();}
 };
 mapCanvas.onpointercancel=()=>{mapDrag=null;renderWorldMap()};
+
+addEventListener('familiar-theme',()=>{if($('worldview').open)renderWorldMap()});
