@@ -64,9 +64,9 @@ function drawHabitat(ts){
  for(const toy of inspected.Objects||[])window.drawWorldObject?.(c,toy,(.08+.84*toy.X/1000)*w,(.49+.46*toy.Y/1000)*h,ts);
  if(pointMode){c.strokeStyle='#fdfbed';c.lineWidth=2;c.strokeRect(w*keyboardPoint.x/1000-6,h*keyboardPoint.y/1000-6,12,12)}
  if(!spriteMeta||!atlas.complete)return;
- const residents=(inspected.LocalResidents||[]).filter(r=>!r.Scene?.Inside), me=residents.find(r=>r.ID===focus);if(!me)return;
- const partner=residents.find(r=>r.ID===me.Scene?.Partner&&r.Scene?.Session===me.Scene?.Session);
- const visible=partner?[me,partner,...residents.filter(r=>r.ID!==me.ID&&r.ID!==partner.ID)]:[me,...residents.filter(r=>r.ID!==me.ID)];
+ const residents=(inspected.LocalResidents||[]).filter(r=>!r.Scene?.Inside), me=residents.find(r=>r.ID===focus);
+ const partner=residents.find(r=>me&&r.ID===me.Scene?.Partner&&r.Scene?.Session===me.Scene?.Session);
+ const visible=partner?[me,partner,...residents.filter(r=>r.ID!==me.ID&&r.ID!==partner.ID)]:me?[me,...residents.filter(r=>r.ID!==me.ID)]:residents;
  for(const r of visible){
    if(!motions.has(r.ID))motions.set(r.ID,{x:.2+(parseInt(r.ID.slice(0,3),16)%60)/100,y:.88,right:true,next:0,activity:'',pose:'',since:t});
  }
@@ -74,6 +74,7 @@ function drawHabitat(ts){
  const previous=new Map(visible.map(r=>[r.ID,{...motions.get(r.ID)}]));
  for(const r of visible){
    const m=motions.get(r.ID),scene=r.Scene||{};
+   if(scene.Exit&&m.exit!==scene.Exit.ID){const e=scene.Exit;m.exit=e.ID;m.x=.08+.84*e.X/1000;m.y=.49+.46*e.Y/1000;if(e.House){m.right=e.FaceRight;m.exitUntil=t+.8;}}
    if(m.activity!==r.Activity||m.work!==scene.Work){m.activity=r.Activity;m.work=scene.Work;m.next=0;m.tx=m.x;m.ty=m.y;m.arrived=false;}
    let move=false;
    let state=({'collecting':'walking','carrying':'walking','building':'playing','inspecting object':'thinking'})[r.Activity]||spriteMeta.aliases[r.Activity]||r.Activity;
@@ -82,7 +83,7 @@ function drawHabitat(ts){
    const other=previous.get(scene.Partner);
    if(scene.HasTarget){
      m.tx=.08+.84*scene.X/1000;m.ty=.49+(scene.Y/1000)*.46;
-     move=['collecting','carrying','settling','exploring'].includes(r.Activity);
+     move=['collecting','carrying','settling','exploring','approaching'].includes(r.Activity);
    } else if(other&&scene.Session&&!['sleeping','resting','sitting','recalling a memory'].includes(r.Activity)){ if(r.Activity==='approaching')state='walking';
      const side=r.ID<scene.Partner?-1:1;
      m.tx=other.x+side*.15;m.ty=other.y;move=true;
@@ -97,6 +98,7 @@ function drawHabitat(ts){
      else if(t>=m.next){m.tx=.15+Math.random()*.7;m.ty=.77+Math.random()*.16;m.next=t+5+Math.random()*11;}
      move=true;
    }
+   if(t<m.exitUntil){state="arriving";move=false}
    if(move&&!inspected.WorldPaused){
      m.tx=Math.max(.08,Math.min(.92,m.tx));m.ty=Math.max(.49,Math.min(.96,m.ty));
      const dx=(m.tx-m.x)*w,dy=(m.ty-m.y)*h,dist=Math.hypot(dx,dy);

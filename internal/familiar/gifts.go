@@ -14,7 +14,7 @@ func offerGift(d *Durable, f *Familiar, l *Life, c Command, host string) (GiftOf
 	t := d.Objects[c.Other].normal(host)
 	target, ok := d.Residents[c.Target]
 	m := GiftOffer{t.ID, t.Name, f.ID, c.Target, "carrying", now() + 100}
-	if !ok || target.ID == f.ID || t.ID == "" || t.Locked || t.Favourite || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || t.State == "buried" || t.State == "installed" {
+	if !ok || target.ID == f.ID || t.ID == "" || t.Hidden || t.Locked || t.Favourite || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || t.State == "buried" || t.State == "installed" {
 		return m, errors.New("choose an eligible gift and a local recipient")
 	}
 	if _, busy := d.Work[f.ID]; busy || l.Session != "" {
@@ -41,9 +41,17 @@ func tickGift(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		f.Schedule.Next = now() + 3
 		return
 	}
+	house := residentHouse(d, f.ID, g.ID)
 	if w.Phase == "approach" {
 		w.ToX, w.ToY = t.X, t.Y
+	} else if house.ID != "" {
+		w.ToX, w.ToY = house.X, house.Y
 	} else {
+		if pid := d.HouseOccupants[g.ID]; pid != "" {
+			interruptWork(d, f.ID)
+			chooseActivity(f, l, "sitting", "finish the gift visit", "The house cannot receive visitors.", 8)
+			return
+		}
 		to := d.Positions[g.ID]
 		if to == [2]int{} {
 			to = [2]int{500, 825}
@@ -66,6 +74,13 @@ func tickGift(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			d.Objects[t.ID] = t
 			taskActivity(f, l, "carrying", "bring "+t.Name+" to "+g.Name, "I am carrying a gift.")
 		} else {
+			if house.ID != "" {
+				if enterHouse(d, *f, house) != nil {
+					interruptWork(d, f.ID)
+					return
+				}
+				f.remember("visit", "Visited "+house.Name+" to deliver a gift.", house.ID, "private")
+			}
 			w.Phase = "offered"
 			w.Expires = now() + 30
 			taskActivity(f, l, "greeting", "offer "+t.Name, "I brought a gift.")
@@ -88,8 +103,12 @@ func respondGift(d *Durable, c Command) error {
 	}
 	delete(d.Work, f.ID)
 	t.Owner, t.Actor, t.State, t.House, t.Touched = g.ID, "", "available", "", now()
-	if p, ok := nearbyHouse(d, t); ok && storedRoom(d, p.ID) && (t.Kind != "pixel" || housePixelRoom(d, p.ID)) {
-		t.State, t.House, t.X, t.Y = "stored", p.ID, p.X, p.Y
+	p, ok := nearbyHouse(d, t)
+	if inside := d.Projects[d.HouseOccupants[g.ID]]; houseAccess(inside, g.ID) {
+		p, ok = inside, true
+	}
+	if ok && storedRoom(d, p.ID) && (t.Kind != "pixel" || housePixelRoom(d, p.ID)) {
+		t.State, t.House, t.X, t.Y, t.Display = "stored", p.ID, p.X, p.Y, p.Display
 		logHouse(d, p.ID, g.ID, "received gift", t.Name)
 	}
 	d.Objects[t.ID] = t
@@ -156,6 +175,11 @@ func socialInitiative(d *Durable, f *Familiar, l *Life, host string) bool {
 	}
 	if gift.ID != "" && seedOf(f.ID, f.Schedule.Steps)%3 == 0 {
 		if _, e := offerGift(d, f, l, Command{Other: gift.ID, Target: other.ID}, host); e == nil {
+			return true
+		}
+	}
+	if pid := d.HouseOccupants[other.ID]; pid != "" && seedOf(f.ID, f.Schedule.Steps)%2 == 0 {
+		if startVisit(d, f, l, d.Projects[pid]) == nil {
 			return true
 		}
 	}

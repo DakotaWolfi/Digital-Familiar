@@ -49,6 +49,11 @@ func (h *Host) customise(c Command) error {
 			}
 			f.Name = s
 		case "palette":
+			if c.Text != "" {
+				if e := saveCollar(f, c.Text); e != nil {
+					return e
+				}
+			}
 			if len(c.Hosts) == 0 {
 				delete(f.Preferences, paletteKey)
 				return nil
@@ -109,6 +114,8 @@ func forget(d *Durable, m Deletion) {
 	d.Deletions[m.ID] = m
 	interruptWork(d, m.ID)
 	delete(d.Positions, m.ID)
+	leaveHouse(d, m.ID)
+	delete(d.HouseExits, m.ID)
 	delete(d.Residents, m.ID)
 	delete(d.Reservations, m.ID)
 	delete(d.Config.ResidentLimits, m.ID)

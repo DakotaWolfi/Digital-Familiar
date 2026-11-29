@@ -144,6 +144,11 @@ func recommended(c Config, h Hardware) int {
 	return min(memory, disk, cpu)
 }
 func validateConfig(c Config) error {
+	if c.Desktop != nil {
+		if e := validateDesktop(*c.Desktop); e != nil {
+			return e
+		}
+	}
 	if !contains([]string{"", "en", "de"}, c.Language) {
 		return errors.New("unsupported interface language")
 	}

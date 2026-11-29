@@ -72,7 +72,7 @@ func (d *desk) pixelsFor(p *companion) []byte {
 	state := poseOf(p.motion.Pose, p.f.Emotion)
 	v := poses.States[state]
 	frame := p.motion.Frame % v.Frames
-	key := fmt.Sprintf("%s/%d/%s/%s/%v", state, frame, p.f.Species, p.f.Appearance, p.f.Palette)
+	key := fmt.Sprintf("%s/%d/%s/%s/%v/%v", state, frame, p.f.Species, p.f.Appearance, p.f.Palette, p.f.Collar)
 	if p.motion.Previous != "" {
 		key += fmt.Sprintf("/%s/%d/%d", p.motion.Previous, p.motion.PreviousFrame, p.motion.Mix)
 	}
@@ -81,10 +81,11 @@ func (d *desk) pixelsFor(p *companion) []byte {
 	}
 	b := make([]byte, 32*32*4)
 	a := strings.ToLower(p.f.Appearance)
+	collar := makeCollar(p.f.Collar)
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 32; x++ {
 			v, n := p.motion.source(x, y)
-			rgb := animalPixel(n*32+x, v.Row*32+y, p.f.Palette, a, p.f.Species)
+			rgb := collar.apply(animalPixel(n*32+x, v.Row*32+y, p.f.Palette, a, p.f.Species), v, n, x, y, p.f.Species)
 			if rgb.A == 0 {
 				rgb.R, rgb.G, rgb.B = 255, 0, 255
 			}
@@ -157,10 +158,7 @@ func (d *desk) animate() {
 		d.syncPets()
 		d.timer()
 	}
-	screens := d.areas()
-	if len(screens) == 0 {
-		return
-	}
+
 	others := map[string]spot{}
 	for _, p := range d.pets {
 		others[p.f.ID] = p.motion.Pos
@@ -174,9 +172,17 @@ func (d *desk) animate() {
 		ordered = append(ordered, p)
 	}
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].f.ID < ordered[j].f.ID })
+	toys := append([]familiar.Toy(nil), d.local.Objects...)
+	for i, t := range toys {
+		toys[i].Display = d.displayID(t.Display)
+	}
 	for _, p := range ordered {
 		if !p.leaving.IsZero() && now.After(p.leaving) {
 			d.removePet(p)
+			continue
+		}
+		screens, names := d.habitat(p.f.ID)
+		if len(screens) == 0 {
 			continue
 		}
 		s := scalePet(p.win)
@@ -191,14 +197,14 @@ func (d *desk) animate() {
 			p.petAt = time.Time{}
 			d.petAction(p, "pet")
 		}
-		w := world{Screens: screens, DisplayNames: d.displayNames, Others: others, Cursor: &cursor, Toys: d.local.Objects, Size: float64(s), Rate: d.settings.Movement}
+		w := world{Screens: screens, DisplayNames: names, Others: others, Cursor: &cursor, Toys: toys, Size: float64(s), Rate: d.settings.Movement}
 		held := d.drag.win == p.win
 		if held && d.drag.gesture.dragging {
 			p.motion.setPose(heldPose(p.f), clock)
 		} else if !held && (!d.local.WorldPaused || clock < p.motion.SettleUntil) {
 			p.motion.step(p.f, w, clock, dt)
 		} else {
-			p.motion.Pos = screens[p.motion.Monitor%len(screens)].clamp(p.motion.Pos, float64(s))
+			p.motion.reconcile(w)
 		}
 
 		if !held && d.settings.Look && !d.local.WorldPaused && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
@@ -257,7 +263,7 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 		api(user, "ShowWindow", p.bubble, 0)
 		return
 	}
-	areas := d.areas()
+	areas, _ := d.habitat(p.f.ID)
 	if len(areas) == 0 {
 		return
 	}

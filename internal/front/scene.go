@@ -76,6 +76,9 @@ func (a area) clamp(p spot, size float64) spot {
 type motion struct {
 	Pos, Target                        spot
 	Monitor, Frame                     int
+	Display, ExitSeen                  string
+	ExitUntil                          float64
+	Destination                        int
 	Pose, Activity                     string
 	Previous                           string
 	PreviousFrame, Mix                 int
@@ -217,22 +220,24 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	if len(w.Screens) == 0 {
 		return
 	}
-	m.Monitor %= len(w.Screens)
-	if m.Monitor < 0 {
-		m.Monitor = 0
-	}
+	m.reconcile(w)
+	m.useExit(f, w, now)
 	a := w.Screens[m.Monitor]
 	size := w.Size
 	activity := f.Activity
 	intent := movementIntent(f)
-	if m.Intent != intent || a != m.Bounds {
+	if m.Intent != intent {
 		m.Intent, m.Bounds = intent, a
 		m.Deadline, m.Replan = 0, 0
 		m.Arrived = false
 		m.Activity = activity
 		m.Since = now
-		m.Next = 0
+		m.Next, m.Destination = 0, -1
 		m.Target = m.Pos
+	}
+	if now < m.ExitUntil {
+		m.setPose("arriving", now)
+		return
 	}
 	state := poseOf(activity, f.Emotion)
 	if now < m.SettleUntil {
@@ -261,12 +266,12 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	}
 	moving := false
 	var target spot
+	dest := m.Monitor
 	if f.Scene.HasTarget {
-		m.Monitor = w.display(f.Scene.TargetDisplay)
-		a = w.Screens[m.Monitor]
-		target = a.point(f.Scene.X, f.Scene.Y, size)
+		dest = w.display(f.Scene.TargetDisplay)
+		target = w.Screens[dest].point(f.Scene.X, f.Scene.Y, size)
 		speed = max(speed, math.Max(a.Right-a.Left, a.Bottom-a.Top)*.045)
-		moving = activity == "collecting" || activity == "carrying" || activity == "settling" || activity == "exploring"
+		moving = activity == "collecting" || activity == "carrying" || activity == "settling" || activity == "exploring" || activity == "approaching"
 	} else if other, ok := w.Others[f.Scene.Partner]; ok && f.Scene.Session != "" && activity != "sleeping" && activity != "resting" && activity != "sitting" && activity != "recalling a memory" {
 		side := 1.0
 		if f.ID < f.Scene.Partner {
@@ -274,13 +279,12 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		}
 		for i, s := range w.Screens {
 			if other.X >= s.Left && other.X < s.Right && other.Y >= s.Top && other.Y < s.Bottom {
-				m.Monitor = i
-				a = s
+				dest = i
 				break
 			}
 		}
 		target = spot{other.X + side*(size+6), other.Y}
-		moving = true
+		moving = dest == m.Monitor
 		if activity == "approaching" {
 			state = "walking"
 		}
@@ -297,8 +301,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			if w.Cursor != nil {
 				for i, s := range w.Screens {
 					if w.Cursor.X >= s.Left && w.Cursor.X < s.Right && w.Cursor.Y >= s.Top && w.Cursor.Y < s.Bottom {
-						m.Monitor = i
-						a = s
+						dest = i
 						break
 					}
 				}
@@ -307,25 +310,24 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			}
 		case "settling":
 			if f.Scene.Location == "next monitor" && m.Next == 0 {
-				m.Monitor = (m.Monitor + 1) % len(w.Screens)
-				a = w.Screens[m.Monitor]
+				m.Destination = (m.Monitor + 1) % len(w.Screens)
 				m.Next = now + 300
 			}
 			offset := .18
 			if f.Scene.Location == "right" || f.Scene.Location == "corner" || f.Scene.Goal == "reach my sleeping spot" && f.Scene.Location == "home" {
 				offset = .85
 			}
-			target = spot{a.Left + (a.Right-a.Left-size)*offset, a.Bottom - size}
+			if f.Scene.Location == "next monitor" && m.Destination >= 0 && m.Destination < len(w.Screens) {
+				dest = m.Destination
+			}
+			goal := w.Screens[dest]
+			target = spot{goal.Left + (goal.Right-goal.Left-size)*offset, goal.Bottom - size}
 			moving = true
 		case "walking", "running", "exploring", "play", "playing", "explore":
 			if m.PlacedIntent != "" && m.Next == 0 {
 				m.Next = now + 3
 			}
 			if now >= m.Next {
-				if activity == "exploring" && m.Deadline == 0 && m.random(f.ID) < .18 {
-					m.Monitor = (m.Monitor + 1) % len(w.Screens)
-					a = w.Screens[m.Monitor]
-				}
 				target = spot{a.Left + (.10+.8*m.random(f.ID))*max(0, a.Right-a.Left-size), a.Bottom - size - m.random(f.ID)*math.Min(75, (a.Bottom-a.Top)/5)}
 				m.Next = now + 5 + m.random(f.ID)*14
 			} else {
@@ -333,9 +335,8 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			}
 			for _, t := range w.Toys {
 				if t.ID == f.Scene.Toy {
-					m.Monitor = w.display(t.Display)
-					a = w.Screens[m.Monitor]
-					target = a.point(t.X, t.Y, size)
+					dest = w.display(t.Display)
+					target = w.Screens[dest].point(t.X, t.Y, size)
 					break
 				}
 			}
@@ -345,10 +346,23 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 			}
 		}
 	}
-	if a != m.Bounds {
-		m.Bounds = a
-		m.Deadline = 0
-		m.Replan = 0
+	if moving && dest != m.Monitor {
+		hop := nextScreen(w, m.Monitor, dest, m.Pos)
+		if hop < 0 {
+			moving = false
+		} else {
+			last, first, _ := seam(a, w.Screens[hop], m.Pos, size)
+			if distance(m.Pos, last) <= max(5, size*.10) {
+				m.selectScreen(w, hop)
+				a = w.Screens[hop]
+				m.Pos = a.clamp(first, size)
+				if hop != dest {
+					target = m.Pos
+				}
+			} else {
+				target = last
+			}
+		}
 	}
 	m.Pos = a.clamp(m.Pos, size)
 	m.GaitScale = 1

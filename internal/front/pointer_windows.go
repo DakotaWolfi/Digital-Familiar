@@ -122,7 +122,13 @@ func (d *desk) movePointer(cursor spot) {
 	if !g.gesture.move(cursor) {
 		return
 	}
-	areas := d.areas()
+	fid := ""
+	if p != nil {
+		fid = p.f.ID
+	} else if obj {
+		fid = t.Owner
+	}
+	areas, names := d.habitat(fid)
 	if len(areas) == 0 {
 		d.endPointer(false)
 		return
@@ -152,7 +158,7 @@ func (d *desk) movePointer(cursor spot) {
 			d.queuePetPlace(familiar.Command{ID: p.f.ID, Value: "desktop-hold"})
 			g.lastHold = time.Now()
 		}
-		p.motion.Pos, p.motion.Monitor = g.pos, g.screen
+		p.motion.Pos, p.motion.Monitor, p.motion.Display = g.pos, g.screen, names[g.screen]
 		p.motion.setPose(heldPose(p.f), clockNow())
 		p.size = size
 		d.positionPet(p)
@@ -189,7 +195,13 @@ func (d *desk) endPointer(commit bool) {
 		}
 		return
 	}
-	areas := d.areas()
+	fid := ""
+	if p != nil {
+		fid = p.f.ID
+	} else if obj {
+		fid = t.Owner
+	}
+	areas, names := d.habitat(fid)
 	if len(areas) == 0 {
 		commit = false
 	}
@@ -199,11 +211,11 @@ func (d *desk) endPointer(commit bool) {
 			a := areas[g.screen]
 			size := fitSprite(a, scalePet(p.win))
 			x, y := a.normalized(g.pos, float64(size))
-			p.motion.Monitor = g.screen
+			p.motion.Monitor, p.motion.Display = g.screen, names[g.screen]
 			p.motion.putDown(a.clamp(g.pos, float64(size)), p.f, clockNow())
 			p.size = size
 			d.positionPet(p)
-			d.queuePetPlace(familiar.Command{ID: p.f.ID, Value: "desktop-place", X: x, Y: y})
+			d.queuePetPlace(familiar.Command{ID: p.f.ID, Value: "desktop-place", X: x, Y: y, Name: names[g.screen]})
 		} else {
 			if len(areas) > 0 {
 				p.motion = g.before
@@ -222,8 +234,8 @@ func (d *desk) endPointer(commit bool) {
 			cmd := familiar.Command{Value: "desktop-move", Other: t.ID, X: t.X, Y: t.Y}
 			if d.mode() == "pen" {
 				cmd.Text = "pen"
-			} else if g.screen < len(d.displayNames) {
-				t.Display = d.displayNames[g.screen]
+			} else if g.screen < len(names) {
+				t.Display = names[g.screen]
 				cmd.Name = t.Display
 			}
 			d.pendingToys[t.ID] = t
@@ -266,11 +278,13 @@ func clientPoint(win, l uintptr) point {
 	return p
 }
 
-func (d *desk) displayIndex(name string) int {
+func (d *desk) displayIndex(name, fid string) int {
+	name = d.displayID(name)
 	if d.mode() == "pen" || name == "" {
 		return 0
 	}
-	for i, v := range d.displayNames {
+	_, names := d.habitat(fid)
+	for i, v := range names {
 		if v == name {
 			return i
 		}

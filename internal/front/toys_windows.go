@@ -59,11 +59,11 @@ func (d *desk) syncToys() {
 	}
 }
 func (d *desk) placeToy(win uintptr, t familiar.Toy) {
-	areas := d.areas()
+	areas, _ := d.habitat(t.Owner)
 	if len(areas) == 0 {
 		return
 	}
-	index := d.displayIndex(t.Display)
+	index := d.displayIndex(t.Display, t.Owner)
 	if d.drag.win == win && d.drag.gesture.dragging {
 		index = d.drag.screen
 	}

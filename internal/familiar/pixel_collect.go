@@ -96,11 +96,71 @@ func pixelDuplicate(d *Durable, rgb string) bool {
 	}
 	return false
 }
-func startPixelWork(d *Durable, f *Familiar, l *Life) bool {
+
+type PixelStatus struct {
+	Source, Reason           string
+	Enabled, Available       bool
+	Eligible, Count          int
+	LastAttempt, LastSuccess int64
+}
+
+func pixelStatus(d *Durable) PixelStatus {
+	v := d.PixelStatus
 	cfg := pixelCollection(d)
-	if !cfg.Enabled || !worldSettings(d).Autonomous || d.LastPixel+int64(cfg.Interval) > now() || f.Schedule.Activity != "exploring" || l.Partner != "" || l.Session != "" || l.Energy < 35 || !canCreateObject(d, "pixel") {
-		return false
+	v.Source, v.Enabled = cfg.Source, cfg.Enabled
+	v.Eligible, v.Count = 0, 0
+	for _, p := range d.ImagePatches[cfg.Source] {
+		if p.Size == cfg.Size && !pixelDuplicate(d, p.RGB) {
+			v.Eligible++
+		}
 	}
+	for _, t := range d.Objects {
+		if t.Kind == "pixel" {
+			v.Count++
+		}
+	}
+	for _, p := range d.Projects {
+		v.Count += len(p.Decoration)
+	}
+	v.Available = cfg.Source == "procedural" || v.Eligible > 0
+	return v
+}
+func startPixelWork(d *Durable, f *Familiar, l *Life) bool {
+	return requestPixelWork(d, f, l, false) == nil
+}
+func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
+	cfg := pixelCollection(d)
+	fail := func(reason string) error {
+		d.PixelStatus.Reason = reason
+		return errors.New(reason)
+	}
+	switch {
+	case !manual && (!cfg.Enabled || !worldSettings(d).Autonomous):
+		return fail("Autonomous collection is disabled.")
+	case worldSettings(d).Paused:
+		return fail("The virtual world is paused.")
+	case !manual && d.LastPixel+int64(cfg.Interval) > now():
+		return fail("Collection is waiting for its interval.")
+	case l.Partner != "" || l.Session != "" || d.Work[f.ID].Kind != "":
+		return fail("The familiar is busy.")
+	case l.Energy < 35:
+		return fail("The familiar needs rest.")
+	case !manual && (cfg.Source == "procedural" && f.Schedule.Activity != "exploring" || !contains([]string{"exploring", "observing", "observing hardware", "sitting", "standing", "looking around", "thinking", "idle", "happy"}, f.Schedule.Activity)):
+		return fail("Waiting for a suitable activity.")
+	case !canCreateObject(d, "pixel"):
+		return fail("The fragment or world limit has been reached.")
+	}
+	for _, w := range d.Work {
+		if w.Kind == "pixel-collect" {
+			return fail("A collection is already in progress.")
+		}
+	}
+	for _, t := range d.Objects {
+		if t.Kind == "pixel" && d.Work[t.Actor].Kind == "tidy" {
+			return fail("A fragment is being carried home.")
+		}
+	}
+	d.PixelStatus.LastAttempt = now()
 	candidates := append([]ImagePatch(nil), d.ImagePatches[cfg.Source]...)
 	sort.SliceStable(candidates, func(i, j int) bool {
 		return patchScore(candidates[i], cfg.Colour) > patchScore(candidates[j], cfg.Colour)
@@ -117,15 +177,19 @@ func startPixelWork(d *Durable, f *Familiar, l *Life) bool {
 			}
 		}
 		if ref == "" {
-			return false
+			if len(candidates) == 0 {
+				return fail("Approve an image or wallpaper first.")
+			}
+			return fail("No unused patches match the configured fragment size.")
 		}
 	}
 	leaveHouse(d, f.ID)
 	start := d.Positions[f.ID]
-	d.Work[f.ID] = Work{Kind: "pixel-collect", Phase: "pixel-approach", Object: ref, X: start[0], Y: start[1], ToX: x, ToY: y}
+	d.Work[f.ID] = Work{Kind: "pixel-collect", Phase: "pixel-approach", Object: ref, Source: cfg.Source, X: start[0], Y: start[1], ToX: x, ToY: y}
 	chooseActivity(f, l, "exploring", "notice an interesting texture", "I spotted a patch of colour.", 3)
 	d.LastPixel = now()
-	return true
+	d.PixelStatus.Reason = "Approaching the selected patch."
+	return nil
 }
 
 func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
@@ -136,14 +200,27 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		d.Positions[f.ID] = [2]int{w.X, w.Y}
 		if x && y {
 			w.Phase = "pixel-inspect"
+			d.PixelStatus.Reason = "Inspecting the patch."
 			taskActivity(f, l, "inspecting object", "inspect the colours", "I am looking closely at a texture.")
 		}
 		d.Work[f.ID] = w
 		return
 	}
+	if w.Phase == "pixel-inspect" {
+		w.Phase = "pixel-copy"
+		d.Work[f.ID] = w
+		d.PixelStatus.Reason = "Collecting the patch."
+		taskActivity(f, l, "gathering pixels", "copy the selected fragment", "I am collecting this pattern.")
+		return
+	}
 	delete(d.Work, f.ID)
 	cfg := pixelCollection(d)
-	if !cfg.Enabled || !canCreateObject(d, "pixel") {
+	if !canCreateObject(d, "pixel") {
+		d.PixelStatus.Reason = "The fragment or world limit has been reached."
+		return
+	}
+	if w.Source != "" && cfg.Source != w.Source {
+		d.PixelStatus.Reason = "The selected source changed."
 		return
 	}
 	c := Command{Value: "pixel-generate", Name: strconv.Itoa(cfg.Size), X: w.ToX, Y: w.ToY}
@@ -155,6 +232,7 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			}
 		}
 		if c.Text == "" || pixelDuplicate(d, c.Text) {
+			d.PixelStatus.Reason = "The patch is unavailable or was already collected."
 			return
 		}
 		c.Value, c.Reserve = "pixel-import", true
@@ -167,7 +245,9 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		delete(d.Objects, t.ID)
 		return
 	}
-	t.Discovered = now()
+	t.Discovered, t.FoundBy = now(), f.Name
+	d.PixelStatus.LastSuccess = t.Discovered
+	d.PixelStatus.Reason = "A fragment was collected."
 	if c.Value == "pixel-import" {
 		t.PixelSource = cfg.Source
 	}
@@ -177,7 +257,9 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	sayEvent(f, l, "That colour would look nice in my house.", "Diese Farbe würde gut in mein Haus passen.", true)
 	p, ok := nearbyHouse(d, Toy{Owner: f.ID, X: t.X, Y: t.Y})
 	if cfg.Stored > 0 && ok && storedRoom(d, p.ID) && housePixelRoom(d, p.ID) {
-		_ = beginWork(d, f, l, t, p.ID, "tidy")
+		if beginWork(d, f, l, t, p.ID, "tidy") == nil {
+			d.PixelStatus.Reason = "Carrying the fragment home."
+		}
 	}
 }
 func housePixelRoom(d *Durable, pid string) bool {

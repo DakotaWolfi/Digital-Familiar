@@ -16,16 +16,21 @@ func nearestDen(d *Durable, fid string) (Project, bool) {
 func worldScene(d *Durable, f Familiar, host string) Scene {
 	s := sceneOf(f)
 	s.Inside = d.HouseOccupants[f.ID]
+	if e, ok := d.HouseExits[f.ID]; ok && s.Inside == "" {
+		s.Exit = &e
+	}
 	s.DirtParticles = habitatSettings(d).Particles
 	if w, ok := d.Work[f.ID]; ok {
 		s.Work = w.Project + "/" + w.Object + "/" + w.Phase
-		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Phase == "pixel-approach" || w.Phase == "gift-carry" || w.Kind == "fetch" && w.Phase == "return" {
+		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Phase == "pixel-approach" || w.Phase == "gift-carry" || w.Phase == "visit-approach" || w.Kind == "fetch" && w.Phase == "return" {
 			s.HasTarget = true
 			s.X, s.Y = w.ToX, w.ToY
 			if w.Phase == "approach" {
 				if t, ok := d.Objects[w.Object]; ok {
 					s.X, s.Y, s.TargetDisplay = t.X, t.Y, t.Display
 				}
+			} else if w.Phase == "gift-carry" {
+				s.TargetDisplay = d.Projects[d.HouseOccupants[w.Project]].Display
 			} else if p, ok := d.Projects[w.Project]; ok {
 				s.X, s.Y, s.TargetDisplay = p.X, p.Y, p.Display
 			}
@@ -67,7 +72,7 @@ func wantedMaterials(p Project, r Recipe) map[string]int {
 	return need
 }
 func canWork(d *Durable, fid string, p Project) bool {
-	if p.Paused || p.Finished != 0 || !(p.Owner == fid || contains(p.Helpers, fid)) {
+	if p.Workshop != "" && !houseAccess(d.Projects[p.Workshop], fid) || p.Paused || p.Finished != 0 || !(p.Owner == fid || contains(p.Helpers, fid)) {
 		return false
 	}
 	_, active := d.Residents[p.Owner]
@@ -116,7 +121,7 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 		f.remember("discovery", "Found a pixel fragment.", t.ID, "private")
 		return true
 	}
-	t := Toy{ID: id(), Kind: kind, X: 130 + int(n%715), Y: 310 + int(n/17%545), Created: now(), Discovered: now()}.normal(host)
+	t := Toy{ID: id(), Kind: kind, X: 130 + int(n%715), Y: 310 + int(n/17%545), Created: now(), Discovered: now(), FoundBy: f.Name}.normal(host)
 	f.remember("discovery", "Found "+t.Name+" while exploring.", t.ID, "private")
 	if !stateFits(d.Config, *f) {
 		f.Memories = f.Memories[:len(f.Memories)-1]
@@ -127,6 +132,10 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 	return true
 }
 func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
+	if w.Kind == "visit" {
+		tickVisit(d, f, l, w)
+		return
+	}
 	if w.Kind == "gift" {
 		tickGift(d, f, l, w, host)
 		return
@@ -221,6 +230,9 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 					p.Contributors = append(p.Contributors, f.ID)
 				}
 				d.Projects[p.ID] = p
+				if p.Workshop != "" {
+					logHouse(d, p.Workshop, f.ID, "used material", t.Name)
+				}
 				delete(d.Objects, t.ID)
 				delete(d.Work, f.ID)
 				l.Energy = boundNeed(l.Energy - 3)
@@ -287,7 +299,8 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			delete(d.Work, f.ID)
 			return
 		}
-		if r.Workshop && p.Stage+1 == len(r.Stages) && !looseRoom(d, p.Kind, "") {
+		hasStorage := p.Workshop != "" && storedRoom(d, p.Workshop)
+		if r.Workshop && p.Stage+1 == len(r.Stages) && !hasStorage && !looseRoom(d, p.Kind, "") {
 			f.Schedule.Next = now() + 30
 			return
 		}
@@ -330,7 +343,14 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			}
 			if r.Workshop {
 				delete(d.Projects, p.ID)
-				d.Objects[p.ID] = Toy{ID: p.ID, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Created: now(), X: p.X, Y: p.Y, Display: p.Display, State: "available"}.normal(host)
+				t := Toy{ID: p.ID, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Created: now(), CraftedBy: f.Name, X: p.X, Y: p.Y, Display: p.Display, State: "available"}.normal(host)
+				if hasStorage {
+					t.House, t.State = p.Workshop, "stored"
+				}
+				d.Objects[p.ID] = t
+				if p.Workshop != "" {
+					logHouse(d, p.Workshop, f.ID, "crafted", p.Name)
+				}
 				taskActivity(f, l, "happy", "finish "+p.Name, "The invention is ready to use.")
 				return
 			}
@@ -455,10 +475,10 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if socialInitiative(d, f, l, host) {
 		return true
 	}
-	if startTidy(d, f, l, host) {
+	if startPixelWork(d, f, l) {
 		return true
 	}
-	if startPixelWork(d, f, l) {
+	if startTidy(d, f, l, host) {
 		return true
 	}
 	if autoHabits(d, f, l, host) {

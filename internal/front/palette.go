@@ -78,13 +78,18 @@ func animalPixel(x, y int, p familiar.Palette, appearance, kind string) color.NR
 }
 
 func drawWolf(w io.Writer, p familiar.Palette, appearance string) error {
-	return drawAnimal(w, p, appearance, "wolf")
+	return drawAnimal(w, p, appearance, "wolf", familiar.Collar{})
 }
-func drawAnimal(w io.Writer, p familiar.Palette, appearance, kind string) error {
+func drawAnimal(w io.Writer, p familiar.Palette, appearance, kind string, collar familiar.Collar) error {
 	out := image.NewNRGBA(sheet.Bounds())
-	for y := 0; y < out.Bounds().Dy(); y++ {
-		for x := 0; x < out.Bounds().Dx(); x++ {
-			out.SetNRGBA(x, y, animalPixel(x, y, p, appearance, kind))
+	paint := makeCollar(collar)
+	for _, def := range poses.States {
+		for yy := 0; yy < 32; yy++ {
+			for x := 0; x < out.Bounds().Dx(); x++ {
+				y := def.Row*32 + yy
+				base := animalPixel(x, y, p, appearance, kind)
+				out.SetNRGBA(x, y, paint.apply(base, def, x/32, x%32, yy, kind))
+			}
 		}
 	}
 	return png.Encode(w, out)
@@ -110,6 +115,14 @@ func paletteImage(w http.ResponseWriter, r *http.Request) {
 		}
 		p[i] = "#" + s
 	}
+	var collar familiar.Collar
+	if v := q.Get("collar"); v != "" {
+		var e error
+		if collar, e = familiar.ParseCollar(v); e != nil {
+			http.Error(w, "invalid collar", 400)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "image/png")
-	_ = drawAnimal(w, p, a, q.Get("species"))
+	_ = drawAnimal(w, p, a, q.Get("species"), collar)
 }

@@ -33,12 +33,14 @@ func TestIndependentActivityAndFrameBounds(t *testing.T) {
 	}
 	w.Cursor = &spot{1180, 740}
 	resting.Activity = "following"
-	a.step(resting, w, 21, .1)
+	for i := range 700 {
+		a.step(resting, w, 21+float64(i)*.1, .1)
+	}
 	if a.Monitor != 1 || !hitSafe(a, w) {
 		t.Fatal(a)
 	}
 	a.Pos = spot{1500, 1000}
-	a.step(resting, w, 22, .1)
+	a.step(resting, w, 92, .1)
 	if !hitSafe(a, w) {
 		t.Fatal("monitor removal or resizing escaped boundaries")
 	}

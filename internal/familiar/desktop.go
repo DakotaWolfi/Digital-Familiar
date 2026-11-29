@@ -31,10 +31,11 @@ func (h *Host) residentHeld(fid string) bool {
 }
 
 func placeResident(d *Durable, f *Familiar, c Command) error {
-	if !posValid(c.X, c.Y) {
+	if !posValid(c.X, c.Y) || d.HouseOccupants[f.ID] != "" || len(c.Name) > 64 {
 		return errors.New("invalid familiar placement")
 	}
 	d.Positions[f.ID] = [2]int{c.X, c.Y}
+	d.HouseExits[f.ID] = ExteriorExit{ID: id(), Display: c.Name, X: c.X, Y: c.Y}
 	if w, ok := d.Work[f.ID]; ok {
 		w.X, w.Y = c.X, c.Y
 		switch w.Phase {
@@ -93,6 +94,13 @@ func retargetProject(d *Durable, p Project) {
 			w.Phase = "site"
 		}
 		d.Work[fid] = w
+	}
+	for id, q := range d.Projects {
+		if q.Workshop == p.ID && q.Finished == 0 {
+			q.X, q.Y, q.Display = p.X, p.Y, p.Display
+			d.Projects[id] = q
+			retargetProject(d, q)
+		}
 	}
 }
 func (t Toy) DesktopMovable() bool { return !t.Locked && (t.Actor == "" || t.State == "reserved") }

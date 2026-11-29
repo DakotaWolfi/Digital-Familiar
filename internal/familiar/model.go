@@ -87,7 +87,8 @@ type ModelConfig struct {
 }
 type ResidentBudget struct{ RAMMiB, StateKiB int }
 type Config struct {
-	Language                                                                                string `json:",omitempty"`
+	Desktop                                                                                 *DesktopHabitat `json:",omitempty"`
+	Language                                                                                string          `json:",omitempty"`
 	ResidentLimits                                                                          map[string]ResidentBudget
 	Name, Role, Profile                                                                     string
 	MaxResidents, ReservedSlots, ReserveRAMMiB, PerFamiliarMiB, PerStateKiB, ReserveDiskMiB int
@@ -98,12 +99,14 @@ type Config struct {
 }
 
 func defaults(name string) Config {
-	return Config{Name: name, Role: "general", Profile: "Balanced", MaxResidents: 8, AutoCapacity: true,
+	return Config{Desktop: &DesktopHabitat{Mode: "primary"}, Name: name, Role: "general", Profile: "Balanced", MaxResidents: 8, AutoCapacity: true,
 		ReserveRAMMiB: 512, PerFamiliarMiB: 96, PerStateKiB: 512, ReserveDiskMiB: 64, MaxCPUPercent: 95, MaxTempC: 82, MinBattery: 12,
 		CustomFPS: 12, CustomTickSeconds: 45, Discover: true, ShutdownPolicy: "persist", Model: ModelConfig{Workers: 1, MinimumRAMMiB: 1024}}
 }
 
 type Durable struct {
+	HouseExits      map[string]ExteriorExit    `json:",omitempty"`
+	PixelStatus     PixelStatus                `json:",omitempty,omitzero"`
 	LastPixel       int64                      `json:",omitempty"`
 	ImagePatches    map[string][]ImagePatch    `json:",omitempty"`
 	PixelCollection *PixelCollection           `json:",omitempty"`
@@ -143,6 +146,7 @@ type Durable struct {
 	Draining, ResumeOnRestart       bool
 }
 type Resident struct {
+	Collar                                        Collar `json:",omitempty,omitzero"`
 	SpeechMode                                    string `json:",omitempty"`
 	Species                                       string `json:",omitempty"`
 	Palette                                       Palette
@@ -153,7 +157,9 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
-	Language                                                                                             string `json:",omitempty"`
+	IdentifyDisplays                                                                                     int64           `json:",omitempty"`
+	Desktop                                                                                              *DesktopHabitat `json:",omitempty"`
+	Language                                                                                             string          `json:",omitempty"`
 	WorldPaused                                                                                          bool
 	Version                                                                                              string
 	Deletions                                                                                            []Deletion

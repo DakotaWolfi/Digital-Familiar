@@ -23,6 +23,8 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
+	FoundBy, CraftedBy string `json:",omitempty"`
+
 	IsHouse                                   bool   `json:",omitempty"`
 	House                                     string `json:",omitempty"`
 	Discovered, Touched, Moved                int64  `json:",omitempty"`
@@ -40,9 +42,10 @@ type Toy struct {
 	Locked, Hidden, Shared, Structure         bool
 }
 type Scene struct {
-	Inside                                        string `json:",omitempty"`
-	DirtParticles                                 bool   `json:",omitempty"`
-	TargetDisplay                                 string `json:",omitempty"`
+	Exit                                          *ExteriorExit `json:",omitempty"`
+	Inside                                        string        `json:",omitempty"`
+	DirtParticles                                 bool          `json:",omitempty"`
+	TargetDisplay                                 string        `json:",omitempty"`
 	X, Y                                          int
 	HasTarget                                     bool
 	Work                                          string

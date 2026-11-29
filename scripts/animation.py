@@ -14,14 +14,14 @@ states = {
     'being petted': 230, 'happy': 220, 'excited': 130, 'curious': 270,
     'confused': 330, 'stretching': 290, 'waking up': 370, 'migrating': 200,
     'arriving': 215, 'held': 155, 'held cautious': 185, 'held sleepy': 215, 'landing': 210, 'digging': 160, 'eating': 245,
-    'slow walking': 215, 'trotting': 115, 'carrying object': 158, 'turning': 90, 'starting': 125, 'stopping': 160, 'pouncing': 95,
+    'slow walking': 215, 'trotting': 115, 'carrying object': 158, 'turning': 90, 'starting': 125, 'stopping': 160, 'pouncing': 95, 'gathering pixels': 185,
 }
 ink=colors['k']
 marks={'sleeping':['111','..1','.1.','111'], 'thinking':['1.1.1'],
        'recalling a memory':['.11.','1..1','.11.','1...'], 'confused':['11.','..1','.1.','...','.1.'],
        'being petted':['1.1','111','.1.'], 'happy':['1.1','111','.1.'],
        'excited':['.1.','111','.1.'],'migrating':['1..','.1.','..1','.1.','1..'],
-       'arriving':['.1.','111','.1.'],'curious':['.1.','.1.','...','.1.']}
+       'arriving':['.1.','111','.1.'],'gathering pixels':['.1...','111.1','.1.11','...11'],'curious':['.1.','.1.','...','.1.']}
 aliases={'resting':'lying down','sleep':'sleeping','play':'playing','explore':'exploring','following':'walking',
          'settling':'walking','saying goodbye':'greeting','socialising':'greeting','observing':'looking around',
          'observing hardware':'looking around','seeking attention':'curious','recalling a discovery':'recalling a memory'}
@@ -92,6 +92,9 @@ def frame(state,n):
     for y,ln in enumerate(icon):
         for x,ch in enumerate(ln):
             if ch=='1':put(24+x,1+y+(n//2), (219,129,144,255) if state in ('happy','being petted') else (94,171,170,255))
+    if state=='gathering pixels':
+        for x,y in ((9,27-n%2),(10,26+n%2),(11,27-n%2)):
+            put(x,y,colors['k'])
     if state=='eating':
         for x,y in ((6,19),(7,18),(8,19)):
             put(x,y,(182,126,72,255))
@@ -217,10 +220,23 @@ def species_frame(species,state,n):
 def png_file(path,rows,w):
     path.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',w,len(rows),8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows),9))+chunk(b'IEND',b''))
 
+def neck(state,n):
+    beat=(0,1,0,-1)[n]
+    if state in profiles:return [21,19+stride_height(state,n)]
+    if state in ('sleeping','lying down'):return [13,23]
+    if state=='stretching':return [13+n//2,22]
+    if state.startswith('held'):return [14,18]
+    if state=='waking up':return [14,21+(3-n)]
+    if state=='arriving':return [14,21-max(0,3-n)]
+    if state=='migrating':return [14+beat,21]
+    if state=='landing':return [14,19 if n==0 else 22 if n==1 else 21]
+    if state in ('playing','happy','excited'):return [14,21-abs(beat)*(3 if state=='excited' else 2)]
+    return [14,21]
+
 meta={state:{'row':row,'frames':4,'ms':timing,'fallback':'standing'} for row,(state,timing) in enumerate(states.items())}
 for state in states:
     meta[state]['anchors']=[{'mouth':[28,18+stride_height(state,n)] if state in profiles else [17,21],
-       'paws':[20,27] if state in profiles else [17,28],'back':[13,16],'tail':[5,17] if state in profiles else [25,26],'speech':[22,10]} for n in range(4)]
+       'paws':[20,27] if state in profiles else [17,28],'back':[13,16],'tail':[5,17] if state in profiles else [25,26],'speech':[22,10],'neck':neck(state,n)} for n in range(4)]
 for species in ('wolf','cat','fox','dragon'):
     sheet=[];masks=[]
     for state in states:

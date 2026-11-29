@@ -4,6 +4,7 @@ package front
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 
@@ -133,7 +134,9 @@ type desk struct {
 	drag                          desktopDrag
 	placements                    chan familiar.Command
 	pendingToys                   map[string]familiar.Toy
-	displayNames                  []string
+	displays                      []familiar.DisplayInfo
+	displayLabels                 []uintptr
+	lastIdentify                  int64
 	lastUpdateCheck               time.Time
 	notifiedUpdate                string
 	toys                          map[uintptr]familiar.Toy
@@ -318,6 +321,9 @@ func (d *desk) action(id int) {
 	case 239:
 		d.webPage("", "cleanup=1")
 		return
+	case 241:
+		d.webPage("", "habitat=1")
+		return
 	case 240:
 		d.selectWallpaper()
 		return
@@ -459,6 +465,7 @@ func (d *desk) popup(tray bool) {
 	add(238, "Virtual workspace and inventory…", false)
 	add(239, "Desktop cleanup", false)
 	add(240, "Use current wallpaper", false)
+	add(241, "Desktop monitor habitat", false)
 	add(202, "Click through", p.ClickThrough)
 	add(203, "Always on top", p.Top)
 	add(204, "Distraction-free", p.Quiet)
@@ -547,6 +554,7 @@ func (d *desk) update(r result) {
 	}
 	old := d.local
 	d.local = *r.local
+	d.showDisplayLabels(d.local.IdentifyDisplays)
 	d.language = r.local.Language
 	send(d.combo, 0x14b, 0, 0)
 	d.menu = nil
@@ -583,15 +591,26 @@ func (d *desk) timer() {
 	api(user, "SetTimer", d.main, 1, uintptr(1000/max(1, min(60, fps))), 0)
 }
 func (d *desk) screens() {
-	d.monitors = nil
-	d.displayNames = nil
+	d.displays = nil
 	api(user, "EnumDisplayMonitors", 0, 0, monitorCB, 0)
-	if len(d.monitors) == 0 {
-		d.monitors = []rect{{0, 0, 800, 600}}
-		d.displayNames = []string{""}
+	if len(d.displays) == 0 {
+		d.displays = []familiar.DisplayInfo{{ID: "primary", Name: "Primary", Width: 800, Height: 600, DPI: 96, Primary: true}}
 	}
+	sort.Slice(d.displays, func(i, j int) bool {
+		if d.displays[i].Primary != d.displays[j].Primary {
+			return d.displays[i].Primary
+		}
+		return d.displays[i].ID < d.displays[j].ID
+	})
+	d.monitors = d.monitors[:0]
+	for _, v := range d.displays {
+		d.monitors = append(d.monitors, rect{int32(v.X), int32(v.Y), int32(v.X + v.Width), int32(v.Y + v.Height)})
+	}
+	raw, _ := json.Marshal(d.displays)
+	go func() { _ = d.request(familiar.Command{Action: "desktop-displays", Text: string(raw)}, nil) }()
 }
 
+var monitorDPI = syscall.NewLazyDLL("shcore.dll").NewProc("GetDpiForMonitor")
 var monitorCB = syscall.NewCallback(func(mon, dc, rc, data uintptr) uintptr {
 	var info struct {
 		Size          uint32
@@ -601,11 +620,78 @@ var monitorCB = syscall.NewCallback(func(mon, dc, rc, data uintptr) uintptr {
 	}
 	info.Size = uint32(unsafe.Sizeof(info))
 	if api(user, "GetMonitorInfoW", mon, ptr(&info)) != 0 {
-		app.monitors = append(app.monitors, info.Work)
-		app.displayNames = append(app.displayNames, syscall.UTF16ToString(info.Device[:]))
+		legacy := syscall.UTF16ToString(info.Device[:])
+		id, name := legacy, legacy
+		var device struct {
+			Size    uint32
+			Name    [32]uint16
+			Label   [128]uint16
+			Flags   uint32
+			ID, Key [128]uint16
+		}
+		device.Size = uint32(unsafe.Sizeof(device))
+		if api(user, "EnumDisplayDevicesW", ptr(&info.Device[0]), 0, ptr(&device), 1) != 0 {
+			if path := syscall.UTF16ToString(device.ID[:]); path != "" {
+				id = fmt.Sprintf("display-%x", sha256.Sum256([]byte(path)))[:32]
+			}
+			if label := syscall.UTF16ToString(device.Label[:]); label != "" {
+				name = label
+			}
+		}
+		var dpi, dy uint32
+		if monitorDPI.Find() == nil {
+			monitorDPI.Call(mon, 0, ptr(&dpi), ptr(&dy))
+		}
+		app.displays = append(app.displays, familiar.DisplayInfo{ID: id, Name: name, Device: legacy, X: int(info.Work.L), Y: int(info.Work.T), Width: int(info.Work.R - info.Work.L), Height: int(info.Work.B - info.Work.T), DPI: int(dpi), Primary: info.Flags&1 != 0})
 	}
 	return 1
 })
+
+func (d *desk) displayID(name string) string {
+	for _, m := range d.displays {
+		if name != "" && name == m.Device {
+			return m.ID
+		}
+	}
+	return name
+}
+
+func (d *desk) localDisplayResident(f familiar.Resident) familiar.Resident {
+	f.Scene.TargetDisplay = d.displayID(f.Scene.TargetDisplay)
+	if f.Scene.Exit != nil {
+		e := *f.Scene.Exit
+		e.Display = d.displayID(e.Display)
+		f.Scene.Exit = &e
+	}
+	return f
+}
+
+func (d *desk) clearDisplayLabels() {
+	api(user, "KillTimer", d.main, 3)
+	for _, win := range d.displayLabels {
+		api(user, "DestroyWindow", win)
+	}
+	d.displayLabels = nil
+}
+
+func (d *desk) showDisplayLabels(at int64) {
+	if at <= d.lastIdentify || time.Now().UnixMilli()-at > 7500 {
+		return
+	}
+	d.lastIdentify = at
+	d.clearDisplayLabels()
+	for i, m := range d.displays {
+		label := fmt.Sprintf("%d   %s", i+1, m.Name)
+		win := api(user, "CreateWindowExW", 0x080800a8, ptr(u("STATIC")), ptr(u(label)), 0x80000001,
+			uintptr(m.X+12), uintptr(m.Y+12), uintptr(min(440, m.Width-24)), 48, 0, 0, d.instance, 0)
+		if win != 0 {
+			d.displayLabels = append(d.displayLabels, win)
+			api(user, "SetLayeredWindowAttributes", win, 0, 230, 2)
+			api(user, "ShowWindow", win, 4)
+		}
+	}
+	api(user, "SetTimer", d.main, 3, 3500, 0)
+}
 
 func (d *desk) syncPets() {
 	d.updatePen()
@@ -628,7 +714,7 @@ func (d *desk) syncPets() {
 				if p.f.Name != r.Name {
 					setText(p.win, r.Name)
 				}
-				p.f = r
+				p.f = d.localDisplayResident(r)
 				p.leaving = time.Time{}
 				found = true
 				break
@@ -657,15 +743,21 @@ func (d *desk) syncPets() {
 	if !visible {
 		return
 	}
-	areas := d.areas()
-	if len(areas) == 0 {
-		return
-	}
 	for i, f := range d.local.Residents {
 		if have[f.ID] || d.settings.HiddenFamiliars[f.ID] || f.Scene.Inside != "" {
 			continue
 		}
-		a := areas[i%len(areas)]
+		areas, names := d.habitat(f.ID)
+		if len(areas) == 0 {
+			continue
+		}
+		screen := i % len(areas)
+		w := world{Screens: areas, DisplayNames: names, Size: 80}
+		f = d.localDisplayResident(f)
+		if f.Scene.Exit != nil {
+			screen = w.display(f.Scene.Exit.Display)
+		}
+		a := areas[screen]
 		r := rect{int32(a.Left), int32(a.Top), int32(a.Right), int32(a.Bottom)}
 		x := int(r.L) + 16 + (i*140)%max(1, int(r.R-r.L)-160)
 		ex := uintptr(0x08080080)
@@ -679,10 +771,12 @@ func (d *desk) syncPets() {
 		if win == 0 {
 			continue
 		}
-		p := &companion{f: f, win: win, size: 80, motion: motion{Pos: spot{float64(x), float64(r.B - 80)}, Monitor: i % len(areas), FaceRight: true}}
+		p := &companion{f: f, win: win, size: 80, motion: motion{Pos: spot{float64(x), float64(r.B - 80)}, Monitor: screen, Display: names[screen], FaceRight: true}}
 		d.pets[win] = p
 		p.size = fitSprite(a, scalePet(win))
 		p.motion.Pos = a.clamp(spot{float64(x), a.Bottom - float64(p.size)}, float64(p.size))
+		w.Size = float64(p.size)
+		p.motion.useExit(f, w, clockNow())
 		d.positionPet(p)
 		p.bubble = api(user, "CreateWindowExW", ex|0x20, ptr(u("Familiar.Bubble")), 0, 0x80000000, 0, 0, 1, 1, win, 0, d.instance, 0)
 		if p.bubble != 0 {
@@ -766,18 +860,21 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 		if hwnd == d.main && hwnd != 0 {
 			switch m {
 			case 0x111:
-				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 240)) {
+				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 241)) {
 					d.action(int(w & 0xffff))
 				}
 				return 0
 			case 0x113:
-				if w == 2 {
+				if w == 3 {
+					d.clearDisplayLabels()
+				} else if w == 2 {
 					d.holdPointer()
 				} else {
 					d.animate()
 				}
 				return 0
 			case 0x7e, 0x1a:
+				d.clearDisplayLabels()
 				d.endPointer(false)
 				d.screens()
 				if d.pen != 0 {

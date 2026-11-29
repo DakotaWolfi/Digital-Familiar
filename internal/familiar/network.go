@@ -34,26 +34,29 @@ import (
 )
 
 type Host struct {
-	desktopHolds   sync.Map
-	inferenceStats sync.Map
-	minds          mindQueue
-	updater        *update.Manager
-	updateMu       sync.Mutex
-	upgradeHooks   UpgradeHooks
-	routes         routeBook
-	DB             *Store
-	ID, Dir        string
-	Probe          *Probe
-	cert           tls.Certificate
-	addr, admin    string
-	ctx            context.Context
-	cancel         context.CancelFunc
-	wg             sync.WaitGroup
-	wire, local    *http.Server
-	busyMu         sync.Mutex
-	busy           int
-	activeJobs     sync.Map
-	fault          func(string, string) error // test transport fault boundary
+	displayLock      sync.Mutex
+	displays         []DisplayInfo
+	identifyDisplays int64
+	desktopHolds     sync.Map
+	inferenceStats   sync.Map
+	minds            mindQueue
+	updater          *update.Manager
+	updateMu         sync.Mutex
+	upgradeHooks     UpgradeHooks
+	routes           routeBook
+	DB               *Store
+	ID, Dir          string
+	Probe            *Probe
+	cert             tls.Certificate
+	addr, admin      string
+	ctx              context.Context
+	cancel           context.CancelFunc
+	wg               sync.WaitGroup
+	wire, local      *http.Server
+	busyMu           sync.Mutex
+	busy             int
+	activeJobs       sync.Map
+	fault            func(string, string) error // test transport fault boundary
 }
 type LocalEndpoint struct{ URL, Token string }
 type reply struct {

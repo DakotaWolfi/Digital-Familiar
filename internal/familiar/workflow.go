@@ -591,6 +591,8 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 	}
 
 	switch c.Action {
+	case "desktop-habitat", "desktop-habitat-save", "desktop-displays", "desktop-identify":
+		return h.desktopCommand(c)
 	case "status":
 		return h.Summary(), nil
 	case "fleet":

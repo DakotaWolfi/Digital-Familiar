@@ -60,11 +60,14 @@ func capacity(d *Durable, hw Hardware, fid string) error {
 	return nil
 }
 func (h *Host) Summary() Summary {
+	h.displayLock.Lock()
+	identify := h.identifyDisplays
+	h.displayLock.Unlock()
 	hw := h.Probe.get()
 	var s Summary
 	h.DB.view(func(d *Durable) {
 		c := d.Config
-		s = Summary{Language: c.Language, Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
+		s = Summary{IdentifyDisplays: identify, Desktop: c.Desktop, Language: c.Language, Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
 		for _, v := range d.Deletions {
 			s.Deletions = append(s.Deletions, v)
 		}
@@ -83,7 +86,7 @@ func (h *Host) Summary() Summary {
 		s.Objects = displayObjects(d, h.ID)
 		s.WorldPaused = worldSettings(d).Paused
 		for _, f := range d.Residents {
-			s.Residents = append(s.Residents, Resident{SpeechMode: f.mind().Speech, Species: f.mind().Species, ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Palette: PaletteOf(f)})
+			s.Residents = append(s.Residents, Resident{SpeechMode: f.mind().Speech, Species: f.mind().Species, ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Palette: PaletteOf(f), Collar: CollarOf(f)})
 		}
 		for id, st := range d.Staged {
 			s.Transfers = append(s.Transfers, Handover{id, st.Familiar.ID, st.Source, st.Target, "prepared"})
@@ -309,6 +312,7 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 		h.desktopHolds.Delete(fid)
 		cancelDialogue(d, fid)
 		leaveHouse(d, fid)
+		delete(d.HouseExits, fid)
 		interruptWork(d, fid)
 		delete(d.Positions, fid)
 		t = Transfer{id(), h.ID, to, reason, f}

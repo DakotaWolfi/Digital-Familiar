@@ -95,17 +95,18 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 		p.OwnerLabel = ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter")
 		v.Structure, v.Interior = copyState(p), copyState(houseSettings(p))
 		for _, t := range d.Objects {
-			if t.House == pid {
+			if t.House == pid || t.Actor != "" && t.State != "carried" && d.Work[t.Actor].ReturnHouse == pid {
+				t.OwnerLabel = ownershipLabel(d, t.Owner, nil, t.Shared)
 				v.Items = append(v.Items, t.normal(h.ID))
 			}
 		}
 		for fid, id := range d.HouseOccupants {
 			if f, ok := d.Residents[fid]; ok && id == pid {
-				v.Occupants = append(v.Occupants, Resident{ID: fid, Name: f.Name, Species: f.mind().Species, Activity: f.Schedule.Activity, Appearance: f.Appearance, Palette: PaletteOf(f)})
+				v.Occupants = append(v.Occupants, Resident{ID: fid, Name: f.Name, Species: f.mind().Species, Activity: f.Schedule.Activity, Appearance: f.Appearance, Palette: PaletteOf(f), Collar: CollarOf(f)})
 			}
 		}
 		for _, q := range d.Projects {
-			if q.Owner == p.Owner && q.Finished == 0 {
+			if q.Finished == 0 && (q.Workshop == p.ID || p.Kind != "workbench" && q.Workshop == "" && q.Owner == p.Owner) {
 				v.Projects = append(v.Projects, copyState(q))
 			}
 		}
@@ -115,20 +116,11 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 	return v, e
 }
 func enterHouse(d *Durable, f Familiar, p Project) error {
-	if !houseAccess(p, f.ID) && houseSettings(p).Visitors != "local" {
-		return errors.New("visitor permission is required")
+	if err := canVisit(d, f, p); err != nil {
+		return err
 	}
 	if d.HouseOccupants[f.ID] == p.ID {
 		return nil
-	}
-	count := 0
-	for _, other := range d.HouseOccupants {
-		if other == p.ID {
-			count++
-		}
-	}
-	if count >= houseSettings(p).Capacity {
-		return errors.New("house is full")
 	}
 	if d.HouseOccupants == nil {
 		d.HouseOccupants = map[string]string{}
@@ -136,6 +128,7 @@ func enterHouse(d *Durable, f Familiar, p Project) error {
 	if prior := d.HouseOccupants[f.ID]; prior != "" {
 		logHouse(d, prior, f.ID, "left", "")
 	}
+	delete(d.HouseExits, f.ID)
 	d.HouseOccupants[f.ID] = p.ID
 	d.Positions[f.ID] = [2]int{p.X, p.Y}
 	logHouse(d, p.ID, f.ID, "entered", "")
@@ -160,6 +153,25 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 				return nil, errors.New("house name is too long")
 			}
 			p.Name = strings.TrimSpace(c.Name)
+		}
+		d.Projects[p.ID] = p
+		return nil, nil
+	case "house-workshop-access":
+		if p.Kind != "workbench" || p.Owner == "" || c.Target == p.Owner || d.Residents[c.Target].ID == "" {
+			return nil, errors.New("choose another local familiar for this workshop")
+		}
+		if c.Reserve {
+			p.Shared = true
+			if !contains(p.Helpers, c.Target) {
+				p.Helpers = append(p.Helpers, c.Target)
+			}
+		} else {
+			for i, fid := range p.Helpers {
+				if fid == c.Target {
+					p.Helpers = append(p.Helpers[:i], p.Helpers[i+1:]...)
+					break
+				}
+			}
 		}
 		d.Projects[p.ID] = p
 		return nil, nil
@@ -214,6 +226,11 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			}
 		}
 	case "house-remove":
+		for _, q := range d.Projects {
+			if q.Workshop == p.ID && q.Finished == 0 {
+				return nil, errors.New("finish or cancel the workshop project before removing the workbench")
+			}
+		}
 		if p.Locked || !c.Reserve || c.Text != "remove house" {
 			return nil, errors.New("unlock and confirm removal of the house")
 		}
@@ -282,6 +299,15 @@ func leaveHouse(d *Durable, fid string) {
 	if pid := d.HouseOccupants[fid]; pid != "" {
 		logHouse(d, pid, fid, "left", "")
 		delete(d.HouseOccupants, fid)
+		if p, ok := d.Projects[pid]; ok {
+			worldInit(d)
+			e := houseExit(d, p, fid)
+			d.Positions[fid] = [2]int{e.X, e.Y}
+			if d.HouseExits == nil {
+				d.HouseExits = map[string]ExteriorExit{}
+			}
+			d.HouseExits[fid] = e
+		}
 	}
 }
 func cancelObjectTask(d *Durable, t Toy) {

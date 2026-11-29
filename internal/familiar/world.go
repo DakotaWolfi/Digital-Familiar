@@ -29,6 +29,7 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
+	Workshop                    string        `json:",omitempty"`
 	House                       *HomeInterior `json:",omitempty"`
 	Texture                     string        `json:",omitempty"`
 	Decoration                  []Tile        `json:",omitempty"`
@@ -43,6 +44,7 @@ type Project struct {
 	Shared                      bool `json:",omitempty"`
 }
 type Work struct {
+	Source                       string `json:",omitempty"`
 	Expires                      int64  `json:",omitempty"`
 	ReturnHouse                  string `json:",omitempty"`
 	ReturnState                  string `json:",omitempty"`
@@ -110,6 +112,9 @@ func recipe(d *Durable, kind string) Recipe {
 	return recipes[kind]
 }
 func worldInit(d *Durable) {
+	if d.HouseExits == nil {
+		d.HouseExits = map[string]ExteriorExit{}
+	}
 	if d.Objects == nil {
 		d.Objects = map[string]Toy{}
 	}
@@ -227,6 +232,11 @@ func (h *Host) world(c Command) (any, error) {
 	if c.Value == "list" || c.Value == "" {
 		return h.worldView(c.ID), nil
 	}
+	if c.Value == "pixel-status" {
+		var status PixelStatus
+		h.DB.view(func(d *Durable) { status = pixelStatus(d) })
+		return status, nil
+	}
 	if c.Value == "house" {
 		return h.houseView(c.Other)
 	}
@@ -268,7 +278,7 @@ func (h *Host) world(c Command) (any, error) {
 			v.HideObjects = c.Reserve
 			d.Clutter = &v
 			return nil
-		case "house-config", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
+		case "house-config", "house-workshop-access", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
 			v, e := houseCommand(d, c, h.ID)
 			result = v
 			return e
@@ -370,6 +380,10 @@ func (h *Host) world(c Command) (any, error) {
 		switch c.Value {
 		case "eat", "feed", "share-food", "dig", "bury", "retrieve":
 			result, err = ownerHabitat(d, &f, &l, c, h.ID)
+		case "pixel-request":
+			err = requestPixelWork(d, &f, &l, true)
+		case "visit-neighbour":
+			err = startVisit(d, &f, &l, p)
 		case "gift-offer":
 			result, err = offerGift(d, &f, &l, c, h.ID)
 		case "desktop-place":
@@ -385,22 +399,16 @@ func (h *Host) world(c Command) (any, error) {
 			if len(r.Stages) == 0 {
 				return errors.New("choose a known project")
 			}
-			var display string
+			var bench Project
 			if r.Workshop {
-				found := false
-				for _, bench := range d.Projects {
-					if bench.Kind == "workbench" && bench.Finished != 0 {
-						c.X, c.Y = bench.X, bench.Y
-						display = bench.Display
-						found = true
-						break
-					}
+				bench = benchFor(d, f, c.Target)
+				if bench.ID == "" {
+					return errors.New("an accessible completed workbench is needed")
 				}
-				if !found {
-					return errors.New("a completed workbench is needed")
-				}
+				c.X, c.Y = bench.X, bench.Y
 			}
-			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, X: c.X, Y: c.Y, Display: display, Started: now(), Used: map[string]int{}}
+			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, X: c.X, Y: c.Y, Display: bench.Display, Workshop: bench.ID, Started: now(), Used: map[string]int{}}
+
 			d.Projects[p.ID] = p
 			if restingPlace(k) {
 				f.Preferences["den-project/"+h.ID] = []string{p.ID}
@@ -484,7 +492,7 @@ func (h *Host) world(c Command) (any, error) {
 			l.Toy = p.ID
 			f.Preferences["den-project/"+h.ID] = []string{p.ID}
 		case "share-rest":
-			if !project || p.Owner != f.ID || !restingPlace(p.Kind) {
+			if !project || p.Owner != f.ID || !(restingPlace(p.Kind) || p.Kind == "workbench") {
 				return errors.New("select an owned resting place")
 			}
 			p.Shared = c.Reserve
@@ -493,7 +501,15 @@ func (h *Host) world(c Command) (any, error) {
 			return errors.New("unknown world action")
 		}
 		if err != nil {
+			if c.Value == "pixel-request" {
+				// Retain the diagnostic even when a manual request could not start.
+				result = pixelStatus(d)
+				return nil
+			}
 			return err
+		}
+		if c.Value == "pixel-request" {
+			result = pixelStatus(d)
 		}
 		f.setLife(l)
 		if !stateFits(d.Config, f) {
@@ -650,8 +666,14 @@ func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) er
 		releasePartner(d, f.ID, l.Partner, l.Session)
 	}
 	returnHouse, returnState := t.House, t.State
-	if returnHouse != "" && !houseAccess(d.Projects[returnHouse], f.ID) {
+	if returnHouse != "" && !houseAccess(d.Projects[returnHouse], f.ID) &&
+		!(kind == "eat" && t.Shared && d.HouseOccupants[f.ID] == returnHouse && canVisit(d, *f, d.Projects[returnHouse]) == nil) {
 		return errors.New("object belongs to another household")
+	}
+	if returnHouse != "" {
+		p := d.Projects[returnHouse]
+		t.X, t.Y, t.Display = p.X, p.Y, p.Display
+		logHouse(d, returnHouse, f.ID, "retrieved", t.Name)
 	}
 	t.Actor, t.State, t.House, t.Touched = f.ID, "reserved", "", now()
 	d.Objects[t.ID] = t
@@ -700,6 +722,7 @@ func storePossession(d *Durable, f *Familiar, t Toy) error {
 		}
 	}
 	t.Owner, t.Host, t.State, t.Actor, t.Shared = f.ID, "", "stored", "", false
+	t.House, t.Display = "", ""
 	t.Hidden, t.Locked = false, false
 	setInventory(f, append(items, t))
 	if !stateFits(d.Config, *f) {
@@ -712,10 +735,16 @@ func storePossession(d *Durable, f *Familiar, t Toy) error {
 func transferObject(d *Durable, host string, f *Familiar, c Command) error {
 	if c.Value == "give" {
 		t := d.Objects[c.Other].normal(host)
-		if t.ID == "" || t.Actor != "" || t.Locked || t.House != "" || t.State == "buried" || (t.Owner != "" && t.Owner != f.ID) {
+		if t.ID == "" || t.Actor != "" || t.Locked || t.House != "" && (t.State != "stored" || !houseAccess(d.Projects[t.House], f.ID)) || t.State == "buried" || (t.Owner != "" && t.Owner != f.ID) {
 			return errors.New("object is unavailable")
 		}
-		return storePossession(d, f, t)
+		if e := storePossession(d, f, t); e != nil {
+			return e
+		}
+		if t.House != "" {
+			logHouse(d, t.House, f.ID, "retrieved", t.Name)
+		}
+		return nil
 	}
 	items := inventory(*f)
 	for i, t := range items {

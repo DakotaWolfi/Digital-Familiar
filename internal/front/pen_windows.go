@@ -9,6 +9,12 @@ import (
 
 func desktopArea(r rect) area { return area{float64(r.L), float64(r.T), float64(r.R), float64(r.B)} }
 func (d *desk) mode() string {
+	if d.local.Desktop != nil && d.local.Desktop.Mode == "pen" {
+		mode := d.settings.presentation.mode(time.Now().Unix(), d.settings.Companions, d.settings.Quiet)
+		if mode == "free" {
+			return "pen"
+		}
+	}
 	return d.settings.presentation.mode(time.Now().Unix(), d.settings.Companions, d.settings.Quiet)
 }
 func (d *desk) updatePen() {
@@ -56,18 +62,19 @@ func (d *desk) updatePen() {
 	}
 }
 func (d *desk) areas() []area {
+	a, _ := d.habitat("")
+	return a
+}
+
+func (d *desk) habitat(fid string) ([]area, []string) {
 	if d.mode() == "pen" && d.pen != 0 {
 		var rc rect
 		var p point
 		if api(user, "GetClientRect", d.pen, ptr(&rc)) != 0 && api(user, "ClientToScreen", d.pen, ptr(&p)) != 0 && rc.R > 0 && rc.B > 0 {
-			return []area{{float64(p.X), float64(p.Y), float64(p.X + rc.R), float64(p.Y + rc.B)}}
+			return []area{{float64(p.X), float64(p.Y), float64(p.X + rc.R), float64(p.Y + rc.B)}}, []string{""}
 		}
 	}
-	out := make([]area, 0, len(d.monitors))
-	for _, r := range d.monitors {
-		out = append(out, desktopArea(r))
-	}
-	return out
+	return habitatScreens(d.displays, d.local.Desktop, fid)
 }
 func (d *desk) togglePet(fid string) {
 	if d.settings.HiddenFamiliars == nil {
