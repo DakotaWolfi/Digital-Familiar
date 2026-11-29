@@ -2,7 +2,7 @@
 
 ## v0.4.4
 
-Use **About → Check for updates** or replace the binary while retaining the same private runtime directory. New learned preferences use the existing per-familiar state and leave its identity and possessions intact. On Sway, run `familiar companion --show --backend wayland` from the desktop session. On Android confirm the published certificate against your installed copy before attempting the update.
+Use **About → Check for updates** or replace the binary while retaining the same private runtime directory. New learned preferences use the existing per-familiar state and leave its identity and possessions intact. On Sway, run `familiar companion --show --backend wayland` from the desktop session. The public Android v0.4.4 certificate differs from the v0.4.3 certificate. Move residents to a trusted paired host and settle pending migrations before replacing the empty phone app. Pair the fresh installation before moving residents back. [Android signing and safe replacement](android-signing.md)
 
 ## v0.4.3
 
