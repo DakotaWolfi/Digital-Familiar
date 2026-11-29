@@ -148,6 +148,10 @@ def main():
         expect(page.locator("html")).to_have_attribute("data-theme","dark")
         page.locator("#theme-choice").select_option("light")
         expect(page.locator("html")).to_have_attribute("data-theme","light")
+        assert page.locator("#refresh").evaluate("""el => {
+            const s=getComputedStyle(el);
+            return s.color==='rgb(33, 54, 51)'&&s.backgroundColor==='rgb(255, 255, 255)';
+        }""")
         second=page.context.new_page()
         second.goto(page.url)
         expect(second.locator("html")).to_have_attribute("data-theme","light")

@@ -73,6 +73,7 @@ function paintInterior(h){
  }
  const occupants=h.Occupants||[];
  for(const [id,el] of occupantNodes){if(!occupants.some(f=>f.ID===id)){el.remove();occupantNodes.delete(id)}}
+ const groups={};
  for(const f of occupants){
   const at=h.OccupantPositions?.find(p=>p.ID===f.ID)?.At||{Room:'playroom',X:500,Y:810};
   let el=occupantNodes.get(f.ID);
@@ -80,9 +81,12 @@ function paintInterior(h){
    el=node('div',undefined,'house-activity');el.dataset.resident=f.ID;
    const cv=node('canvas');cv.width=cv.height=48;el.append(cv,node('span'));occupantNodes.set(f.ID,el);
   }
+  const line=groups[at.Room]||0;
+  groups[at.Room]=line+1;
+  const displayAt={...at,X:180+(line%4)*210,Y:730-(Math.floor(line/4)%3)*230};
   const floor=rooms[at.Room]||rooms.playroom,roomChanged=el.parentNode&&el.parentNode!==floor;
   const from=roomChanged?el.getBoundingClientRect():null;
-  el.lastChild.textContent=f.Name;el.title=f.Name+' · '+tr(f.Activity);putInterior(el,at);
+  el.lastChild.textContent=f.Name;el.title=f.Name+' · '+tr(f.Activity);putInterior(el,displayAt);
   if(el.parentNode!==floor)floor.append(el);
   if(from&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
    const to=el.getBoundingClientRect();
@@ -221,7 +225,7 @@ async function loadHouse(fill=false){
  $('house-wear-step').hidden=h.Wear.Speed!==1200;
  $('house-improve').disabled=!!plan;$('house-help').disabled=!plan;$('house-cancel-improvement').disabled=!plan;
  chooseOptions($('house-plan'),(h.Plans||[]).map(p=>[p.Name,tr(p.Name)+' · '+Object.entries(p.Materials).map(([k,n])=>n+' × '+tr(k)).join(', ')]));
- $('house-usage').textContent=tr('Storage')+' · '+itemsInside().length+'/'+h.Interior.Storage;
+ $('house-usage').textContent=itemsInside().length+'/'+h.Interior.Storage;
  const view={Recipes:h.Recipes,Objects:h.Depot,Projects:h.DestinationHouses};
  currentWorld=view;
  houseRecipes=h.Recipes||{};

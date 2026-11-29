@@ -166,12 +166,27 @@ window.drawWorldObject=function(c,t,x,y,ticks){
   if(wear.equipment<=80&&t.Kind==='workbench')box(-3,-6,6,2,'#493d32');
   c.restore();return;
  }
+ if(['cookie','biscuit','fruit','moonberry','food bowl','treat'].includes(t.Kind)){
+  const shades={cookie:'#cc9455',biscuit:'#e9bd83',fruit:'#e58368',moonberry:'#ba8edc','food bowl':'#89bbb2',treat:'#d99c7c'};
+  c.fillStyle=shades[t.Kind];
+  if(t.Kind==='food bowl'){
+   c.fillRect(-10,-4,20,3);c.fillRect(-8,-1,16,7);c.fillStyle='#4e715e';c.fillRect(-7,-3,14,3);
+  }else{
+   c.fillRect(-6,-6,12,13);c.fillRect(-8,-3,16,7);
+   c.fillStyle=t.Kind==='fruit'?'#a5cf9d':'#8a552d';
+   if(t.Kind==='fruit'){c.fillRect(-1,-9,5,3)}else{c.fillRect(-4,-3,2,2);c.fillRect(2,-1,2,2);c.fillRect(-1,3,2,2)}
+  }
+  c.restore();return;
+ }
  if(['chest','shelf','bench'].includes(t.Kind)){
   c.fillStyle='#b88c66';c.fillRect(-10,-6,20,13);c.fillStyle='#746153';c.fillRect(-10,-1,20,2);
   c.fillStyle='#e0bb7b';c.fillRect(-2,-2,4,4);c.restore();return;
  }
  const shades={wood:'#ab815c',stone:'#8b938f',metal:'#9d9da5',board:'#679c75',crystal:'#976ab4',unknown:'#8a756f',decoration:'#dd9674',led:'#70d595',radio:'#817782',robot:'#a8a693',sign:'#91caa0',circuit:'#6f9f75'};
- if(!shades[t.Kind]){c.restore();return drawToy(c,t,x,y)}
+ if(!shades[t.Kind]){
+  if(['ball','component','puzzle','cushion'].includes(t.Kind)){c.restore();return drawToy(c,t,x,y)}
+  c.fillStyle='#859e90';c.fillRect(-7,-6,14,12);c.fillStyle='#c3d3aa';c.fillRect(-4,-5,8,3);c.restore();return;
+ }
  c.fillStyle=shades[t.Kind];
  if(['crystal','led','sign'].includes(t.Kind)){
   c.beginPath();c.moveTo(-6,0);c.lineTo(0,-9);c.lineTo(7,0);c.lineTo(0,8);c.fill();
