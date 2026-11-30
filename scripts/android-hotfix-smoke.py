@@ -55,8 +55,18 @@ def run(old_apk, new_apk, binary):
         replacement.api("identity-activate", Text="activate " + original.id)
         assert replacement.api("config") == saved_config
         assert any(p["ID"] == project["ID"] for p in replacement.api("world", Value="list")["Projects"])
-        until("restored Android callback", lambda: replacement.api("test-connection", ID=desktop.id, Target=gateway))
-        assert desktop.api("return-home", ID=traveller)["Ready"]
+        until("restored Android outbound route", lambda: replacement.api("test-connection", ID=desktop.id, Target=gateway))
+
+        def home_ready():
+            options = desktop.api("destinations", ID=traveller)
+            entry = next((d for d in options if d["Host"]["ID"] == original.id), None)
+            if not entry or not entry["Available"]:
+                raise RuntimeError(entry or "The new Android callback has not been registered")
+            return True
+
+        until("desktop can reach the restored Android host", home_ready)
+        report = desktop.api("return-home", ID=traveller)
+        assert report["Ready"], report
         returned = replacement.api("get", ID=traveller)
         assert returned["Home"] == original.id and returned["Epoch"] > state["Epoch"]
         assert returned["Memories"][:len(state["Memories"])] == state["Memories"]
