@@ -2,7 +2,7 @@
 
 ## v0.4.7
 
-Keep the existing state directory on Windows or Linux. Update the home and participating hosts before starting Global Travel. Ordinary local migration remains available on mixed v0.4.6 and v0.4.7 installations. Settle external trips and local journals before a downgrade or private host backup. Compare Android signer fingerprints before any replacement. If the signer changes, evacuate the old host and export a private encrypted checkpoint with v0.4.6 or newer before uninstalling. [Global Travel guide](global-travel.md)
+Keep the existing state directory on Windows or Linux. Update the home and participating hosts before starting Global Travel. Ordinary local migration remains available on mixed v0.4.6 and v0.4.7 installations. Settle external trips and local journals before a downgrade or private host backup. The public Android signer changed from v0.4.6, so the public APK requires replacement. Evacuate all residents to a trusted host, settle transfers and export the v0.4.6 encrypted empty-host checkpoint before uninstalling. Restore it in the fresh app before enrollment to retain the original phone identity and local world. Keep the original app until the checkpoint and the required paired recovery witness are available. [Global Travel guide](global-travel.md)
 
 ## v0.4.6
 

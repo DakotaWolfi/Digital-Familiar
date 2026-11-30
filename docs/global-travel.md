@@ -43,3 +43,18 @@ Keep the same private Windows or Linux state directory. For Android compare the 
 Check **Global Travel Hub** for enrollment, last connection, journal count, checkpoint revision and guest activity. Destination availability requires a recent heartbeat, capacity and the household’s permission. Recovery can fail safely if an alternate shares the same portal account but lacks the household’s private state. Pair hosts locally before enrolling. Credentials and checkpoint contents are excluded from exported host diagnostics.
 
 [Protocol and deployment](https://github.com/DakotaWolfi/Digital-Familiar/tree/travel-portal/docs) · [Upgrade guide](upgrade.md)
+
+## Verification
+
+| Environment | Checks |
+| --- | --- |
+| Local PHP 8.4.27 and MySQL Community Server 8.4.13 | Registration and scoped directory, HTTP authorization and CSRF, private-file access, concurrent recall and return receipt replay, expiry fencing, graceful surrender, offline return custody, restoration of an active backup into a disposable schema, recovery hold, retention and revocation. |
+| Local Go hosts using HTTPS and the same PHP/MySQL portal | Two households, source restart after a lost departure response, guest privacy and a permitted keepsake, acknowledged checkpoints, guest shutdown while home was offline, hub outage with a local resident, forced destination stop, fenced expiry, lost return decision and exactly one recovered resident. |
+| Hosted Windows x64, Linux x64, native Linux ARM64 and Android API 35 emulator | Go race and platform regression suites, native Windows and simulated Sway companions, local migration and Android/Windows round trips, plus the standalone portal integration job. |
+| Public packages | Windows, Linux and Android archives matched the published SHA-256 manifest. The published Linux x64 upgrade and rollback preserved three familiar UUIDs, their ownership epochs, the host ID and durable records. ARM64 Linux and Android runtime binaries reported v0.4.7 under QEMU. |
+
+Chromium verified the portal login and administration controls at 390 × 810 and 640 × 480. The Plesk installation and physical devices await acceptance. The Git deployment change only updates the website branch. The tests used disposable databases and synthetic household state.
+
+[Application CI](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46417032855) · [Portal CI](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46416828606) · [Release packages](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.7)
+
+The published Android APK uses a fallback certificate different from the v0.4.6 public release. The v0.4.7 certificate SHA-256 is `97fb97290a548fddb83ab4c4b1c7c23631b4a13f50e6082f32294da31d12372d`. Preserve the v0.4.6 host’s encrypted checkpoint before replacing its APK.
