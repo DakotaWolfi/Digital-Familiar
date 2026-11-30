@@ -341,6 +341,7 @@ func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 		if p, ok := d.Projects[l.Toy]; ok && hasRestSpace(d, p, f.ID) {
 			if isHouse(p) && enterHouse(d, *f, p) == nil {
 				logHouse(d, p.ID, f.ID, "rested", "")
+				l.Energy = boundNeed(l.Energy + benefitsFor(p, condition(p).Level).Recovery)
 			}
 			d.Positions[f.ID] = [2]int{p.X, p.Y}
 			learn(l, "rest/"+p.Kind, 1)

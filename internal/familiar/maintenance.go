@@ -111,10 +111,10 @@ func canMaintain(d *Durable, p Project, f Familiar) bool {
 		return true
 	}
 	switch houseSettings(p).Maintenance {
-	case "local":
+	case "local", "":
 		return true
 	case "friends":
-		return f.Relationships[p.Owner] >= 10
+		return houseFriend(d, f, p)
 	case "owner":
 		return false
 	default:

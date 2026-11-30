@@ -30,6 +30,11 @@ type Recipe struct {
 	Workshop bool
 }
 type Project struct {
+	Appearance     *BuildingAppearance `json:",omitempty"`
+	OwnerName      string              `json:",omitempty"`
+	VisitorFriends []string            `json:",omitempty"`
+	Variant        int                 `json:",omitempty"`
+
 	Contributions               map[string]int    `json:",omitempty"`
 	Deferred                    *HouseImprovement `json:",omitempty"`
 	RepairAfter                 int64             `json:",omitempty"`
@@ -275,6 +280,7 @@ func (h *Host) worldView(fid string) WorldView {
 				p.OwnerLabel = "Community"
 			}
 			p.Texture = tileTexture(p)
+			p.Appearance = buildingAppearance(d, p)
 			if isHouse(p) {
 				view.Maintenance[p.ID] = maintenanceStatus(d, p)
 			}
@@ -318,7 +324,12 @@ func displayObjects(d *Durable, host string) []Toy {
 		if p.Condition != nil {
 			wear = copyState(p.Condition.Parts)
 		}
-		out = append(out, Toy{Condition: wear, HomeProject: p.Improvement != nil, ID: p.ID, Display: p.Display, Kind: p.Kind, Name: p.Name, Host: host, Owner: p.Owner, Texture: tileTexture(p), OwnerLabel: ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter"), Shared: p.Shared || p.Kind == "shelter",
+		appearance := buildingAppearance(d, p)
+		title := p.Name
+		if appearance != nil {
+			title = appearance.Title
+		}
+		out = append(out, Toy{Building: appearance, Condition: wear, HomeProject: p.Improvement != nil, ID: p.ID, Display: p.Display, Kind: p.Kind, Name: title, Host: host, Owner: p.Owner, Texture: tileTexture(p), OwnerLabel: ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter"), Shared: p.Shared || p.Kind == "shelter",
 			X: p.X, Y: p.Y, State: "incorporated", Hidden: p.Hidden, Locked: p.Locked, Structure: true, IsHouse: isHouse(p), Progress: progress, Created: p.Started})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -411,7 +422,7 @@ func (h *Host) world(c Command) (any, error) {
 			v.HideObjects = c.Reserve
 			d.Clutter = &v
 			return nil
-		case "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
+		case "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-appearance", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
 			v, e := houseCommand(d, c, h.ID)
 			result = v
 			return e
@@ -559,6 +570,7 @@ func (h *Host) world(c Command) (any, error) {
 			}
 			p = Project{ID: id(), Kind: k, Name: r.Name, Host: h.ID, Owner: f.ID, Shared: communal(Project{Kind: k}), X: c.X, Y: c.Y, Display: bench.Display, Workshop: bench.ID, Started: now(), Used: map[string]int{}}
 
+			initializeBuilding(d, &p, f)
 			d.Projects[p.ID] = p
 			if restingPlace(k) {
 				f.Preferences["den-project/"+h.ID] = []string{p.ID}

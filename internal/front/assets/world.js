@@ -42,10 +42,10 @@ async function workspace(fill=false){
  worldData=data;
  const {Projects,Objects,Inventory,Recipes,Settings}=worldData;
  const all=[...(Objects||[]).filter(o=>!o.House||focus&&o.Owner===focus),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
- chooseOptions($('worlditems'),all.map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
+ chooseOptions($('worlditems'),all.map(t=>[t.ID,buildingName(t)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
  if(pendingObject&&all.some(t=>t.ID===pendingObject)){ $('worlditems').value=pendingObject;pendingObject=null;$('worlditems').onchange();}
  chooseOptions($('inventory'),(Inventory||[]).map(t=>[t.ID,t.Name]));
- chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,tr(p.Name)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
+ chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,buildingName(p)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
  chooseOptions($('recipe'),Object.entries(buildNames).map(([k,n])=>[k,n]));
  if($('fetchplayers')){
   const past=new Set([...$('fetchplayers').selectedOptions].map(o=>o.value));
@@ -76,7 +76,7 @@ function setBuildInfo(){
  const r=worldData?.Recipes?.[$('recipe').value];
  const recipe=p?worldData.Recipes[p.Kind]:r;
  const lines=[];
- if(p)lines.push(tr(p.Name)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):recipe.Stages[p.Stage]?.Name||'finishing')+' · '+p.X+', '+p.Y);
+ if(p)lines.push(buildingName(p)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):recipe.Stages[p.Stage]?.Name||'finishing')+' · '+p.X+', '+p.Y);
  if(recipe){
   if(recipe.Workshop)lines.push('Requires a completed electronics workbench.');
   recipe.Stages.forEach((stage,i)=>{
@@ -142,7 +142,7 @@ wire('worldinspect',async()=>{
   $('worldoutput').textContent='The familiar will approach and examine the object.';
  }else{
   const t=[...(worldData?.Projects||[]),...(worldData?.Objects||[])].find(t=>t.ID===item);
-  $('worldoutput').textContent=t.Name+' · '+(t.State||'structure')+' · '+(t.Material||'virtual item')+' · '+t.X+', '+t.Y;
+  $('worldoutput').textContent=buildingName(t)+' · '+(t.State||'structure')+' · '+(t.Material||'virtual item')+' · '+t.X+', '+t.Y;
  }
 });
 wire('worldsupply',()=>worldAction('place',{Name:$('supplykind').value,...pos()}));
@@ -182,6 +182,13 @@ setInterval(()=>{
 },3300);
 window.drawWorldObject=function(c,t,x,y,ticks){
  if(t.Hidden||t.State==='stored'||t.State==='carried'||t.State==='buried')return;
+ const building=buildingSprite(t);
+ if(building){
+  c.save();c.imageSmoothingEnabled=false;c.drawImage(building,x-22,y-33,44,44);
+  if(typeof pixelArt==='function'&&t.Texture)pixelArt(c,t,x-8,y-6,12);
+  if(t.Progress<100){c.fillStyle='#465649';c.fillRect(x-14,y+10,28,3);c.fillStyle='#a9cd92';c.fillRect(x-14,y+10,28*t.Progress/100,3);}
+  c.restore();return;
+ }
  if(typeof pixelArt==='function'&&pixelArt(c,t,x,y,t.Structure?32:16))return;
  c.save();c.translate(x,y);
  if(t.Structure){
@@ -261,8 +268,8 @@ function renderWorldMap(){
   }
   window.drawWorldObject?.(c,t,x,y,performance.now());
   const labelMode=$('ownerlabels')?.value;
-  if(t.OwnerLabel&&(labelMode==='always'||labelMode==='selected'&&t.ID===$('worlditems').value||labelMode==='hover'&&t.ID===mapHover)){
-   c.font='12px system-ui';const label=t.OwnerLabel.slice(0,54),lw=Math.min(w-6,c.measureText(label).width+10),lx=Math.max(3,Math.min(w-lw-3,x-lw/2)),ly=Math.max(3,Math.min(h-19,y+14));
+  if((t.Structure&&t.Appearance||t.OwnerLabel)&&(labelMode==='always'||labelMode==='selected'&&t.ID===$('worlditems').value||labelMode==='hover'&&t.ID===mapHover)){
+   c.font='12px system-ui';const label=(t.Structure&&t.Appearance?buildingName(t):t.OwnerLabel).slice(0,54),lw=Math.min(w-6,c.measureText(label).width+10),lx=Math.max(3,Math.min(w-lw-3,x-lw/2)),ly=Math.max(3,Math.min(h-19,y+14));
    c.fillStyle='#eff7e9';c.fillRect(lx,ly,lw,16);c.fillStyle='#284339';c.fillText(label,lx+5,ly+12,lw-10);
   }
  }
@@ -292,3 +299,25 @@ mapCanvas.onpointerup=async()=>{
 mapCanvas.onpointercancel=()=>{mapDrag=null;renderWorldMap()};
 
 addEventListener('familiar-theme',()=>{if($('worldview').open)renderWorldMap()});
+
+const buildingImages=new Map();
+function buildingName(p){
+ const a=p?.Building||p?.Appearance;
+ if(!a?.Type)return tr(p?.Name||'');
+ const type=tr(a.Type);
+ if(a.CustomName)return a.CustomName+' · '+type;
+ return a.OwnerName?(uiLanguage==='de'?type+' von '+a.OwnerName:a.OwnerName+'’s '+type):type;
+}
+function buildingSprite(t){
+ const a=t.Building||t.Appearance;
+ if(!a?.Type)return null;
+ const src='/building.png?'+new URLSearchParams({kind:t.Kind,tier:a.Tier,variant:a.Variant});
+ if(!buildingImages.has(src)){
+  const image=new Image();image.src=src;
+  image.onload=()=>{if($('worldview').open)renderWorldMap()};
+  if(buildingImages.size>=96)buildingImages.delete(buildingImages.keys().next().value);
+  buildingImages.set(src,image);
+ }
+ const image=buildingImages.get(src);
+ return image.complete&&image.naturalWidth?image:null;
+}

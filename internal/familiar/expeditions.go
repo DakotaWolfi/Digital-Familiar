@@ -18,19 +18,23 @@ const (
 )
 
 type TravelSettings struct {
+	Social, Explore, AcceptLeisure                                      bool `json:",omitempty"`
 	Enabled, Paused, Resources, Accept, AllowUnknownBattery, AutoReturn bool
 	MaximumVisitors, MinimumBattery, DurationMinutes, CooldownSeconds   int
 	Allowed                                                             []string
 }
 type PersonalTravel struct {
+	Social, Explore    bool `json:",omitempty"`
 	Enabled, Resources bool
 	Allowed            []string
 }
 type VisitorSummary struct {
+	Leisure                           bool `json:",omitempty"`
 	Accept                            bool
 	Visitors, Maximum, MinimumBattery int
 }
 type Expedition struct {
+	Kind, Friend                                             string `json:",omitempty"`
 	Origin, Destination, Project, Motivation, Phase, Blocked string
 	Need, Collected                                          map[string]int
 	Started, ReturnAt, RetryAt, Completed                    int64
@@ -169,7 +173,7 @@ func suppliesAdvertised(offers []ResourceOffer, need map[string]int) bool {
 
 func visitorSummary(d *Durable) VisitorSummary {
 	v := travelSettings(d)
-	return VisitorSummary{v.Accept && !v.Paused, visitorCount(d, ""), v.MaximumVisitors, v.MinimumBattery}
+	return VisitorSummary{Accept: v.Accept && !v.Paused, Leisure: v.AcceptLeisure, Visitors: visitorCount(d, ""), Maximum: v.MaximumVisitors, MinimumBattery: v.MinimumBattery}
 }
 
 func travelAdmit(d *Durable, hw Hardware, fid, reason string) error {
@@ -192,8 +196,8 @@ func travelAdmit(d *Durable, hw Hardware, fid, reason string) error {
 		return errors.New("destination hardware readings are unavailable")
 	}
 	for _, stage := range d.Staged {
-		if stage.Familiar.ID == fid && stage.Reason == expeditionDeparture && !suppliesAdvertised(visitorResources(d, fid), tripOf(stage.Familiar).Need) {
-			return errors.New("required virtual supplies are unavailable")
+		if stage.Familiar.ID == fid && stage.Reason == expeditionDeparture && !expeditionAvailable(d, stage.Familiar) {
+			return errors.New("destination opportunity is no longer available")
 		}
 	}
 	portable := d.Config.Role == "portable" || d.Config.Role == "collar" || hw.BatteryPercent >= 0
@@ -219,7 +223,7 @@ func specialisedLighting(d *Durable, p Project, f Familiar) bool {
 
 func expeditionPlan(d *Durable, f Familiar, host string) Expedition {
 	t, personal := travelSettings(d), personalTravel(f)
-	if !t.Enabled || t.Paused || !t.Resources || !personal.Enabled || !personal.Resources || len(d.Trips) != 0 || len(d.Residents) < 2 || worldSettings(d).Paused || !worldSettings(d).Autonomous ||
+	if !t.Enabled || t.Paused || !personal.Enabled || len(d.Trips) != 0 || len(d.Residents) < 2 || worldSettings(d).Paused || !worldSettings(d).Autonomous ||
 		d.Draining || d.UpdateLocked || d.Work[f.ID].Kind != "" || f.life().Session != "" || f.life().Energy < 38 || tripOf(f).RetryAt > now() {
 		return Expedition{}
 	}
@@ -229,6 +233,7 @@ func expeditionPlan(d *Durable, f Familiar, host string) Expedition {
 		}
 	}
 	var result Expedition
+	busyAtHome := false
 	for _, p := range d.Projects {
 		if p.Owner != f.ID || !isHouse(p) {
 			continue
@@ -236,7 +241,8 @@ func expeditionPlan(d *Durable, f Familiar, host string) Expedition {
 		if _, condition := worstRepair(d, p); condition < wearSettings(d).Urgent {
 			return Expedition{}
 		}
-		if p.Improvement == nil || p.Improvement.Goal != "lighting" {
+		busyAtHome = busyAtHome || p.Improvement != nil
+		if !t.Resources || !personal.Resources || p.Improvement == nil || p.Improvement.Goal != "lighting" {
 			continue
 		}
 		need := remainingImprovement(d, p)
@@ -254,21 +260,85 @@ func expeditionPlan(d *Durable, f Familiar, host string) Expedition {
 			result = Expedition{Origin: host, Project: p.ID, Motivation: "Collect lighting supplies", Phase: "Planned", Need: map[string]int{"led chip": 1}}
 		}
 	}
+	if result.Project != "" || busyAtHome || f.life().Energy < 55 || contains([]string{"resting", "sleeping", "eating"}, f.Schedule.Activity) {
+		return result
+	}
+	for _, p := range d.Projects {
+		if p.Owner == f.ID && p.Finished == 0 && !p.Paused {
+			return Expedition{}
+		}
+	}
+	if t.Social && personal.Social && leisureDue(f, "social") {
+		return Expedition{Kind: "social", Origin: host, Phase: "Planned", Motivation: "Visit a friend"}
+	}
+	if t.Explore && personal.Explore && leisureDue(f, "explore") {
+		return Expedition{Kind: "explore", Origin: host, Phase: "Planned", Motivation: "Explore a trusted habitat"}
+	}
 	return result
 }
 
-func readyToDepart(d *Durable, f Familiar, trip Expedition) bool {
-	if plan := expeditionPlan(d, f, trip.Origin); plan.Project != trip.Project || len(plan.Need) == 0 {
+func leisureDue(f Familiar, kind string) bool {
+	// One stable opportunity per half-hour. Personality changes the odds,
+	// without turning the runtime's 15-second retry into another lottery draw.
+	interest := "explore"
+	if kind == "social" {
+		interest = "social"
+	}
+	odds := 1 + min(4, max(0, taste(f, interest))/12)
+	return seedOf(f.ID+"/visit/"+kind, now()/1800)%100 < uint32(odds)
+}
+
+func hasExpeditionPlan(trip Expedition) bool { return trip.Project != "" || trip.Kind != "" }
+
+func departurePolicy(d *Durable, f Familiar, trip Expedition) bool {
+	cfg, personal := travelSettings(d), personalTravel(f)
+	if !cfg.Enabled || cfg.Paused || !personal.Enabled || worldSettings(d).Paused || !allowedDestination(cfg.Allowed, trip.Destination) || !allowedDestination(personal.Allowed, trip.Destination) {
 		return false
 	}
-	return allowedDestination(travelSettings(d).Allowed, trip.Destination) && allowedDestination(personalTravel(f).Allowed, trip.Destination)
+	switch trip.Kind {
+	case "social":
+		return cfg.Social && personal.Social
+	case "explore":
+		return cfg.Explore && personal.Explore
+	default:
+		return cfg.Resources && personal.Resources
+	}
+}
+
+func readyToDepart(d *Durable, f Familiar, trip Expedition) bool {
+	plan := expeditionPlan(d, f, trip.Origin)
+	return hasExpeditionPlan(plan) && plan.Kind == trip.Kind && plan.Project == trip.Project && departurePolicy(d, f, trip)
+}
+
+func expeditionAvailable(d *Durable, f Familiar) bool {
+	trip := tripOf(f)
+	switch trip.Kind {
+	case "social":
+		friend := d.Residents[trip.Friend]
+		return len(trip.Need) == 0 && travelSettings(d).AcceptLeisure && friend.ID != "" && f.Relationships[friend.ID] >= 10 && friend.Relationships[f.ID] >= 10
+	case "explore":
+		return len(trip.Need) == 0 && travelSettings(d).AcceptLeisure
+	case "":
+		return len(trip.Need) == 1 && trip.Need["led chip"] == 1 && suppliesAdvertised(visitorResources(d, f.ID), trip.Need)
+	default:
+		return false
+	}
+}
+
+func visitFriend(f Familiar, dest Summary) string {
+	for _, friend := range dest.Residents {
+		if f.Relationships[friend.ID] >= 10 {
+			return friend.ID
+		}
+	}
+	return ""
 }
 
 func (h *Host) advanceExpeditions(ctx context.Context) {
 	var targets []string
 	h.DB.view(func(d *Durable) {
 		for _, f := range d.Residents {
-			if trip := tripOf(f); trip.Phase == "Visiting" || (expeditionPlan(d, f, h.ID).Project != "") {
+			if trip := tripOf(f); trip.Phase == "Visiting" || hasExpeditionPlan(expeditionPlan(d, f, h.ID)) {
 				targets = append(targets, f.ID)
 			}
 		}
@@ -305,17 +375,32 @@ func (h *Host) expeditionStep(ctx context.Context, fid string) {
 
 	var cfg TravelSettings
 	h.DB.view(func(d *Durable) { cfg, trip = travelSettings(d), expeditionPlan(d, f, h.ID) })
-	if trip.Project == "" {
+	if !hasExpeditionPlan(trip) {
 		return
 	}
 	fleet := h.Fleet(ctx)
 	reason := "No trusted host has the required resource"
+	if trip.Kind != "" {
+		reason = "No eligible leisure destination"
+	}
 	for _, dest := range fleet.Online {
 		if dest.Host.ID == h.ID || dest.Travel == nil || !allowedDestination(cfg.Allowed, dest.Host.ID) || !allowedDestination(personalTravel(f).Allowed, dest.Host.ID) {
 			continue
 		}
-		if !suppliesAdvertised(dest.HabitatResources, trip.Need) {
-			continue
+		switch trip.Kind {
+		case "social":
+			trip.Friend = visitFriend(f, dest)
+			if !dest.Travel.Leisure || trip.Friend == "" {
+				continue
+			}
+		case "explore":
+			if !dest.Travel.Leisure {
+				continue
+			}
+		default:
+			if !suppliesAdvertised(dest.HabitatResources, trip.Need) {
+				continue
+			}
 		}
 		if !dest.ReturnPath || !dest.Travel.Accept {
 			reason = "Destination is closed to autonomous visitors"
@@ -334,7 +419,11 @@ func (h *Host) expeditionStep(ctx context.Context, fid string) {
 		}
 		break
 	}
-	h.expeditionBlocked(fid, trip, reason, 45)
+	delay := int64(45)
+	if trip.Kind != "" {
+		delay = 600
+	}
+	h.expeditionBlocked(fid, trip, reason, delay)
 }
 
 func (h *Host) expeditionBlocked(fid string, trip Expedition, why string, delay int64) {
@@ -359,8 +448,13 @@ func tripSatisfied(trip Expedition) bool {
 
 func planExpeditionSearch(d *Durable, f *Familiar, l *Life, host string) bool {
 	trip := tripOf(*f)
-	if trip.Phase != "Visiting" || host != trip.Destination || now() >= trip.ReturnAt || tripSatisfied(trip) || !worldSettings(d).Autonomous || worldSettings(d).Discovery == 0 ||
-		worldSettings(d).Carry == 0 || l.Energy < 32 || l.Cooldown["expedition search"] > now() {
+	if trip.Phase != "Visiting" || trip.Destination != host || now() >= trip.ReturnAt || !worldSettings(d).Autonomous || l.Energy < 32 {
+		return false
+	}
+	if trip.Kind != "" {
+		return planLeisureVisit(d, f, l, trip)
+	}
+	if tripSatisfied(trip) || worldSettings(d).Discovery == 0 || worldSettings(d).Carry == 0 || l.Cooldown["expedition search"] > now() {
 		return false
 	}
 	if len(inventory(*f)) >= worldSettings(d).Storage {
@@ -383,6 +477,30 @@ func planExpeditionSearch(d *Durable, f *Familiar, l *Life, host string) bool {
 	writePreference(f, expeditionKey, trip)
 	l.Cooldown["expedition search"] = now() + 45
 	return false
+}
+
+func planLeisureVisit(d *Durable, f *Familiar, l *Life, trip Expedition) bool {
+	const key = "expedition welcome"
+	if l.Cooldown[key] > trip.Started {
+		return false
+	}
+	if trip.Kind == "social" {
+		friend := d.Residents[trip.Friend]
+		if friend.ID == "" || d.Work[friend.ID].Kind != "" || !availableForPair(friend, "greet") {
+			return false
+		}
+		if eventPair(d, f.ID, friend.ID, "greet", "") != nil {
+			return false
+		}
+		*f = d.Residents[f.ID]
+		*l = f.life()
+		f.remember("expedition", "Greeted "+friend.Name+" during a visit.", friend.ID, "private")
+	} else {
+		taskActivity(f, l, "exploring", "explore the visiting habitat", "I am looking around this trusted device.")
+		f.remember("expedition", "Explored "+d.Config.Name+".", trip.Destination, "private")
+	}
+	l.Cooldown[key] = now()
+	return true
 }
 
 func tickExpeditionSearch(d *Durable, f *Familiar, l *Life, w Work, host string) {
@@ -446,11 +564,19 @@ func noteExpeditionArrival(d *Durable, f *Familiar, tx Transfer, host string) {
 	trip := tripOf(*f)
 	if trip.Origin == host && (trip.Phase == "Visiting" || trip.Phase == "Interrupted") {
 		trip.Phase, trip.Blocked, trip.Completed = "Returned", "", now()
-		trip.RetryAt = now() + int64(travelSettings(d).CooldownSeconds)
+		cooldown := travelSettings(d).CooldownSeconds
+		if trip.Kind != "" {
+			cooldown = max(cooldown, 3*3600)
+		}
+		trip.RetryAt = now() + int64(cooldown)
 		delete(d.Trips, f.ID)
 		writePreference(f, expeditionKey, trip)
 		if candidate := copyState(*f); stateFits(d.Config, candidate) {
-			candidate.remember("expedition", "Returned with "+expeditionCargo(trip)+".", trip.Project, "private")
+			if trip.Kind != "" {
+				candidate.remember("expedition", "Returned after a "+trip.Kind+" visit.", trip.Destination, "private")
+			} else {
+				candidate.remember("expedition", "Returned with "+expeditionCargo(trip)+".", trip.Project, "private")
+			}
 			if stateFits(d.Config, candidate) {
 				*f = candidate
 			}

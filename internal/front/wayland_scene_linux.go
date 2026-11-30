@@ -55,13 +55,20 @@ func (p *overlayImage) toy(box image.Rectangle, t familiar.Toy) {
 		n, _ = strconv.Atoi(size)
 		raw = texture
 	}
+	if t.Building != nil {
+		drawBuilding(t, put)
+	}
 	if n >= 4 && n <= 32 && len(raw) == n*n*6 {
 		if data, e := hex.DecodeString(raw); e == nil {
 			k := min(n, 12)
 			for y := 0; y < k; y++ {
 				for x := 0; x < k; x++ {
 					i := 3 * (y*n/k*n + x*n/k)
-					r := image.Rect(w/8+x*(w-w/4)/k, w/8+y*(w-w/4)/k, w/8+(x+1)*(w-w/4)/k, w/8+(y+1)*(w-w/4)/k)
+					startX, startY, extent := w/8, w/8, w-w/4
+					if t.Building != nil {
+						startX, startY, extent = w/4, w/2, max(1, w/4)
+					}
+					r := image.Rect(startX+x*extent/k, startY+y*extent/k, startX+(x+1)*extent/k, startY+(y+1)*extent/k)
 					p.fill(r.Add(box.Min), color.NRGBA{R: data[i], G: data[i+1], B: data[i+2], A: 255})
 				}
 			}
@@ -284,6 +291,9 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 			items = append(items, hitItem{id: v.ID, house: v.IsHouse, box: r})
 		}
 		inputs = append(inputs, runs...)
+		if v.Building != nil && v.Progress == 100 {
+			p.label(box.Min.X, box.Max.Y-4, clampText(v.Building.Title, 24))
+		}
 	}
 	for _, f := range o.summary.Residents {
 		m := o.motions[f.ID]

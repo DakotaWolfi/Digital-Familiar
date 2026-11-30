@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 )
 
@@ -41,8 +42,8 @@ func Open(dir string) (*Store, error) {
 		if e != nil {
 			return nil, e
 		}
-		name, _ := os.Hostname()
-		s.data = Durable{Edition: 2, Version: Protocol, PrivateKey: hex.EncodeToString(key), RealmKey: id() + id(), Token: id() + id(), Config: defaults(name),
+		name, board := initialIdentityFields()
+		s.data = Durable{Edition: 2, Version: Protocol, PrivateKey: hex.EncodeToString(key), RealmKey: id() + id(), Token: id() + id(), Config: initialHostConfig(name, board, runtime.GOOS),
 			Peers: map[string]Peer{}, Residents: map[string]Familiar{}, Out: map[string]Outbox{}, Staged: map[string]Transfer{}, Receipts: map[string]Receipt{}, Seen: map[string]uint64{}, Reservations: map[string]string{}}
 		if e = s.persist(&s.data); e != nil {
 			return nil, e
@@ -52,8 +53,17 @@ func Open(dir string) (*Store, error) {
 	} else if e = json.Unmarshal(b, &s.data); e != nil {
 		return nil, e
 	}
-	k, e := hex.DecodeString(s.data.PrivateKey)
-	if s.data.Version != Protocol || e != nil || len(k) != ed25519.PrivateKeySize || len(s.data.RealmKey) != 64 || len(s.data.Token) != 64 || s.data.Residents == nil || s.data.Out == nil || s.data.Receipts == nil || s.data.Staged == nil || s.data.Peers == nil || s.data.Reservations == nil || s.data.Seen == nil {
+	if s.data.PendingIdentity != nil {
+		if !s.data.BackupHold || !freshForRestore(&s.data) || !validStore(*s.data.PendingIdentity) || s.data.PendingIdentity.PendingIdentity != nil || retirementSafe(s.data.PendingIdentity) != nil {
+			return nil, errors.New("invalid staged identity restore")
+		}
+		next := *s.data.PendingIdentity
+		if e = s.persist(&next); e != nil {
+			return nil, e
+		}
+		s.data = next
+	}
+	if !validStore(s.data) {
 		return nil, errors.New("invalid or unsupported host state")
 	}
 	if s.data.Edition > 2 {
@@ -75,6 +85,9 @@ func Open(dir string) (*Store, error) {
 	}
 	ok = true
 	return s, nil
+}
+func validStore(d Durable) bool {
+	return d.Version == Protocol && validIdentityKey(d.PrivateKey) && len(d.RealmKey) == 64 && len(d.Token) == 64 && d.Residents != nil && d.Out != nil && d.Receipts != nil && d.Staged != nil && d.Peers != nil && d.Reservations != nil && d.Seen != nil
 }
 func (s *Store) Close() error { return s.lock.Close() }
 func (s *Store) persist(d *Durable) error {

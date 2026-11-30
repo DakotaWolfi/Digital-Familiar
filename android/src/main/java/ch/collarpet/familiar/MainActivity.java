@@ -12,6 +12,8 @@ import android.widget.Toast;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.io.File;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import android.os.*;
 import android.webkit.*;
 import android.widget.TextView;
@@ -26,7 +28,36 @@ public final class MainActivity extends Activity {
     private int tries;
     private boolean closed;
     private ValueCallback<Uri[]> selectedImage;
-    private static final int CHOOSE_IMAGE=42;
+    private static final int CHOOSE_DOCUMENT=42, SAVE_PRIVATE_DOCUMENT=43;
+    private byte[] pendingExport;
+
+    private final class PrivateDocuments {
+        @JavascriptInterface public void save(String kind,String json) {
+            if (json == null || json.length() > 3 * 1024 * 1024) return;
+            final String filename;
+            try {
+                JSONObject object=new JSONObject(json);
+                if ("identity".equals(kind) && "digital-familiar:identity-backup:1".equals(object.optString("Format")) &&
+                    object.has("Salt") && object.has("Nonce") && object.has("Data")) filename="familiar-identity.encrypted.json";
+                else if ("retirement".equals(kind) && object.optString("ID").matches("[a-f0-9]{64}") &&
+                    object.optString("Proof").matches("[a-f0-9]{128}")) filename="familiar-host-retirement.json";
+                else return;
+            } catch(Exception invalid) { return; }
+            byte[] data=json.getBytes(StandardCharsets.UTF_8);
+            if (data.length > 3 * 1024 * 1024) return;
+            handler.post(() -> {
+                if (closed || pendingExport!=null) return;
+                pendingExport=data;
+                Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
+                i.putExtra(Intent.EXTRA_TITLE,filename);
+                try { startActivityForResult(i,SAVE_PRIVATE_DOCUMENT); }
+                catch(RuntimeException unavailable) {
+                    pendingExport=null;
+                    notice(Language.text("Android could not open the file picker.","Android konnte die Dateiauswahl nicht öffnen."));
+                }
+            });
+        }
+    }
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -63,12 +94,15 @@ public final class MainActivity extends Activity {
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
+        web.addJavascriptInterface(new PrivateDocuments(),"FamiliarPrivateDocuments");
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams parameters) {
                 if (selectedImage!=null) selectedImage.onReceiveValue(null);
                 selectedImage=cb;
-                Intent document=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
-                try { startActivityForResult(document,CHOOSE_IMAGE); return true; }
+                String[] types=parameters.getAcceptTypes();
+                boolean json=Arrays.stream(types).anyMatch(t -> t.contains("json"));
+                Intent document=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(json ? "*/*" : "image/*");
+                try { startActivityForResult(document,CHOOSE_DOCUMENT); return true; }
                 catch(RuntimeException failure) { selectedImage=null;cb.onReceiveValue(null);return true; }
             }
         });
@@ -142,7 +176,23 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
         if(code==41 && result!=RESULT_OK) cancelInstall();
-        if(code==CHOOSE_IMAGE && selectedImage!=null) {
+        if(code==SAVE_PRIVATE_DOCUMENT) {
+            byte[] dataToSave=pendingExport;
+            pendingExport=null;
+            if(result==RESULT_OK && dataToSave!=null && data!=null && data.getData()!=null && "content".equals(data.getData().getScheme())) {
+                Uri document=data.getData();
+                probe.execute(() -> {
+                    try(OutputStream out=getContentResolver().openOutputStream(document,"wt")) {
+                        if(out==null) throw new java.io.IOException("provider rejected output");
+                        out.write(dataToSave);
+                        handler.post(() -> notice(Language.text("Private document saved.","Privates Dokument gespeichert.")));
+                    } catch(Exception e) {
+                        handler.post(() -> notice(Language.text("Could not save the document.","Das Dokument konnte nicht gespeichert werden.")));
+                    }
+                });
+            }
+        }
+        if(code==CHOOSE_DOCUMENT && selectedImage!=null) {
             selectedImage.onReceiveValue(result==RESULT_OK && data!=null && data.getData()!=null && "content".equals(data.getData().getScheme()) ?
                 new Uri[]{data.getData()} : null);
             selectedImage=null;
@@ -161,7 +211,8 @@ public final class MainActivity extends Activity {
     @Override public void onDestroy() {
         closed=true; handler.removeCallbacksAndMessages(null); probe.shutdownNow();
         if (selectedImage!=null) {selectedImage.onReceiveValue(null);selectedImage=null;}
-        if (web!=null) { setContentView(status); web.destroy(); }
+        pendingExport=null;
+        if (web!=null) { setContentView(status); web.removeJavascriptInterface("FamiliarPrivateDocuments"); web.destroy(); }
         super.onDestroy();
     }
 }

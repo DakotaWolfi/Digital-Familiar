@@ -16,6 +16,9 @@
 <dialog id="interior-menu"><h2 id="item-menu-title">Item actions</h2>
 <div class="actions"><button id="item-inspect">Inspect</button><button id="house-take">Retrieve to desktop</button><button id="house-eat">Eat selected object</button><button id="item-rename">Rename</button><button id="item-store">Store</button><button id="item-give">Give to familiar</button><button id="item-favourite">Mark or unmark favourite</button><button id="item-lock">Lock or unlock position</button><button id="item-use">Use for construction</button><button id="item-recycle">Recycle</button><button id="house-remove-item" class="danger">Delete stored item</button></div>
 <label>Destination room<select id="item-room"></select></label><label>Shelf or chest<select id="item-container"></select></label><div class="actions"><button id="house-arrange">Move</button><button id="item-menu-close">Close</button></div></dialog>
+<section><h2>Exterior and home benefits</h2>
+<img id="house-exterior" alt="" width="80" height="80"><p id="house-benefits"></p><p id="house-next"></p>
+<label>Cosmetic variant<select id="house-variant"><option value="1">Warm masonry</option><option value="2">Forest timber</option><option value="3">Slate trim</option></select></label><button id="house-variant-save">Save exterior</button></section>
 <section class="condition-panel"><h2>Maintenance and improvements</h2><dl id="house-components"></dl><div id="house-plan-status"></div><ul id="house-improvement-list"></ul>
 <label>Available improvements<select id="house-plan"></select></label><div class="actions"><button id="house-improve">Request project</button><button id="house-help">Invite selected familiars</button><button id="house-cancel-improvement">Cancel improvement</button></div>
 <fieldset id="house-helper-choices"><legend>Improvement helpers</legend></fieldset>
@@ -29,8 +32,8 @@
 <h2>Active construction</h2><ul id="house-projects"></ul><div id="workshop-access" hidden><button id="bench-allow">Allow selected familiar to craft here</button><button id="bench-revoke">Revoke workshop access</button><label>Workshop blueprint<select id="bench-recipe"></select></label><button id="bench-build">Craft at this workshop</button></div>
 <h2>Activity history</h2><label>Filter activity<input id="house-filter"></label><ul id="house-history"></ul><button id="house-clear">Clear history</button>
 <details><summary>Manage house</summary><details><summary>Technical details</summary><pre id="house-technical"></pre></details><label>House name<input id="house-name" maxlength="96"></label>
-<label>Storage capacity<input id="house-limit" type="number" min="0" max="96"></label><label>Occupant capacity<input id="house-capacity" type="number" min="1" max="12"></label><label>Visitor permissions<select id="house-permission"><option value="owner">Owners only</option><option value="local">Local visitors</option></select></label>
-<label>Maintenance permissions<select id="house-maintenance-permission"><option value="">Existing house members</option><option value="owner">Owners only</option><option value="friends">Trusted friends</option><option value="local">All local residents</option></select></label>
+<label>Storage capacity<input id="house-limit" type="number" min="0" max="96"></label><label>Occupant capacity<input id="house-capacity" type="number" min="1" max="12"></label><label>Visitor permissions<select id="house-permission"><option value="owner">Owners only</option><option value="friends">Friends can visit</option><option value="local">Local visitors</option></select></label>
+<label>Maintenance permissions<select id="house-maintenance-permission"><option value="">All local residents (default)</option><option value="members">Existing house members</option><option value="owner">Owners only</option><option value="friends">Trusted friends</option><option value="local">All local residents</option></select></label>
 <div class="actions"><button id="house-save">Save</button><button id="house-refresh">Refresh</button><button id="house-backup">Download private inventory backup</button></div>
 <div class="worldcoords"><label>Horizontal position (0–1000)<input id="house-x" type="number" min="0" max="1000" value="500"></label><label>Vertical position (0–1000)<input id="house-y" type="number" min="0" max="1000" value="800"></label></div><button id="house-move">Move house</button>
 <label>When removing the house<select id="house-removal"><option value="">Keep possessions safe</option><option value="transfer">Transfer possessions to another house</option><option value="personal">Move possessions to personal inventory</option><option value="delete">Delete stored contents</option></select></label><label>Destination house<select id="house-transfer"></select></label><button class="danger" id="house-delete">Remove house</button></details>
@@ -58,6 +61,8 @@
 <details id="personal-travel"><summary>Familiar travel permissions</summary>
 <label><input type="checkbox" id="personal-travel-enabled"> Allow this familiar to travel autonomously</label>
 <label><input type="checkbox" id="personal-travel-resources"> Allow resource expeditions</label>
+<label><input type="checkbox" id="personal-travel-social"> Allow visits to friends</label>
+<label><input type="checkbox" id="personal-travel-explore"> Allow exploratory travel</label>
 <label>Allowed destinations (empty allows all trusted hosts)<select id="personal-travel-allowed" multiple size="4"></select></label>
 <button id="personal-travel-save">Save familiar travel permissions</button>
 <h3>Known habitats</h3><ul id="host-knowledge"></ul></details>
@@ -121,6 +126,9 @@
 <label><input type="checkbox" id="travel-paused"> Pause departures and new visitors on this host</label>
 <label><input type="checkbox" id="travel-resources"> Allow resource expeditions</label>
 <label><input type="checkbox" id="travel-accept"> Accept autonomous visitors</label>
+<label><input type="checkbox" id="travel-social"> Allow visits to friends</label>
+<label><input type="checkbox" id="travel-explore"> Allow exploratory travel</label>
+<label><input type="checkbox" id="travel-leisure"> Accept social and exploratory visitors</label>
 <label><input type="checkbox" id="travel-return"> Allow automatic return</label>
 <label><input type="checkbox" id="travel-unknown-battery"> Accept visitors with unavailable battery readings</label>
 <div class="worldcoords">
@@ -135,6 +143,37 @@
 <button id="travel-profile-preset">Apply resource preset</button>
 <label>Resource rules<textarea id="travel-profile" rows="8" spellcheck="false"></textarea></label>
 <button id="travel-profile-save">Save resource profile</button></details></details>
+<details id="host-directory"><summary>Trusted host management</summary>
+<p id="identity-fingerprint"></p><p id="identity-warning" role="status"></p><p id="identity-message" role="status"></p>
+<div class="worldcoords">
+<label>Host name<input id="identity-name" maxlength="100"></label>
+<label>Hosting role<select id="identity-role"><option value="general">General</option><option value="desktop">Desktop</option><option value="portable">Portable</option><option value="collar">Collar</option><option value="sanctuary">Sanctuary</option></select></label>
+<label>Habitat profile<select id="identity-habitat"><option value="">Default</option><option value="standard">Standard</option><option value="pt35">PT35</option><option value="collar">Collar Pet</option><option value="mobile">Mobile</option><option value="printstation">FMI Printstation</option><option value="epaper">E-paper</option></select></label></div>
+<button id="identity-save">Save host identity details</button>
+<h3>Trusted installations</h3><ul id="trusted-host-directory"></ul>
+<h3>Retired installations</h3><ul id="retired-host-directory"></ul>
+<label>Signed retirement proof<input type="file" id="retirement-file" accept=".json,application/json"></label>
+<div class="actions"><button id="retirement-import">Import retirement proof</button><button id="retirement-export">Retire this installation and export proof</button></div>
+<details><summary>Encrypted identity backup</summary>
+<p>Evacuate residents and settle transfers before backing up. Restore into a fresh empty installation.</p>
+<label>Backup password<input id="identity-password" type="password" maxlength="256" autocomplete="off"></label>
+<label>Encrypted identity file<input id="identity-file" type="file" accept=".json,application/json"></label>
+<div class="actions"><button id="identity-backup">Download encrypted backup</button><button id="identity-restore">Stage identity restore</button></div></details>
+<button id="identity-activate" hidden>Activate identity after recovery</button>
+</details>
+<details id="familiar-printer"><summary>Experimental FMI Printstation</summary>
+<p>Novelty printing needs the optional local Printstation adapter and owner permission.</p>
+<label>Local station socket<input id="printer-socket" spellcheck="false"></label>
+<label><input type="checkbox" id="printer-enabled"> Enable novelty printing</label>
+<label><input type="checkbox" id="printer-auto"> Allow autonomous novelty jobs</label>
+<label><input type="checkbox" id="printer-art"> Allow virtual mosaic artwork</label>
+<div class="worldcoords"><label>Daily print attempts<input id="printer-quota" type="number" min="1" max="12"></label><label>Print cooldown (seconds)<input id="printer-cooldown" type="number" min="60" max="86400"></label></div>
+<div class="actions"><button id="printer-config">Save printer settings</button><button id="printer-probe">Check station adapter</button></div>
+<p id="familiar-printer-status" role="status"></p>
+<label>Print for<select id="print-resident"></select></label>
+<label><input type="checkbox" id="print-consent"> This familiar can make novelty prints</label><button id="printer-consent">Save familiar print permission</button>
+<label>Souvenir template<select id="print-kind"><option value="test">Test print</option><option value="postcard">Postcard</option><option value="certificate">Certificate</option><option value="note">Personal note</option><option value="portrait">Portrait</option></select></label>
+<label>Optional note<input id="print-text" maxlength="128"></label><button id="printer-manual">Send one novelty print</button></details>
 <details id="hosts"><summary>Hosts and capacity</summary><div id="devices"></div><div class="actions"><button id="pausehost">Pause new arrivals</button><button id="receivehost">Receive familiars</button></div></details>
 <details><summary>Evacuate this host</summary><label>Shutdown policy<select id="policy"><option value="ask">Ask the owner</option><option value="persist">Keep locally</option><option value="home">Return to homes</option><option value="fallback">Preferred fallback hosts</option><option value="portable">Portable devices</option><option value="sanctuary">Sanctuary</option><option value="selected">Selected destinations above</option></select></label><div class="actions"><button id="evac">Prepare shutdown</button><button id="resume">Resume admissions</button></div></details>
 <details id="network"><summary>Network diagnostics</summary><pre id="netinfo"></pre><label>Paired host<select id="netpeer"></select></label><label>Direct IP and port (optional)<input id="address" placeholder="192.168.1.24:47440" spellcheck="false"></label><div class="actions"><button id="netrefresh">Refresh diagnostics</button><button id="testpeer">Test direct connection</button><button id="copydiag">Copy redacted report</button><button id="recover">Recover transfers</button></div><textarea id="exported" rows="5" hidden readonly aria-label="Redacted diagnostic report"></textarea></details>

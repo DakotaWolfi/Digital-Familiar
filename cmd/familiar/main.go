@@ -92,6 +92,13 @@ func run(args []string) error {
 		}
 		return front.Launch(dir, exe, ep)
 	}
+	if op == "habitat" {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		return front.HabitatView(dir, exe, args)
+	}
 	if op == "serve" {
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 		listen := fs.String("listen", ":47440", "peer TLS address")

@@ -241,7 +241,12 @@ async function loadHouse(fill=false){
  await localeReady;
  currentHouse=await hostWorld('house',{Other:houseID});
  const h=currentHouse,p=h.Structure;
- $('house-title').textContent=p.Name;
+ $('house-title').textContent=buildingName(p);
+ $('house-name').placeholder=buildingName(p);
+ const perks=h.Benefits;
+ $('house-benefits').textContent=tr('Current benefits')+' · '+tr('Rest recovery')+' +'+perks.Recovery+' · '+tr('Decor slots')+' +'+perks.DecorSlots+(perks.Workshop?' · '+tr('Workshop access'):'');
+ $('house-next').textContent=h.NextMaterials?tr('Next tier materials')+' · '+materialsSummary(h.NextMaterials)+' · '+tr('Rest recovery')+' +'+h.NextBenefits.Recovery+' · '+tr('Decor slots')+' +'+h.NextBenefits.DecorSlots+(h.NextBenefits.Workshop?' · '+tr('Workshop access'):''):tr('Highest tier reached');
+ const sketch=buildingSprite(p);if(sketch)$('house-exterior').src=sketch.src;else $('house-exterior').src='/building.png?'+new URLSearchParams({kind:p.Kind,tier:p.Appearance?.Tier||1,variant:p.Appearance?.Variant||1});
  $('house-owner').textContent=tr('Owner')+' · '+(tr(p.OwnerLabel||'Unoccupied'));
  $('house-technical').textContent=p.ID+' · ('+p.X+', '+p.Y+')';
  $('house-condition').textContent=h.Overall+'%';$('house-level').textContent=h.Condition.Level;$('house-comfort').textContent=h.Comfort+'%';
@@ -277,7 +282,7 @@ async function loadHouse(fill=false){
  if(!lastInspection||!itemsInside().some(t=>t.ID===lastInspection))lastInspection=$('house-items').value;
  showHouseItem(lastInspection);
  $('house-projects').replaceChildren(...(h.Projects||[]).map(q=>node('li',tr(q.Name))));
- if(fill){$('house-maintenance-permission').value=h.Interior.Maintenance||'';for(const name of ['target','preventive','urgent','critical'])$('house-'+name).value=h.Wear[name[0].toUpperCase()+name.slice(1)];$('house-speed').value=h.Wear.Speed;$('house-minimum').value=h.Wear.Minimum;$('house-name').value=p.Name;$('house-limit').value=h.Interior.Storage;$('house-capacity').value=h.Interior.Capacity;$('house-permission').value=h.Interior.Visitors;}
+ if(fill){$('house-variant').value=p.Appearance?.Variant||1;$('house-maintenance-permission').value=h.Interior.Maintenance||'';for(const name of ['target','preventive','urgent','critical'])$('house-'+name).value=h.Wear[name[0].toUpperCase()+name.slice(1)];$('house-speed').value=h.Wear.Speed;$('house-minimum').value=h.Wear.Minimum;$('house-name').value=p.Appearance?.CustomName||'';$('house-limit').value=h.Interior.Storage;$('house-capacity').value=h.Interior.Capacity;$('house-permission').value=h.Interior.Visitors;}
  historyItems();
  paintInterior(h);
 }
@@ -294,7 +299,8 @@ async function houseAction(Value,extra={}){
 }
 $('house-filter').oninput=()=>{if(currentHouse)historyItems()};
 wire('house-refresh',()=>updateHouse(true));
-wire('house-save',()=>houseAction('house-config',{Name:$('house-name').value,Text:JSON.stringify({Storage:Number($('house-limit').value),Capacity:Number($('house-capacity').value),Visitors:$('house-permission').value,Maintenance:$('house-maintenance-permission').value})}));
+wire('house-save',()=>houseAction('house-config',{Name:$('house-name').value,Reserve:true,Text:JSON.stringify({Storage:Number($('house-limit').value),Capacity:Number($('house-capacity').value),Visitors:$('house-permission').value,Maintenance:$('house-maintenance-permission').value})}));
+wire('house-variant-save',()=>houseAction('house-appearance',{X:Number($('house-variant').value)}));
 wire('house-enter',()=>houseAction('house-visit',{ID:workspaceChoice('house-visitor')}));
 wire('visit-neighbour',()=>houseAction('visit-neighbour',{ID:workspaceChoice('house-visitor'),Target:$('house-bring').value}));
 wire('house-store-visit',()=>houseAction('house-visit-store',{ID:workspaceChoice('house-visitor')}));
@@ -468,8 +474,8 @@ async function updateCommunity(fill=false){
   $('community-limit').value=view.Settings.Limit;
  }
  const cards=(view.Buildings||[]).map(b=>{
-  const entry=node('article',undefined,'building-card'),name=node('h3',b.Name);
-  if(b.Finished){const link=node('a',b.Name);link.href=houseLink(b.ID);name.replaceChildren(link);entry.ondblclick=()=>location.assign(link.href);}
+  const entry=node('article',undefined,'building-card'),name=node('h3',buildingName(b));
+  if(b.Finished){const link=node('a',buildingName(b));link.href=houseLink(b.ID);name.replaceChildren(link);entry.ondblclick=()=>location.assign(link.href);}
   entry.append(name,node('small',b.Public?tr('Community'):b.Owner||tr('Owner away')));
   if(b.Finished){
    entry.append(node('small',tr(b.Occupants?'Current occupants':'Vacant')+(b.Occupants?' '+b.Occupants:'')+' · '+tr('Storage')+' '+b.Stored+'/'+b.Capacity),conditionBar('Condition',b.Overall),maintenanceSummary(b.Maintenance));
@@ -493,7 +499,7 @@ setInterval(()=>{
 let tripSettingsHost='';
 const travelFields={
  Enabled:'travel-enabled',Paused:'travel-paused',Resources:'travel-resources',Accept:'travel-accept',
- AutoReturn:'travel-return',AllowUnknownBattery:'travel-unknown-battery',MaximumVisitors:'travel-limit',
+ Social:'travel-social',Explore:'travel-explore',AcceptLeisure:'travel-leisure',AutoReturn:'travel-return',AllowUnknownBattery:'travel-unknown-battery',MaximumVisitors:'travel-limit',
  MinimumBattery:'travel-minimum',DurationMinutes:'travel-duration',CooldownSeconds:'travel-cooldown'
 };
 function pairedChoices(includeLocal=false){
@@ -583,15 +589,131 @@ async function familiarTravel(){
  if(ID!==focus)return;
  $('personal-travel-enabled').checked=v.Personal.Enabled;
  $('personal-travel-resources').checked=v.Personal.Resources;
+ $('personal-travel-social').checked=v.Personal.Social;
+ $('personal-travel-explore').checked=v.Personal.Explore;
  const host=fleet.Online.find(s=>s.Residents?.some(f=>f.ID===focus))?.Host.ID;
  setAllowed('personal-travel-allowed',pairedChoices(true).filter(([id])=>id!==host),v.Personal.Allowed);
  $('host-knowledge').replaceChildren(...(v.Knowledge||[]).map(p=>node('li',p.Name+' · '+(p.Resources||[]).map(materialName).join(', '))));
 }
 $('personal-travel').ontoggle=()=>{if($('personal-travel').open)familiarTravel().catch(e=>$('notice').textContent=tr(e.message));};
 wire('personal-travel-save',async()=>{
- await call('world',{ID:focus,Value:'travel-personal',Text:JSON.stringify({Enabled:$('personal-travel-enabled').checked,Resources:$('personal-travel-resources').checked,Allowed:selectedOptions('personal-travel-allowed')})});
+ await call('world',{ID:focus,Value:'travel-personal',Text:JSON.stringify({Enabled:$('personal-travel-enabled').checked,Resources:$('personal-travel-resources').checked,Social:$('personal-travel-social').checked,Explore:$('personal-travel-explore').checked,Allowed:selectedOptions('personal-travel-allowed')})});
  await familiarTravel();
 });
 setInterval(()=>{
  if($('travel-panel').open&&!document.hidden&&!$('travel-panel').contains(document.activeElement))travelOverview().catch(()=>{});
 },6500);
+
+let hostDirectory;
+const hostAdmin=(Action,more={})=>call(Action,more);
+async function loadHostDirectory(fill=false){
+ await localeReady;
+ const state=await hostAdmin('host-management');
+ hostDirectory=state;
+ const h=state.Local;
+ $('identity-fingerprint').textContent=[h.ID,h.Platform,h.Hostname,h.Board,h.Address].filter(Boolean).join(' · ');
+ $('identity-warning').textContent=tr(state.Conflicting?'Duplicate host identity quarantined':state.RestorePending?'Restart to apply the encrypted checkpoint':state.RestoreHeld?'Restored identity is awaiting activation':state.Retired?'This host is retired':'');
+ $('identity-activate').hidden=!(state.Conflicting||state.RestoreHeld)||state.RestorePending;
+ if(fill){
+  $('identity-name').value=h.Name;
+  $('identity-role').value=h.Role;
+  $('identity-habitat').value=h.Habitat||'';
+ }
+ const rows=(state.Trusted||[]).map(p=>{
+  const row=node('li'),details=node('small',[
+   tr(p.Conflicting?'Identity conflict':p.Online?'Online':'Offline'),p.Identity.Platform,p.Identity.Board,p.Identity.Habitat,
+   p.LastSeen?new Date(p.LastSeen*1000).toLocaleString():tr('Never verified'),p.ID
+  ].filter(Boolean).join(' · '));
+  const revoke=node('button','Retire this host');
+  revoke.disabled=!p.Online||p.Conflicting;
+  revoke.onclick=async()=>{
+   if(!confirm(tr('Evacuate this host and clear its home reservations first. Retire this installation?')))return;
+   revoke.disabled=true;
+   try{await hostAdmin('host-revoke',{ID:p.ID,Text:'retire '+p.ID});await refresh();await loadHostDirectory();}
+   catch(e){$('identity-message').textContent=tr(e.message);revoke.disabled=false}
+  };
+  row.append(node('strong',p.Name),details,revoke);return row;
+ });
+ $('trusted-host-directory').replaceChildren(...rows);
+ $('retired-host-directory').replaceChildren(...(state.Revoked||[]).map(p=>{
+  const row=node('li',p.ID+' · '+new Date(p.At*1000).toLocaleString()),button=node('button','Invite a fresh replacement');
+  button.onclick=async()=>{
+   if(!confirm(tr('The replacement will have a new host identity. Create its invitation?')))return;
+   try{$('paircode').value=JSON.stringify(await hostAdmin('host-replacement-invite',{ID:p.ID,Text:'replace '+p.ID}));$('paircode').closest('details').open=true;$('paircode').select();}
+   catch(e){$('identity-message').textContent=tr(e.message)}
+  };
+  row.append(button);return row;
+ }));
+}
+function downloadIdentity(data,name){
+ if(window.FamiliarPrivateDocuments){
+  window.FamiliarPrivateDocuments.save(name.includes('retirement')?'retirement':'identity',JSON.stringify(data));
+  return;
+ }
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),link=node('a');
+ link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),500);
+}
+$('host-directory').ontoggle=()=>{if($('host-directory').open)loadHostDirectory(true).catch(e=>$('identity-message').textContent=tr(e.message))};
+wire('identity-save',async()=>{
+ await hostAdmin('host-identity',{Name:$('identity-name').value,Value:$('identity-role').value,Target:$('identity-habitat').value});
+ await refresh();await loadHostDirectory(true);
+});
+wire('retirement-import',async()=>{
+ const f=$('retirement-file').files[0];if(!f||f.size>4096)throw Error('Choose a valid retirement proof');
+ await hostAdmin('host-revoke-ticket',{Text:await f.text()});$('retirement-file').value='';
+ await refresh();await loadHostDirectory();
+});
+wire('retirement-export',async()=>{
+ if(!hostDirectory||!confirm(tr('Permanently retire this empty installation and save proof?')))return;
+ const r=await hostAdmin('host-retire-local',{Text:'retire '+hostDirectory.Local.ID});
+ downloadIdentity(r,'familiar-host-retirement.json');await loadHostDirectory();
+});
+wire('identity-backup',async()=>{
+ const input=$('identity-password'),password=input.value;input.value='';
+ const backup=await hostAdmin('identity-backup',{Reason:password});
+ downloadIdentity(backup,'familiar-identity.encrypted.json');
+});
+wire('identity-restore',async()=>{
+ const f=$('identity-file').files[0],input=$('identity-password'),password=input.value;
+ if(!f||f.size>3*1024*1024)throw Error('Choose a valid identity backup');
+ if(!confirm(tr('Stage identity restoration into this empty installation?')))return;
+ input.value='';
+ await hostAdmin('identity-restore',{Value:'restore empty host',Text:await f.text(),Reason:password});
+ $('identity-file').value='';await loadHostDirectory();
+});
+wire('identity-activate',async()=>{
+ if(!hostDirectory||!confirm(tr('Confirm that the other installation has stopped.')))return;
+ await hostAdmin('identity-activate',{Text:'activate '+hostDirectory.Local.ID});
+ await refresh();await loadHostDirectory();
+});
+
+async function loadPrinter(fill=false){
+ await localeReady;
+ const current=await hostAdmin('print-status'),s=current.Settings;
+ if(fill){
+  $('printer-socket').value=s.Socket;
+  $('printer-enabled').checked=s.Enabled;
+  $('printer-auto').checked=s.Autonomous;
+  $('printer-art').checked=s.AllowArt;
+  $('printer-quota').value=s.DailyLimit;
+  $('printer-cooldown').value=s.CooldownSeconds;
+ }
+ $('familiar-printer-status').textContent=tr(current.Service)+' · '+current.Today+'/'+s.DailyLimit+(current.Last?' · '+tr(current.Last.Result):'');
+ chooseOptions($('print-resident'),[['','Habitat'],...(local?.Residents||[]).map(f=>[f.ID,f.Name])]);
+}
+$('familiar-printer').ontoggle=()=>{if($('familiar-printer').open)loadPrinter(true).catch(e=>$('familiar-printer-status').textContent=tr(e.message))};
+wire('printer-config',async()=>{
+ await hostAdmin('print-config',{Text:JSON.stringify({Socket:$('printer-socket').value,Enabled:$('printer-enabled').checked,Autonomous:$('printer-auto').checked,AllowArt:$('printer-art').checked,DailyLimit:Number($('printer-quota').value),CooldownSeconds:Number($('printer-cooldown').value)})});
+ await loadPrinter(true);
+});
+wire('printer-probe',()=>loadPrinter());
+wire('printer-manual',async()=>{
+ if(!confirm(tr('Send a novelty print to the local Printstation?')))return;
+ await hostAdmin('print-novelty',{Reserve:true,ID:$('print-resident').value,Value:$('print-kind').value,Text:$('print-text').value});
+ await loadPrinter();
+});
+wire('printer-consent',async()=>{
+ const ID=$('print-resident').value;
+ if(!ID)throw Error('Select a familiar first.');
+ await hostAdmin('print-consent',{ID,Reserve:$('print-consent').checked});
+});

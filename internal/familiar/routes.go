@@ -18,6 +18,8 @@ import (
 )
 
 type peerContact struct {
+	Instance, InstanceAddress              string
+	Conflict                               bool
 	Incoming, Outgoing, Beacon, Callback   int64
 	Observed, Verified, Transport, Problem string
 }

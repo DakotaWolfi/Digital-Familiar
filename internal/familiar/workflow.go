@@ -2,6 +2,7 @@ package familiar
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -42,6 +43,10 @@ func (h *Host) Fleet(ctx context.Context) Fleet {
 					fleet.Offline = append(fleet.Offline, p)
 					return
 				}
+				_ = h.learnRetirements(s.HostRevocations)
+				if h.revokedPeer(p.ID) {
+					return
+				}
 				if c := h.routes.contact(p.ID); c.Verified != "" && c.Transport == "direct TLS" {
 					s.Host.Address = c.Verified
 				} else if c.Observed != "" {
@@ -49,8 +54,9 @@ func (h *Host) Fleet(ctx context.Context) Fleet {
 				}
 				fleet.Online = append(fleet.Online, s)
 				_ = h.rememberPeer(s.Host)
+				h.rememberIdentity(s)
 				for _, v := range s.Peers {
-					if v.ID != h.ID {
+					if v.ID != h.ID && !h.revokedPeer(v.ID) {
 						more = append(more, v)
 						if _, err := h.peer(v.ID); err != nil {
 							_ = h.rememberPeer(v)
@@ -64,7 +70,24 @@ func (h *Host) Fleet(ctx context.Context) Fleet {
 	}
 	for _, s := range fleet.Online {
 		_ = h.learnDeletions(s.Deletions)
+		if s.Host.ID != h.ID && !h.revokedPeer(s.Host.ID) {
+			h.learnBuildingOwners(s.Residents)
+		}
 	}
+	online := fleet.Online[:0]
+	for _, s := range fleet.Online {
+		if !h.revokedPeer(s.Host.ID) {
+			online = append(online, s)
+		}
+	}
+	fleet.Online = online
+	offline := fleet.Offline[:0]
+	for _, p := range fleet.Offline {
+		if !h.revokedPeer(p.ID) {
+			offline = append(offline, p)
+		}
+	}
+	fleet.Offline = offline
 	fleet.Online[0] = h.Summary()
 	deleted := map[string]uint64{}
 	for _, s := range fleet.Online[0].Deletions {
@@ -595,6 +618,49 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 	switch c.Action {
 	case "desktop-habitat", "desktop-habitat-save", "desktop-displays", "desktop-identify":
 		return h.desktopCommand(c)
+	case "print-status":
+		return h.printStatus(ctx), nil
+	case "print-config":
+		return nil, h.DB.update(func(d *Durable) error { return configurePrinting(d, c.Text) })
+	case "print-consent":
+		return nil, h.withFamiliar(c.ID, func(f *Familiar) error {
+			if c.Reserve {
+				f.Preferences[printConsentKey] = []string{"yes"}
+			} else {
+				delete(f.Preferences, printConsentKey)
+			}
+			return nil
+		})
+	case "print-novelty":
+		return nil, h.manualNovelty(ctx, c)
+	case "identity-backup":
+		return backupIdentity(h, c.Reason)
+	case "identity-restore":
+		return nil, h.restoreIdentity(c)
+	case "identity-activate":
+		return nil, h.activateRestored(ctx, c.Text)
+	case "host-management":
+		return h.hostManagement(ctx), nil
+	case "host-identity":
+		return nil, h.setHostIdentity(c)
+	case "host-revoke":
+		return nil, h.revokeHost(ctx, c)
+	case "host-retire-local":
+		if c.Text != "retire "+h.ID {
+			return nil, errors.New("confirm retirement of this host ID")
+		}
+		return h.retire()
+	case "host-revoke-ticket":
+		var r HostRevocation
+		if json.Unmarshal([]byte(c.Text), &r) != nil {
+			return nil, errors.New("invalid retirement proof")
+		}
+		return nil, h.importRetirement(r)
+	case "host-replacement-invite":
+		if !h.revokedPeer(c.ID) || c.Text != "replace "+c.ID {
+			return nil, errors.New("select and confirm a retired host identity")
+		}
+		return h.invite()
 	case "status":
 		return h.Summary(), nil
 	case "fleet":

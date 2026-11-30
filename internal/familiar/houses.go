@@ -19,24 +19,26 @@ type HouseEvent struct {
 	At                          int64
 }
 type HouseView struct {
-	Workshop          bool
-	Helpers           []HelperChoice
-	Maintenance       MaintenanceStatus
-	Condition         HouseCondition
-	Overall, Comfort  int
-	Wear              WearSettings
-	Plans             []HousePlan
-	OccupantPositions []InteriorOccupant
-	Residents         []Resident
-	Depot             []Toy
-	DestinationHouses []Project
-	Recipes           map[string]Recipe
-	MaterialsNeeded   map[string]int
-	Structure         Project
-	Interior          HomeInterior
-	Items             []Toy
-	Occupants         []Resident
-	Projects          []Project
+	Benefits, NextBenefits HomeBenefits
+	NextMaterials          map[string]int `json:",omitempty"`
+	Workshop               bool
+	Helpers                []HelperChoice
+	Maintenance            MaintenanceStatus
+	Condition              HouseCondition
+	Overall, Comfort       int
+	Wear                   WearSettings
+	Plans                  []HousePlan
+	OccupantPositions      []InteriorOccupant
+	Residents              []Resident
+	Depot                  []Toy
+	DestinationHouses      []Project
+	Recipes                map[string]Recipe
+	MaterialsNeeded        map[string]int
+	Structure              Project
+	Interior               HomeInterior
+	Items                  []Toy
+	Occupants              []Resident
+	Projects               []Project
 }
 
 func isHouse(p Project) bool {
@@ -44,7 +46,11 @@ func isHouse(p Project) bool {
 }
 func houseSettings(p Project) HomeInterior {
 	if p.House != nil {
-		return *p.House
+		cfg := *p.House
+		if cfg.Visitors == "" {
+			cfg.Visitors = "friends"
+		}
+		return cfg
 	}
 	if communal(p) {
 		return HomeInterior{Storage: 24, Capacity: 6, Visitors: "local", Maintenance: "local"}
@@ -53,7 +59,7 @@ func houseSettings(p Project) HomeInterior {
 	if p.Kind == "shelter" {
 		n = 4
 	}
-	return HomeInterior{Storage: 40, Capacity: n, Visitors: "owner"}
+	return HomeInterior{Storage: 40, Capacity: n, Visitors: "friends"}
 }
 func houseAccess(p Project, fid string) bool {
 	return isHouse(p) && fid != "" && (communal(p) || p.Owner == fid || p.Shared && contains(p.Helpers, fid) || p.Kind == "shelter" && contains(p.Helpers, fid))
@@ -143,7 +149,13 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 		if communal(p) {
 			p.OwnerLabel = "Community"
 		}
+		p.Appearance = buildingAppearance(d, p)
 		v.Condition = copyState(condition(p))
+		v.Benefits = benefitsFor(p, v.Condition.Level)
+		if v.Condition.Level < 4 {
+			v.NextBenefits = benefitsFor(p, v.Condition.Level+1)
+			v.NextMaterials = copyState(levelPlans[v.Condition.Level])
+		}
 		v.Workshop = hasWorkshop(p)
 		v.Helpers = helpersFor(d, p, true)
 		v.Maintenance = maintenanceStatus(d, p)
@@ -238,9 +250,16 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		return improvementCommand(d, p, c)
 	case "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item":
 		return interiorItem(d, p, t, c)
+	case "house-appearance":
+		if buildingType(p.Kind) == "" || c.X < 1 || c.X > 3 {
+			return nil, errors.New("choose an exterior variant from 1 to 3")
+		}
+		p.Variant = c.X
+		d.Projects[p.ID] = p
+		return nil, nil
 	case "house-config":
 		var cfg HomeInterior
-		if json.Unmarshal([]byte(c.Text), &cfg) != nil || cfg.Storage < 0 || cfg.Storage > 96 || cfg.Capacity < 1 || cfg.Capacity > 12 || !contains([]string{"owner", "local"}, cfg.Visitors) || !contains([]string{"", "owner", "friends", "local"}, cfg.Maintenance) {
+		if json.Unmarshal([]byte(c.Text), &cfg) != nil || cfg.Storage < 0 || cfg.Storage > 96 || cfg.Capacity < 1 || cfg.Capacity > 12 || !contains([]string{"owner", "friends", "local"}, cfg.Visitors) || !contains([]string{"", "members", "owner", "friends", "local"}, cfg.Maintenance) {
 			return nil, errors.New("invalid house settings")
 		}
 		cfg.History = houseSettings(p).History
@@ -251,6 +270,8 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 				return nil, errors.New("house name is too long")
 			}
 			p.Name = strings.TrimSpace(c.Name)
+		} else if c.Reserve {
+			p.Name = recipe(d, p.Kind).Name
 		}
 		d.Projects[p.ID] = p
 		return nil, nil

@@ -68,3 +68,8 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 #community-buildings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
 .building-card{padding:9px;border:1px solid var(--divider);border-radius:7px;background:var(--panel);overflow-wrap:anywhere}
 .building-card h3{margin:0}
+
+#host-directory li,#identity-fingerprint{overflow-wrap:anywhere} #host-directory li button{margin:5px 0}
+
+#house-exterior{image-rendering:pixelated}
+.embedded-habitat main{max-width:680px;padding:6px 8px 12px}.embedded-habitat .habitat{margin:6px 0}.embedded-habitat .actions{margin:8px 0}.embedded-habitat .actions select{max-width:195px}.habitat-low{filter:grayscale(1)}

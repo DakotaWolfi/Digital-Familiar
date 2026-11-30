@@ -112,7 +112,14 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		var box rect
 		api(user, "GetClientRect", win, ptr(&box))
 		fill(dc, box, 0xff00ff)
-		paintObject(dc, box, t)
+		paintObject(dc, buildingSpriteBox(box, t), t)
+		if t.Building != nil && t.Progress == 100 && box.R-box.L >= 28 {
+			bar := rect{box.L, box.B - 15, box.R, box.B}
+			fill(dc, bar, 0x346151)
+			api(gdi, "SetBkMode", dc, 1)
+			api(gdi, "SetTextColor", dc, 0xeff8ed)
+			api(user, "DrawTextW", dc, ptr(u(t.Building.Title)), ^uintptr(0), ptr(&bar), 0x8000|0x20|0x4|1)
+		}
 		api(user, "EndPaint", win, ptr(&ps))
 		return 0, true
 	case 0x84:
@@ -122,7 +129,8 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		var rc rect
 		api(user, "GetClientRect", win, ptr(&rc))
 		p := clientPoint(win, l)
-		if !objectOpaque(t, int(rc.R), int(p.X), int(p.Y)) {
+		box := buildingSpriteBox(rc, t)
+		if !objectOpaque(t, int(box.R-box.L), int(p.X)-int(box.L), int(p.Y)-int(box.T)) {
 			return ^uintptr(0), true
 		}
 		return 1, true
@@ -231,8 +239,18 @@ func (d *desk) toyMenu(t familiar.Toy) {
 
 func (d *desk) openHouse(id string) { d.webPage("", "house="+id) }
 
+func buildingSpriteBox(box rect, t familiar.Toy) rect {
+	if t.Building == nil || t.Progress < 100 || box.R-box.L < 28 {
+		return box
+	}
+	box.L += 7
+	box.R -= 8
+	box.B -= 15
+	return box
+}
+
 func paintObject(dc uintptr, box rect, t familiar.Toy) {
-	hasTexture := paintPixels(dc, box, t)
+	hasTexture := t.Building == nil && paintPixels(dc, box, t)
 	if hasTexture && !t.IsHouse {
 		return
 	}
@@ -251,13 +269,18 @@ func paintObject(dc uintptr, box rect, t familiar.Toy) {
 		api(gdi, "SelectObject", dc, old)
 		api(gdi, "DeleteObject", br)
 	})
+	if t.Building != nil && t.Texture != "" {
+		size := box.R - box.L
+		x, y := box.L+size/4, box.T+size/2
+		paintPixels(dc, rect{x, y, x + size/4, y + size/4}, t)
+	}
 }
 
 func objectOpaque(t familiar.Toy, size, x, y int) bool {
 	if size <= 0 || x < 0 || y < 0 || x >= size || y >= size {
 		return false
 	}
-	if t.Kind == "pixel" || t.Texture != "" {
+	if t.Kind == "pixel" || t.Building == nil && t.Texture != "" {
 		return x >= size/8 && x < 7*size/8 && y >= size/8 && y < 7*size/8
 	}
 	hit := false

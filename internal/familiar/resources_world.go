@@ -45,6 +45,14 @@ func resourceProfile(d *Durable) ResourceProfile {
 	if d.ResourceProfile != nil {
 		return *d.ResourceProfile
 	}
+	switch d.Config.Habitat {
+	case "pt35", "printstation":
+		return standardResources("electronics")
+	case "collar":
+		return standardResources("embedded")
+	case "mobile":
+		return standardResources("mobile")
+	}
 	switch d.Config.Role {
 	case "desktop":
 		return standardResources("computing")

@@ -17,24 +17,8 @@ func drawObject(t familiar.Toy, block func(x, y, w, h int32, c uintptr), ellipse
 	}
 	if t.Structure {
 		switch t.Kind {
-		case "den", "shelter", "community warehouse", "community workshop", "playground", "community cafe", "community gallery":
-			block(2, 12, 12, 3, 0x689fc1)
-			if t.Progress >= 50 {
-				for y := int32(1); y < 8; y++ {
-					block(8-y, y, 2*y, 1, 0x526b83)
-				}
-				block(2, 8, 12, 7, 0x689fc1)
-				block(6, 10, 4, 5, 0x293b47)
-			} else {
-				block(2, 6, 2, 8, 0x689fc1)
-				block(12, 6, 2, 8, 0x689fc1)
-				block(2, 6, 12, 2, 0x689fc1)
-			}
-		case "workbench":
-			block(1, 7, 14, 2, 0x609b9c)
-			block(2, 9, 2, 6, 0x5b797f)
-			block(12, 9, 2, 6, 0x5b797f)
-			block(4, 4, 8, 3, 0x769974)
+		case "den", "nest", "corner", "shelter", "community warehouse", "community workshop", "playground", "community cafe", "community gallery", "workbench":
+			drawBuilding(t, block)
 		case "bed":
 			block(1, 8, 14, 5, 0x8da4c3)
 			block(2, 7, 4, 4, 0xcee7e4)

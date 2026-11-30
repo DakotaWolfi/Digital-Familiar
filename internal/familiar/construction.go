@@ -366,6 +366,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		delete(d.Work, f.ID)
 		if p.Stage == len(r.Stages) {
 			p.Finished = now()
+			assignBuilding(&p, d.Residents[p.Owner])
 			if pid := d.HouseOccupants[f.ID]; pid != "" {
 				logHouse(d, pid, f.ID, "built", p.Name)
 			}

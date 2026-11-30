@@ -6,7 +6,8 @@ func canVisit(d *Durable, f Familiar, p Project) error {
 	if !isHouse(p) || p.Hidden {
 		return errors.New("house is unavailable")
 	}
-	if !houseAccess(p, f.ID) && houseSettings(p).Visitors != "local" {
+	policy := houseSettings(p).Visitors
+	if !houseAccess(p, f.ID) && policy != "local" && !(policy == "friends" && houseFriend(d, f, p)) {
 		return errors.New("visitor permission is required")
 	}
 	count := 0

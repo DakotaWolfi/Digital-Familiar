@@ -300,5 +300,6 @@ func housePixelRoom(d *Durable, pid string) bool {
 			count++
 		}
 	}
-	return count < pixelCollection(d).Stored
+	base := pixelCollection(d).Stored
+	return base > 0 && count < min(32, base+benefitsFor(d.Projects[pid], condition(d.Projects[pid]).Level).DecorSlots)
 }

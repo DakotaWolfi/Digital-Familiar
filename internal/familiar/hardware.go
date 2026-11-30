@@ -144,6 +144,9 @@ func recommended(c Config, h Hardware) int {
 	return min(memory, disk, cpu)
 }
 func validateConfig(c Config) error {
+	if !validHabitat(c.Habitat) {
+		return errors.New("unknown habitat profile")
+	}
 	if c.Desktop != nil {
 		if e := validateDesktop(*c.Desktop); e != nil {
 			return e

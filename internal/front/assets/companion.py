@@ -36,7 +36,9 @@ settings={k:tk.IntVar(value=v) for k,v in opts.items()}
 def persist():
     (state/"companions.json").write_text(json.dumps({k:v.get() for k,v in settings.items()}))
     for w,*_ in pets.values():w.destroy()
-    pets.clear();sync()
+    pets.clear()
+    for win,*_ in buildings.values():win.destroy()
+    buildings.clear();sync();sync_buildings()
 class Rectangle(C.Structure):
     _fields_=[("x",C.c_short),("y",C.c_short),("w",C.c_ushort),("h",C.c_ushort)]
 display=None
@@ -98,14 +100,16 @@ def pose_frame(state,n,palette,right=True):
             if not solid and start is not None:runs.append(Rectangle(start,y,x0-start,1));start=None
     frames[key]=(image,(Rectangle*len(runs))(*runs))
     return frames[key]
-def shape_window(win,regions):
+def shape_window(win,regions,inputs=None):
     win.update_idletasks();xid=int(win.wm_frame(),0)
     shape.XShapeCombineRectangles(display,xid,0,0,0,regions,len(regions),0,0)
     if settings["through"].get():shape.XShapeCombineRectangles(display,xid,2,0,0,None,0,0,0)
+    elif inputs is not None:shape.XShapeCombineRectangles(display,xid,2,0,0,inputs,len(inputs),0,0)
     x.XFlush(display)
 
 combo=ttk.Combobox(frame,state="readonly");combo.pack(fill="x")
 rows=[];residents=[];pets={};responses=queue.Queue();busy=False;world_paused=False
+world_buildings=[];buildings={};building_images={};building_loading=set()
 def selected():return rows[combo.current()][0] if 0<=combo.current()<len(rows) else None
 def command(action):
     fid=selected()
@@ -187,13 +191,57 @@ def animate():
         p[0].geometry(f"+{int(p[1])}+{int(min(height,max(0,exterior['y'])))}")
     root.after(max(16,1000//fps),animate)
 
+def sync_buildings():
+    visible={b["ID"]:b for b in world_buildings if not b.get("Hidden") and b.get("Building") and b.get("Progress")==100}
+    if not display or settings["quiet"].get():visible={}
+    for ident,(win,_,_) in list(buildings.items()):
+        if ident not in visible:win.destroy();del buildings[ident]
+    for ident,building in visible.items():
+        style=building["Building"]
+        key=(building["Kind"],style["Tier"],style["Variant"])
+        if key not in building_images:
+            if key not in building_loading:
+                building_loading.add(key)
+                def fetch(k=key):
+                    try:
+                        query=urllib.parse.urlencode(dict(kind=k[0],tier=k[1],variant=k[2]))
+                        with urllib.request.urlopen(endpoint["URL"]+"/building.png?"+query,timeout=3) as image:
+                            responses.put(("building",(k,base64.b64encode(image.read(65536)).decode())))
+                    except OSError:responses.put(("building",(k,None)))
+                threading.Thread(target=fetch,daemon=True).start()
+            continue
+        title=style["Title"][:22]
+        info=(key,title,building["X"],building["Y"])
+        if ident in buildings and buildings[ident][2]==info:continue
+        if ident in buildings:buildings.pop(ident)[0].destroy()
+        img=building_images[key]
+        win=tk.Toplevel(root);win.overrideredirect(True);win.attributes("-topmost",bool(settings["top"].get()))
+        cv=tk.Canvas(win,width=132,height=78,borderwidth=0,highlightthickness=0,background="#dbe8e0")
+        cv.create_image(34,0,anchor="nw",image=img)
+        cv.create_text(66,70,text=title,width=126)
+        cv.pack()
+        link=endpoint["URL"]+"/?house="+urllib.parse.quote(ident)+"#key="+endpoint["Token"]
+        win.bind("<Double-Button-1>",lambda _, u=link:webbrowser.open(u))
+        width=max(0,root.winfo_screenwidth()-132);height=max(0,root.winfo_screenheight()-78)
+        win.geometry(f"+{width*building['X']//1000}+{height*building['Y']//1000}")
+        mask=[]
+        for y in range(64):
+            start=None
+            for x0 in range(65):
+                opaque=x0<64 and not img.transparency_get(x0,y)
+                if opaque and start is None:start=x0
+                if not opaque and start is not None:mask.append(Rectangle(34+start,y,x0-start,1));start=None
+        bounds=mask+[Rectangle(0,63,132,15)]
+        shape_window(win,(Rectangle*len(bounds))(*bounds),(Rectangle*len(mask))(*mask))
+        buildings[ident]=(win,img,info)
+
 def poll():
     def read():
         try:responses.put(("fleet",(api("status"),api("fleet"))))
         except Exception as e:responses.put(("message",str(e)))
     threading.Thread(target=read,daemon=True).start();root.after(6000,poll)
 def consume():
-    global rows,residents,world_paused
+    global rows,residents,world_paused,world_buildings
     while not responses.empty():
         kind,data=responses.get_nowait()
         if kind=="message":status.set(data);continue
@@ -203,10 +251,17 @@ def consume():
                 if len(custom_sheets)>32:custom_sheets.pop(next(iter(custom_sheets)))
                 custom_sheets[key]=tk.PhotoImage(data=png)
             continue
-        local,fleet=data;prev=selected();world_paused=local.get("WorldPaused",False);residents=[f for f in local["Residents"] if not (f.get("Scene") or {}).get("Inside")]
+        if kind=="building":
+            key,png=data;building_loading.discard(key)
+            if png:
+                if len(building_images)>=128:building_images.pop(next(iter(building_images)))
+                building_images[key]=tk.PhotoImage(data=png).zoom(2,2)
+                sync_buildings()
+            continue
+        local,fleet=data;world_buildings=local.get("Objects") or [];prev=selected();world_paused=local.get("WorldPaused",False);residents=[f for f in local["Residents"] if not (f.get("Scene") or {}).get("Inside")]
         rows=[(f["ID"],f["Name"]+" — "+s["Host"]["Name"]) for s in fleet["Online"] for f in s["Residents"]]
         combo["values"]=[v for _,v in rows]
         if rows:combo.current(next((i for i,r in enumerate(rows) if r[0]==prev),0))
-        status.set(local["Host"]["Name"] if display else "Desktop overlays require X11 Shape support.");sync()
+        status.set(local["Host"]["Name"] if display else "Desktop overlays require X11 Shape support.");sync();sync_buildings()
     root.after(120,consume)
 poll();consume();animate();root.mainloop()

@@ -161,6 +161,7 @@ func planPersonal(d *Durable, f *Familiar, l *Life, host string) bool {
 	if r.Workshop {
 		p.Workshop, p.X, p.Y, p.Display = goalHouse.ID, goalHouse.X, goalHouse.Y, goalHouse.Display
 	}
+	initializeBuilding(d, &p, *f)
 	d.Projects[p.ID] = p
 	if kind == "den" {
 		f.Preferences["den-project/"+host] = []string{p.ID}

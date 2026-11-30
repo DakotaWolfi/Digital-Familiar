@@ -34,29 +34,30 @@ import (
 )
 
 type Host struct {
-	displayLock      sync.Mutex
-	displays         []DisplayInfo
-	identifyDisplays int64
-	desktopHolds     sync.Map
-	inferenceStats   sync.Map
-	minds            mindQueue
-	updater          *update.Manager
-	updateMu         sync.Mutex
-	upgradeHooks     UpgradeHooks
-	routes           routeBook
-	DB               *Store
-	ID, Dir          string
-	Probe            *Probe
-	cert             tls.Certificate
-	addr, admin      string
-	ctx              context.Context
-	cancel           context.CancelFunc
-	wg               sync.WaitGroup
-	wire, local      *http.Server
-	busyMu           sync.Mutex
-	busy             int
-	activeJobs       sync.Map
-	fault            func(string, string) error // test transport fault boundary
+	instance, hostname, board string
+	displayLock               sync.Mutex
+	displays                  []DisplayInfo
+	identifyDisplays          int64
+	desktopHolds              sync.Map
+	inferenceStats            sync.Map
+	minds                     mindQueue
+	updater                   *update.Manager
+	updateMu                  sync.Mutex
+	upgradeHooks              UpgradeHooks
+	routes                    routeBook
+	DB                        *Store
+	ID, Dir                   string
+	Probe                     *Probe
+	cert                      tls.Certificate
+	addr, admin               string
+	ctx                       context.Context
+	cancel                    context.CancelFunc
+	wg                        sync.WaitGroup
+	wire, local               *http.Server
+	busyMu                    sync.Mutex
+	busy                      int
+	activeJobs                sync.Map
+	fault                     func(string, string) error // test transport fault boundary
 }
 type LocalEndpoint struct{ URL, Token string }
 type reply struct {
@@ -114,7 +115,8 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 		return nil, e
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &Host{DB: s, ID: digest(key.Public().(ed25519.PublicKey)), Dir: dir, Probe: newProbe(dir), cert: cert, ctx: ctx, cancel: cancel}
+	hostname, board := initialIdentityFields()
+	h := &Host{instance: id(), hostname: hostname, board: board, DB: s, ID: digest(key.Public().(ed25519.PublicKey)), Dir: dir, Probe: newProbe(dir), cert: cert, ctx: ctx, cancel: cancel}
 	h.updater = update.New(dir, legal.Version())
 	installDemoFaults(h)
 	// Only pre-decision transfers can roll back after a crash.
@@ -237,7 +239,13 @@ func (h *Host) rememberPeer(p Peer) error {
 	if old == p {
 		return nil
 	}
-	return h.DB.update(func(d *Durable) error { d.Peers[p.ID] = p; return nil })
+	return h.DB.update(func(d *Durable) error {
+		if d.Revoked[p.ID].ID != "" {
+			return errors.New("trusted host was retired")
+		}
+		d.Peers[p.ID] = p
+		return nil
+	})
 }
 func (h *Host) client(p Peer) *http.Client {
 	dialTimeout := 1200 * time.Millisecond
@@ -256,6 +264,13 @@ func (h *Host) client(p Peer) *http.Client {
 	return &http.Client{Transport: t, Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 func (h *Host) call(ctx context.Context, p Peer, path string, in, out any) error {
+	if h.revokedPeer(p.ID) {
+		return errors.New("trusted host was retired")
+	}
+	if h.routes.contact(p.ID).Conflict {
+		return errors.New("duplicate host identity quarantined")
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	c := h.routes.contact(p.ID)
@@ -319,12 +334,16 @@ func (h *Host) direct(ctx context.Context, p Peer, path string, in, out any) (bo
 	req.Header.Set("X-Familiar-Proof", signature(key, path, h.ID, p.ID, b))
 	_, port, _ := net.SplitHostPort(h.addr)
 	req.Header.Set("X-Familiar-Port", port)
+	req.Header.Set("X-Familiar-Instance", h.instance)
 	res, e := h.client(p).Do(req)
 	if e != nil {
 		h.routes.change(p.ID, func(c *peerContact) { c.Problem = help(e.Error()) })
 		return sent.Load(), e
 	}
 	defer res.Body.Close()
+	if path != "host-instance" && path != "identity-warning" && h.observeInstance(p.ID, res.Header.Get("X-Familiar-Instance"), p.Address) {
+		return true, errors.New("duplicate host identity or changed endpoint under validation")
+	}
 	if res.StatusCode == 403 {
 		return true, errors.New("peer authentication failed (403)")
 	}
@@ -427,7 +446,16 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "owner authentication failed", 403)
 		return
 	}
-	if path != "join" {
+	if path != "join" && h.revokedPeer(from) {
+		http.Error(w, "trusted host was retired", 403)
+		return
+	}
+	w.Header().Set("X-Familiar-Instance", h.instance)
+	if path != "join" && path != "host-instance" && path != "identity-warning" && h.observeInstance(from, r.Header.Get("X-Familiar-Instance"), arrivalAddress(r.RemoteAddr, r.Header.Get("X-Familiar-Port"))) {
+		writeReply(w, nil, errors.New("duplicate host identity or changed endpoint under validation"))
+		return
+	}
+	if path != "join" && path != "host-instance" && path != "identity-warning" {
 		listen := ""
 		if port := r.Header.Get("X-Familiar-Port"); port != "" {
 			listen = net.JoinHostPort("localhost", port)
@@ -443,7 +471,35 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, error) {
 	var v any
 	var e error
+	if h.revokedPeer(from) {
+		return nil, errors.New("trusted host was retired")
+	}
+	if path != "status" && path != "host-instance" && path != "identity-warning" && path != "retire-host" {
+		if h.routes.contact(h.ID).Conflict || h.routes.contact(from).Conflict {
+			return nil, errors.New("duplicate host identity quarantined")
+		}
+		var retired bool
+		h.DB.view(func(d *Durable) { retired = d.Retirement != nil || d.BackupHold })
+		if retired {
+			return nil, errors.New("this host is retired")
+		}
+	}
 	switch path {
+	case "host-instance":
+		v = h.instance
+	case "identity-warning":
+		if _, err := h.peer(from); err != nil {
+			return nil, err
+		}
+		var addr string
+		if json.Unmarshal(b, &addr) == nil {
+			h.verifyConflict(ctx, addr)
+		}
+	case "retire-host":
+		if _, err := h.peer(from); err != nil {
+			return nil, err
+		}
+		return h.retire()
 	case "poll":
 		return h.receivePoll(ctx, from, b)
 	case "join":
@@ -537,8 +593,9 @@ type joinRequest struct {
 	Host Peer
 }
 type joined struct {
-	Key   string
-	Peers []Peer
+	Revoked []HostRevocation `json:",omitempty"`
+	Key     string
+	Peers   []Peer
 }
 
 func (h *Host) invite() (Invite, error) {
@@ -558,7 +615,13 @@ func (h *Host) acceptJoin(from string, j joinRequest) (joined, error) {
 		if !secureEqual(d.InviteCode, digest([]byte(j.Code))) || d.InviteUntil < now() || (d.InvitePeer != "" && d.InvitePeer != from) || from != j.Host.ID || validAddress(j.Host.Address) != nil {
 			return errors.New("invalid, expired or used invitation")
 		}
+		if d.Revoked[from].ID != "" || d.Retirement != nil || d.BackupHold {
+			return errors.New("retired device identities cannot pair")
+		}
 		d.InvitePeer = from
+		for _, r := range d.Revoked {
+			a.Revoked = append(a.Revoked, r)
+		}
 		d.Peers[from] = j.Host
 		a.Key = d.RealmKey
 		a.Peers = append(a.Peers, h.card(d))
@@ -594,8 +657,17 @@ func (h *Host) join(ctx context.Context, i *Invite) error {
 			return errors.New("only a fresh host can join a different owner")
 		}
 		d.RealmKey = a.Key
+		for _, r := range a.Revoked {
+			if r.ID != h.ID && validRetirement(realm(d), r) && !unsettledWith(d, r.ID) {
+				if d.Revoked == nil {
+					d.Revoked = map[string]HostRevocation{}
+				}
+				d.Revoked[r.ID] = r
+				delete(d.Peers, r.ID)
+			}
+		}
 		for _, p := range a.Peers {
-			if p.ID != h.ID && validAddress(p.Address) == nil {
+			if p.ID != h.ID && d.Revoked[p.ID].ID == "" && validAddress(p.Address) == nil {
 				if p.ID == i.Host.ID {
 					p.Address = i.Host.Address
 				}

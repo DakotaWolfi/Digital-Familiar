@@ -60,7 +60,9 @@ var furnishingPlans = map[string]map[string]int{
 
 func condition(p Project) HouseCondition {
 	if p.Condition != nil && len(p.Condition.Parts) > 0 {
-		return *p.Condition
+		c := *p.Condition
+		c.Level = min(4, max(1, c.Level))
+		return c
 	}
 	parts := map[string]int{}
 	for _, k := range houseParts {

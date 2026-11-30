@@ -90,6 +90,7 @@ type ModelConfig struct {
 }
 type ResidentBudget struct{ RAMMiB, StateKiB int }
 type Config struct {
+	Habitat                                                                                 string          `json:",omitempty"`
 	Desktop                                                                                 *DesktopHabitat `json:",omitempty"`
 	Language                                                                                string          `json:",omitempty"`
 	ResidentLimits                                                                          map[string]ResidentBudget
@@ -108,6 +109,15 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
+	Printing        *PrintSettings             `json:",omitempty"`
+	PrintLog        []PrintedEvent             `json:",omitempty"`
+	BackupHold      bool                       `json:",omitempty"`
+	RestoreFrom     string                     `json:",omitempty"`
+	PendingIdentity *Durable                   `json:",omitempty"`
+	Retirement      *HostRevocation            `json:",omitempty"`
+	Revoked         map[string]HostRevocation  `json:",omitempty"`
+	HostCards       map[string]HostIdentity    `json:",omitempty"`
+	HostSeen        map[string]int64           `json:",omitempty"`
 	ResourceProfile *ResourceProfile           `json:",omitempty"`
 	ResourceStock   map[string]ResourceStock   `json:",omitempty"`
 	Travel          *TravelSettings            `json:",omitempty"`
@@ -156,6 +166,7 @@ type Durable struct {
 	Draining, ResumeOnRestart       bool
 }
 type Resident struct {
+	Position                                      [2]int      `json:",omitempty,omitzero"`
 	Expedition                                    *Expedition `json:",omitempty"`
 	Collar                                        Collar      `json:",omitempty,omitzero"`
 	SpeechMode                                    string      `json:",omitempty"`
@@ -168,11 +179,13 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
-	HabitatResources                                                                                     []ResourceOffer `json:",omitempty"`
-	Travel                                                                                               *VisitorSummary `json:",omitempty"`
-	IdentifyDisplays                                                                                     int64           `json:",omitempty"`
-	Desktop                                                                                              *DesktopHabitat `json:",omitempty"`
-	Language                                                                                             string          `json:",omitempty"`
+	Identity                                                                                             HostIdentity
+	HostRevocations                                                                                      []HostRevocation `json:",omitempty"`
+	HabitatResources                                                                                     []ResourceOffer  `json:",omitempty"`
+	Travel                                                                                               *VisitorSummary  `json:",omitempty"`
+	IdentifyDisplays                                                                                     int64            `json:",omitempty"`
+	Desktop                                                                                              *DesktopHabitat  `json:",omitempty"`
+	Language                                                                                             string           `json:",omitempty"`
 	WorldPaused                                                                                          bool
 	Version                                                                                              string
 	Deletions                                                                                            []Deletion

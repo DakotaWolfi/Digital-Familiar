@@ -12,6 +12,8 @@ type CommunitySettings struct {
 }
 
 type CommunityBuilding struct {
+	Appearance *BuildingAppearance `json:",omitempty"`
+
 	ID, Name, Kind, Owner       string
 	Public, Finished            bool
 	Occupants, Stored, Capacity int
@@ -60,7 +62,7 @@ func (h *Host) communityView() CommunityView {
 			if !isHouse(p) && !communal(p) {
 				continue
 			}
-			b := CommunityBuilding{ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: d.Residents[p.Owner].Name, Public: communal(p), Finished: p.Finished != 0}
+			b := CommunityBuilding{Appearance: buildingAppearance(d, p), ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: d.Residents[p.Owner].Name, Public: communal(p), Finished: p.Finished != 0}
 			if b.Finished {
 				b.Level, b.Overall = condition(p).Level, conditionPercent(condition(p))
 				b.Capacity = houseSettings(p).Storage
@@ -161,6 +163,7 @@ func planCommunity(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 		r := recipe(d, kind)
 		p := Project{ID: id(), Kind: kind, Name: r.Name, Owner: f.ID, Helpers: []string{peer.ID}, Host: host, X: x, Y: y, Started: now(), Used: map[string]int{}, Shared: true}
+		initializeBuilding(d, &p, *f)
 		d.Projects[p.ID] = p
 		if !contains([]string{"resting", "sleeping", "eating"}, peer.Schedule.Activity) {
 			peer.Schedule.Next = now()

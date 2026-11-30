@@ -40,6 +40,12 @@ func limit(c Config, hw Hardware) int {
 	return n
 }
 func capacity(d *Durable, hw Hardware, fid string) error {
+	if d.BackupHold {
+		return errors.New("activate the restored identity before accepting arrivals")
+	}
+	if d.Retirement != nil {
+		return errors.New("this host is retired")
+	}
 	if d.UpdateLocked {
 		return errors.New("host update in progress")
 	}
@@ -90,10 +96,18 @@ func (h *Host) Summary() Summary {
 		}
 		visitors := visitorSummary(d)
 		s.Travel, s.HabitatResources = &visitors, visitorResources(d, "")
+		s.Identity = h.identity(d)
+		for _, r := range d.Revoked {
+			s.HostRevocations = append(s.HostRevocations, r)
+		}
+		s.Draining = s.Draining || d.BackupHold || d.Retirement != nil || h.routes.contact(h.ID).Conflict
+		if s.Draining {
+			s.Available = 0
+		}
 		s.Objects = displayObjects(d, h.ID)
 		s.WorldPaused = worldSettings(d).Paused
 		for _, f := range d.Residents {
-			s.Residents = append(s.Residents, Resident{SpeechMode: f.mind().Speech, Species: f.mind().Species, ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Expedition: visibleTrip(f), Palette: PaletteOf(f), Collar: CollarOf(f)})
+			s.Residents = append(s.Residents, Resident{Position: d.Positions[f.ID], SpeechMode: f.mind().Speech, Species: f.mind().Species, ID: f.ID, Name: f.Name, Home: f.Home, Appearance: f.Appearance, Activity: f.Schedule.Activity, Emotion: f.Emotion, Epoch: f.Epoch, Personality: f.Personality, Scene: worldScene(d, f, h.ID), Expedition: visibleTrip(f), Palette: PaletteOf(f), Collar: CollarOf(f)})
 		}
 		for id, st := range d.Staged {
 			s.Transfers = append(s.Transfers, Handover{id, st.Familiar.ID, st.Source, st.Target, "prepared"})
@@ -139,6 +153,9 @@ func (h *Host) reserve(fid string, on bool) error {
 	})
 }
 func (h *Host) create(name, appearance string) (Familiar, error) {
+	if h.routes.contact(h.ID).Conflict {
+		return Familiar{}, errors.New("duplicate host identity quarantined")
+	}
 	name, err := nameFor(name)
 	if err != nil || len(appearance) > 64 {
 		return Familiar{}, errors.New("name or appearance invalid")
@@ -217,11 +234,11 @@ func (h *Host) stage(from string, t Transfer) error {
 		}
 		if t.Reason == expeditionDeparture {
 			trip := tripOf(t.Familiar)
-			if trip.Origin != from || trip.Destination != h.ID || trip.Phase != "Planned" || trip.ReturnAt <= now() || len(trip.Need) != 1 || trip.Need["led chip"] != 1 {
+			if trip.Origin != from || trip.Destination != h.ID || trip.Phase != "Planned" || trip.ReturnAt <= now() {
 				return errors.New("invalid resource expedition")
 			}
-			if !suppliesAdvertised(visitorResources(d, fid), trip.Need) {
-				return errors.New("required virtual supplies are unavailable")
+			if !expeditionAvailable(d, t.Familiar) {
+				return errors.New("destination opportunity is unavailable")
 			}
 		} else if t.Reason == expeditionReturn && d.Trips[fid].Destination != from {
 			return errors.New("return source differs from the expedition destination")
@@ -302,6 +319,9 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 	return h.moveExpedition(ctx, fid, to, reason, nil)
 }
 func (h *Host) moveExpedition(ctx context.Context, fid, to, reason string, trip *Expedition) error {
+	if h.routes.contact(h.ID).Conflict {
+		return errors.New("duplicate host identity quarantined")
+	}
 	if to == h.ID {
 		var ok bool
 		h.DB.view(func(d *Durable) { _, ok = d.Residents[fid] })
@@ -355,6 +375,7 @@ func (h *Host) moveExpedition(ctx context.Context, fid, to, reason string, trip 
 		if reason == expeditionReturn && (!travelSettings(d).AutoReturn || tripOf(f).Origin != to || h.residentHeld(fid)) {
 			return errors.New("automatic return is paused")
 		}
+		recordHomeTrust(d, f)
 		h.desktopHolds.Delete(fid)
 		cancelDialogue(d, fid)
 		leaveHouse(d, fid)
@@ -400,8 +421,7 @@ func (h *Host) moveExpedition(ctx context.Context, fid, to, reason string, trip 
 			return errors.New("source phase changed")
 		}
 		if reason == expeditionDeparture {
-			cfg := travelSettings(d)
-			if !cfg.Enabled || cfg.Paused || !cfg.Resources || !allowedDestination(cfg.Allowed, to) || worldSettings(d).Paused {
+			if !departurePolicy(d, t.Familiar, *trip) {
 				paused = true
 				rollback(d, t.ID, o)
 				return nil

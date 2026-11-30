@@ -27,6 +27,7 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
+	Building                       *BuildingAppearance   `json:",omitempty"`
 	ResourceRarity, ResourceOrigin string                `json:",omitempty"`
 	Improvement                    *InstalledImprovement `json:",omitempty"`
 	Interior                       *InteriorPlacement    `json:",omitempty"`

@@ -154,7 +154,7 @@ public final class HostService extends Service {
                     getSystemService(NotificationManager.class).notify(31, notification(live));
                 } else if (child == null || !child.isAlive()) {
                     File exe = new File(getApplicationInfo().nativeLibraryDir, "libfamiliar.so");
-                    ProcessBuilder builder = new ProcessBuilder(exe.getAbsolutePath(), "--dir", state(this).getAbsolutePath(), "serve", "--role", "portable", "--listen", ":" + wirePort());
+                    ProcessBuilder builder = new ProcessBuilder(exe.getAbsolutePath(), "--dir", state(this).getAbsolutePath(), "serve", "--listen", ":" + wirePort());
                     builder.environment().put("HOME", getFilesDir().getAbsolutePath());
                     builder.redirectErrorStream(true);
                     builder.redirectOutput(new File(state(this), "startup.log"));

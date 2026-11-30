@@ -81,6 +81,9 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 	return nil
 }
 func (h *Host) tick() {
+	if h.routes.contact(h.ID).Conflict {
+		return
+	}
 	hw := h.Probe.get()
 	due := false
 	h.DB.view(func(d *Durable) {
@@ -198,6 +201,8 @@ func (h *Host) maintenance() {
 	defer tick.Stop()
 	recovery := time.NewTicker(5 * time.Second)
 	defer recovery.Stop()
+	printTick := time.NewTicker(time.Minute)
+	defer printTick.Stop()
 	travel := time.NewTicker(15 * time.Second)
 	defer travel.Stop()
 	sampling := time.NewTicker(5 * time.Second)
@@ -228,6 +233,17 @@ func (h *Host) maintenance() {
 					return nil
 				})
 			}
+		case <-printTick.C:
+			var enabled bool
+			h.DB.view(func(d *Durable) { enabled = printSettings(d).Autonomous })
+			if !enabled {
+				continue
+			}
+			h.goRun(func() {
+				ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
+				defer cancel()
+				_ = h.submitNovelty(ctx, NoveltyPrint{}, stationRequest)
+			})
 		case <-travel.C:
 			h.runExpeditions()
 		case <-temperatures.C:

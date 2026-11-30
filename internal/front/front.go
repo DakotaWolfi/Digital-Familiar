@@ -31,9 +31,11 @@ func Web() http.Handler {
 		case "/de.json":
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			_, _ = w.Write(locale.German())
+		case "/building.png":
+			buildingImage(w, r)
 		case "/palette.png":
 			paletteImage(w, r)
-		case "/", "/world.js", "/custom.js", "/about.js", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js", "/locale.js", "/minds.js", "/habits.js", "/house.js", "/theme.js":
+		case "/", "/habitat.html", "/habitat.js", "/world.js", "/custom.js", "/about.js", "/desk.js", "/desk.css", "/wolf.png", "/wolves.png", "/animations.json", "/living.js", "/locale.js", "/minds.js", "/habits.js", "/house.js", "/theme.js":
 			files.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
