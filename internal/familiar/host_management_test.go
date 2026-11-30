@@ -13,6 +13,8 @@ func TestHostRetirementAndReplacement(t *testing.T) {
 	ctx := context.Background()
 	a, b, c := machine(t, "Desktop", "desktop"), machine(t, "Old Android", "portable"), machine(t, "Offline witness", "general")
 	enroll(t, a, b, c)
+	witnessPath := c.Dir
+	c.Close()
 	f := born(t, b, "Fixture")
 	cmd := Command{Action: "host-revoke", ID: b.ID, Text: "retire " + b.ID}
 	if _, e := a.Do(ctx, cmd); e == nil {
@@ -29,7 +31,10 @@ func TestHostRetirementAndReplacement(t *testing.T) {
 	if _, e := b.create("blocked", ""); e == nil {
 		t.Fatal("retired host admitted a resident")
 	}
-	c.Fleet(ctx)
+	c, err = Start(witnessPath, "127.0.0.1:0", "127.0.0.1:0", nil)
+	require(t, err)
+	defer c.Close()
+	c.reconcileHostDirectory(ctx, a.Card())
 	if !c.revokedPeer(b.ID) {
 		t.Fatal("revocation was not reconciled from paired host")
 	}

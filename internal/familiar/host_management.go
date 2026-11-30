@@ -343,3 +343,45 @@ func arrivalAddress(remote, port string) string {
 	}
 	return ""
 }
+
+// Metadata and retirement still reconcile when a headless host keeps a
+// return-path worker open indefinitely and nobody opens its dashboard.
+func (h *Host) maintainHostDirectory() {
+	tick := time.NewTicker(25 * time.Second)
+	defer tick.Stop()
+	offset := 0
+	for {
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-tick.C:
+			peers := h.peers()
+			for range min(8, len(peers)) {
+				p := peers[offset%len(peers)]
+				offset++
+				q, cancel := context.WithTimeout(h.ctx, 1800*time.Millisecond)
+				h.reconcileHostDirectory(q, p)
+				cancel()
+			}
+		}
+	}
+}
+
+func (h *Host) reconcileHostDirectory(ctx context.Context, p Peer) {
+	var s Summary
+	if e := h.call(ctx, p, "status", nil, &s); e != nil || s.Protocol != Protocol || s.Host.ID != p.ID {
+		return
+	}
+	_ = h.learnRetirements(s.HostRevocations)
+	if h.revokedPeer(p.ID) {
+		return
+	}
+	if route := h.routes.contact(p.ID); route.Verified != "" {
+		s.Host.Address = route.Verified
+	} else {
+		s.Host.Address = p.Address
+	}
+	_ = h.rememberPeer(s.Host)
+	h.rememberIdentity(s)
+	h.learnBuildingOwners(s.Residents)
+}

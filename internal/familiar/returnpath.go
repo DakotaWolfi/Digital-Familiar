@@ -162,12 +162,7 @@ func (h *Host) maintainRoutes() {
 				stop()
 				if e == nil && s.Host.ID == p.ID && s.Protocol == Protocol {
 					_ = h.learnDeletions(s.Deletions)
-					_ = h.learnRetirements(s.HostRevocations)
-					if !h.revokedPeer(p.ID) {
-						s.Host.Address = p.Address
-						_ = h.rememberPeer(s.Host)
-						h.rememberIdentity(s)
-					}
+
 				}
 				if e != nil || !s.ReturnPath || s.Host.ID != p.ID || h.revokedPeer(p.ID) {
 					return
