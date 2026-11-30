@@ -624,12 +624,14 @@ async function loadHostDirectory(fill=false){
    tr(p.Conflicting?'Identity conflict':p.Online?'Online':'Offline'),p.Identity.Platform,p.Identity.Board,p.Identity.Habitat,
    p.LastSeen?new Date(p.LastSeen*1000).toLocaleString():tr('Never verified'),p.ID
   ].filter(Boolean).join(' · '));
-  const revoke=node('button','Retire this host');
-  revoke.disabled=!p.Online||p.Conflicting;
+  const revoke=node('button',p.Online?'Retire this host':'Remove retired offline host');
+  revoke.disabled=p.Conflicting;
   revoke.onclick=async()=>{
-   if(!confirm(tr('Evacuate this host and clear its home reservations first. Retire this installation?')))return;
+   if(!confirm(tr(p.Online?'Evacuate this host and clear its home reservations first. Retire this installation?':'Only remove a retired installation you have already evacuated and permanently stopped. Confirm removal?')))return;
    revoke.disabled=true;
-   try{await hostAdmin('host-revoke',{ID:p.ID,Text:'retire '+p.ID});await refresh();await loadHostDirectory();}
+   const action=p.Online?'host-revoke':'host-prune-offline';
+   const confirmation=(p.Online?'retire ':'evacuated and stopped ')+p.ID;
+   try{await hostAdmin(action,{ID:p.ID,Text:confirmation});await refresh();await loadHostDirectory();}
    catch(e){$('identity-message').textContent=tr(e.message);revoke.disabled=false}
   };
   row.append(node('strong',p.Name),details,revoke);return row;

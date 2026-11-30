@@ -645,6 +645,8 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		return nil, h.setHostIdentity(c)
 	case "host-revoke":
 		return nil, h.revokeHost(ctx, c)
+	case "host-prune-offline":
+		return nil, h.pruneOfflineHost(ctx, c)
 	case "host-retire-local":
 		if c.Text != "retire "+h.ID {
 			return nil, errors.New("confirm retirement of this host ID")

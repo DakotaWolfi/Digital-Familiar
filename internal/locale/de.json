@@ -952,5 +952,8 @@
   "Printstation unavailable or adapter missing": "Printstation nicht erreichbar oder Adapter fehlt",
   "Accepted by the Printstation": "Von der Printstation angenommen",
   "Unconfirmed. This job will not be retried.": "Unbestätigt. Dieser Auftrag wird nicht wiederholt.",
-  "Dropped by the Printstation": "Von der Printstation verworfen"
+  "Dropped by the Printstation": "Von der Printstation verworfen",
+  "Remove retired offline host": "Stillgelegtes Offline-Gerät entfernen",
+  "Only remove a retired installation you have already evacuated and permanently stopped. Confirm removal?": "Entferne nur eine bereits evakuierte und dauerhaft gestoppte Installation. Entfernen bestätigen?",
+  "known residents or migration commitments must be resolved first": "Zuerst bekannte Bewohner und laufende Übergaben sichern"
 }

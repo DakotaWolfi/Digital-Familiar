@@ -16,10 +16,13 @@ import (
 
 type HostIdentity struct {
 	ID, Name, Hostname, Board, Platform, Role, Habitat, Address, Instance string
+	Current                                                               int
+	NeedsEvacuation                                                       bool
 }
 
 type HostRevocation struct {
 	ID, Realm, PublicKey, Proof string
+	IssuedBy                    string `json:",omitempty"`
 	At                          int64
 }
 
@@ -67,7 +70,7 @@ func validHabitat(s string) bool {
 
 func (h *Host) identity(d *Durable) HostIdentity {
 	p := h.card(d)
-	return HostIdentity{ID: p.ID, Name: p.Name, Hostname: h.hostname, Board: h.board, Platform: runtime.GOOS + "/" + runtime.GOARCH, Role: p.Role, Habitat: d.Config.Habitat, Address: p.Address, Instance: h.instance}
+	return HostIdentity{ID: p.ID, Name: p.Name, Hostname: h.hostname, Board: h.board, Platform: runtime.GOOS + "/" + runtime.GOARCH, Role: p.Role, Habitat: d.Config.Habitat, Address: p.Address, Instance: h.instance, Current: len(d.Residents), NeedsEvacuation: retirementSafe(d) != nil}
 }
 
 func (h *Host) setHostIdentity(c Command) error {
@@ -95,7 +98,11 @@ func retirementSafe(d *Durable) error {
 }
 
 func (r HostRevocation) payload() []byte {
-	b, _ := json.Marshal([]any{"familiar-host-retirement-v1", r.ID, r.Realm, r.At})
+	values := []any{"familiar-host-retirement-v1", r.ID, r.Realm, r.At}
+	if r.IssuedBy != "" {
+		values = append(values, r.IssuedBy)
+	}
+	b, _ := json.Marshal(values)
 	return b
 }
 
@@ -112,10 +119,7 @@ func (h *Host) retire() (HostRevocation, error) {
 		if err := retirementSafe(d); err != nil {
 			return err
 		}
-		key, _ := hex.DecodeString(d.PrivateKey)
-		pub := ed25519.PrivateKey(key).Public().(ed25519.PublicKey)
-		r = HostRevocation{ID: h.ID, Realm: realm(d), PublicKey: hex.EncodeToString(pub), At: now()}
-		r.Proof = hex.EncodeToString(ed25519.Sign(key, r.payload()))
+		r = signRetirement(d, h.ID, "")
 		d.Retirement = &r
 		d.Draining, d.ResumeOnRestart = true, false
 		return nil
@@ -129,7 +133,82 @@ func validRetirement(realmID string, r HostRevocation) bool {
 	}
 	pub, e := hex.DecodeString(r.PublicKey)
 	proof, p := hex.DecodeString(r.Proof)
-	return e == nil && p == nil && digest(pub) == r.ID && ed25519.Verify(pub, r.payload(), proof)
+	issuer := r.ID
+	if r.IssuedBy != "" {
+		issuer = r.IssuedBy
+	}
+	return e == nil && p == nil && digest(pub) == issuer && ed25519.Verify(pub, r.payload(), proof)
+}
+
+func trustedRetirement(d *Durable, local string, r HostRevocation) bool {
+	if !validRetirement(realm(d), r) {
+		return false
+	}
+	if r.IssuedBy == "" || r.IssuedBy == local {
+		return true
+	}
+	if former := d.Revoked[r.IssuedBy]; former.ID != "" {
+		return r.At <= former.At
+	}
+	return d.Peers[r.IssuedBy].ID != ""
+}
+
+func signRetirement(d *Durable, id, issuer string) HostRevocation {
+	key, _ := hex.DecodeString(d.PrivateKey)
+	pub := ed25519.PrivateKey(key).Public().(ed25519.PublicKey)
+	r := HostRevocation{ID: id, Realm: realm(d), IssuedBy: issuer, PublicKey: hex.EncodeToString(pub), At: now()}
+	r.Proof = hex.EncodeToString(ed25519.Sign(key, r.payload()))
+	return r
+}
+
+func safeRevocationHere(d *Durable, r HostRevocation) bool {
+	return !unsettledWith(d, r.ID) && (r.IssuedBy == "" || !knownOwnershipOn(d, r.ID))
+}
+
+func knownOwnershipOn(d *Durable, id string) bool {
+	if latest := d.HostCards[id]; latest.Current > 0 || latest.NeedsEvacuation {
+		return true
+	}
+	for _, r := range d.Receipts {
+		if r.Phase == "sent" && r.Target == id && r.Epoch >= d.Seen[r.Familiar] && d.Residents[r.Familiar].ID == "" && d.Deletions[r.Familiar].Epoch < r.Epoch {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Host) pruneOfflineHost(ctx context.Context, c Command) error {
+	if c.ID == h.ID || c.Text != "evacuated and stopped "+c.ID {
+		return errors.New("confirm that the selected installation was evacuated and permanently stopped")
+	}
+	p, e := h.peer(c.ID)
+	if e != nil {
+		return e
+	}
+	if h.routes.contact(p.ID).Conflict {
+		return errors.New("resolve the copied identity first")
+	}
+	q, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	var s Summary
+	if e = h.call(q, p, "status", nil, &s); e == nil {
+		return errors.New("host is online; use verified retirement")
+	}
+	return h.DB.update(func(d *Durable) error {
+		if d.Peers[p.ID].ID == "" || unsettledWith(d, p.ID) || knownOwnershipOn(d, p.ID) {
+			return errors.New("known residents or migration commitments must be resolved first")
+		}
+		if len(d.Revoked) >= 512 {
+			return errors.New("retirement record limit reached")
+		}
+		if d.Revoked == nil {
+			d.Revoked = map[string]HostRevocation{}
+		}
+		d.Revoked[p.ID] = signRetirement(d, p.ID, h.ID)
+		delete(d.Peers, p.ID)
+		delete(d.HostCards, p.ID)
+		return nil
+	})
 }
 
 func unsettledWith(d *Durable, id string) bool {
@@ -171,7 +250,7 @@ func (h *Host) learnRetirements(records []HostRevocation) error {
 	var fresh []HostRevocation
 	h.DB.view(func(d *Durable) {
 		for _, r := range records {
-			if r.ID != h.ID && d.Revoked[r.ID].ID == "" && validRetirement(realm(d), r) {
+			if r.ID != h.ID && d.Revoked[r.ID].ID == "" && trustedRetirement(d, h.ID, r) {
 				fresh = append(fresh, r)
 			}
 		}
@@ -187,7 +266,7 @@ func (h *Host) learnRetirements(records []HostRevocation) error {
 			if len(d.Revoked) >= 512 {
 				return errors.New("retirement record limit reached")
 			}
-			if !unsettledWith(d, r.ID) && validRetirement(realm(d), r) {
+			if safeRevocationHere(d, r) && trustedRetirement(d, h.ID, r) {
 				d.Revoked[r.ID] = r
 				delete(d.Peers, r.ID)
 				delete(d.HostCards, r.ID)
@@ -222,7 +301,7 @@ func (h *Host) revokeHost(ctx context.Context, c Command) error {
 
 func (h *Host) importRetirement(r HostRevocation) error {
 	var allowed bool
-	h.DB.view(func(d *Durable) { allowed = r.ID != h.ID && validRetirement(realm(d), r) && !unsettledWith(d, r.ID) })
+	h.DB.view(func(d *Durable) { allowed = r.ID != h.ID && trustedRetirement(d, h.ID, r) && safeRevocationHere(d, r) })
 	if !allowed {
 		return errors.New("invalid retirement proof or unresolved ownership")
 	}

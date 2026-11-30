@@ -28,6 +28,6 @@ The real released v0.4.5 Linux executable was used for migration and upgrade smo
 
 - Physical PT35, Collar Pet, e-paper hardware, Printstation and Epson acceptance remain open. The HTML habitat and monochrome frame renderers can be tested without hardware. The Printstation extension is opt-in.
 - Known-address checks detect two independently reachable active copies. Two isolated networks or competing instances that are indistinguishable through one endpoint still require the operator to locate and shut down a copy. The encrypted backup procedure covers evacuated checkpoints only.
-- A permanently offline installation requires a signed retirement proof. The software cannot establish ownership safety for an unreachable legacy store from cached names or empty counts.
+- An offline retirement without a proof requires the owner to confirm that the installation was evacuated and permanently stopped. Known resident ownership or unsettled journals block removal. Current state on an unreachable device cannot be verified automatically.
 - Native Windows, Wayland and the X11 fallback use the shared building silhouettes. The X11 building overlay uses the compositor’s Shape extension.
 - The APK signing identity follows the protected workflow configuration. A fallback signer may change between releases. Check the public fingerprint before updating an installed copy.

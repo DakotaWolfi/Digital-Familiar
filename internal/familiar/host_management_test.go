@@ -129,3 +129,33 @@ func TestEncryptedIdentityCheckpoint(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestOfflineLegacyRetirementGuardsEvidence(t *testing.T) {
+	ctx := context.Background()
+	a, old, witness := machine(t, "Desktop", "desktop"), machine(t, "Legacy phone", "portable"), machine(t, "Witness", "general")
+	enroll(t, a, old, witness)
+	f := born(t, a, "Traveller")
+	require(t, a.move(ctx, f.ID, old.ID, "manual"))
+	a.Fleet(ctx)
+	path, id := old.Dir, old.ID
+	old.Close()
+	c := Command{Action: "host-prune-offline", ID: id, Text: "evacuated and stopped " + id}
+	if _, e := a.Do(ctx, c); e == nil {
+		t.Fatal("revoked a known active owner")
+	}
+	restarted, e := Start(path, "127.0.0.1:0", "127.0.0.1:0", nil)
+	require(t, e)
+	defer restarted.Close()
+	restarted.Probe.mu.Lock()
+	restarted.Probe.hw.FreeRAMMiB = 8192
+	restarted.Probe.mu.Unlock()
+	require(t, restarted.move(ctx, f.ID, a.ID, "manual"))
+	a.Fleet(ctx)
+	restarted.Close()
+	_, e = a.Do(ctx, c)
+	require(t, e)
+	witness.reconcileHostDirectory(ctx, a.Card())
+	if !a.revokedPeer(id) || !witness.revokedPeer(id) || activeCount(f.ID, a) != 1 {
+		t.Fatal("offline revocation lost authority or failed to propagate")
+	}
+}

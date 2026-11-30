@@ -114,7 +114,7 @@ func (h *Host) reverse(ctx context.Context, p Peer, path string, in, out any) er
 }
 func (h *Host) returnWorker(ctx context.Context, p Peer) {
 	var last *reverseReply
-	for ctx.Err() == nil {
+	for ctx.Err() == nil && !h.revokedPeer(p.ID) {
 		var req *reverseRequest
 		_, e := h.direct(ctx, p, "poll", pollBody{h.Card(), last}, &req)
 		if e != nil {

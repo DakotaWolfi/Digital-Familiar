@@ -635,6 +635,15 @@ func (h *Host) acceptJoin(from string, j joinRequest) (joined, error) {
 	})
 	return a, e
 }
+func containsPeer(peers []Peer, id string) bool {
+	for _, p := range peers {
+		if p.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *Host) join(ctx context.Context, i *Invite) error {
 	if i == nil || len(i.Code) != 64 || i.Host.ID == h.ID {
 		return errors.New("invalid invitation")
@@ -659,7 +668,7 @@ func (h *Host) join(ctx context.Context, i *Invite) error {
 		}
 		d.RealmKey = a.Key
 		for _, r := range a.Revoked {
-			if r.ID != h.ID && validRetirement(realm(d), r) && !unsettledWith(d, r.ID) {
+			if r.ID != h.ID && (validRetirement(realm(d), r) && (r.IssuedBy == "" || containsPeer(a.Peers, r.IssuedBy))) && safeRevocationHere(d, r) {
 				if d.Revoked == nil {
 					d.Revoked = map[string]HostRevocation{}
 				}
