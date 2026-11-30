@@ -44,7 +44,7 @@ function hub_config(): array
         reject(400, 'https-required');
     }
     if ($cfg['encryption_key'] === $cfg['admin_bootstrap_secret'] || !extension_loaded('pdo_mysql') ||
-        !extension_loaded('sodium') || !preg_match('/\A[a-zA-Z0-9_]+\z/D', $cfg['db_name'])) {
+        !extension_loaded('sodium') || !preg_match('/\A[a-zA-Z0-9_-]+\z/D', $cfg['db_name'])) {
         reject(503, 'setup-required');
     }
     $holdPath=$path.'.hold';
