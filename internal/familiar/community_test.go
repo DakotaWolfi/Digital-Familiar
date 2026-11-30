@@ -105,8 +105,31 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 			returned = returned || tripOf(f).Phase == "Returned"
 			carried = carried || collectedLED(f) != ""
 		}
-		if activeCount(b.ID, h, p) != 1 {
-			t.Fatal("duplicate or missing active resident")
+		// Read both stores at one point in time. The real-time recovery
+		// worker can commit a handoff between two separate resident reads.
+		hostsHaveTraveller := false
+		h.DB.view(func(a *Durable) {
+			p.DB.view(func(z *Durable) {
+				_, atHome := a.Residents[b.ID]
+				_, visiting := z.Residents[b.ID]
+				if atHome || visiting {
+					hostsHaveTraveller = atHome != visiting
+					return
+				}
+				// A released familiar may have no active copy until its
+				// destination commits. It must still have a durable outbox.
+				for _, state := range []*Durable{a, z} {
+					for _, out := range state.Out {
+						if out.Transfer.Familiar.ID == b.ID && (out.Phase == "offering" || out.Phase == "released") {
+							hostsHaveTraveller = true
+							return
+						}
+					}
+				}
+			})
+		})
+		if !hostsHaveTraveller {
+			t.Fatal("duplicate active resident or missing durable authority")
 		}
 		h.DB.view(func(d *Durable) {
 			all := true
