@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"sort"
-	"strings"
 	"syscall"
 	"time"
 

@@ -18,6 +18,12 @@ python scripts/printstation-novelty-smoke.py --station-root /path/to/RC_Print_St
 
 The test fixtures cover obsolete-address reconciliation, replacement trust, a simultaneous copied key, backup decryption and activation, home access, distinct artwork and tiers, and optional autonomous travel. The existing three-resident tests exercise offline maintenance, construction, community activity and authenticated migration. The printer smoke test imports the real v0.8.4 core at commit `870c2a42d8edee07879074adf335888f7861128c` and injects a mock sender. It verifies disabled defaults, strict templates, safety priority, guarded busy state and deduplication after restart.
 
+## Local release candidate checks
+
+A 90.1-second headless Linux x64 sample ran three residents with no inference provider. Resident memory was about 19.8–25.9 MiB and average CPU use was 0.33% of one logical core. These figures describe a hosted sample. They are independent of physical power and display performance.
+
+The real released v0.4.5 Linux executable was used for migration and upgrade smoke tests. The local update fixture exercised activation, checksum rollback, and preservation of three resident UUIDs, ownership epochs, pairing and the host identity.
+
 ## Limits
 
 - Physical PT35, Collar Pet, e-paper hardware, Printstation and Epson acceptance remain open. The HTML habitat and monochrome frame renderers can be tested without hardware. The Printstation extension is opt-in.
