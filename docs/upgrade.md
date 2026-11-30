@@ -4,7 +4,7 @@
 
 Keep the existing private state directory when upgrading Windows or Linux. A protocol v1 peer running v0.4.5 can still transfer a familiar manually. Upgrade paired devices before relying on retirement checks, identity recovery or leisure travel. Existing names, identities, projects and explicitly saved permission values remain valid.
 
-Compare Android signer fingerprints before updating. A public v0.4.5 installation predates the encrypted checkpoint feature. If the published signer changes, transfer its residents to a trusted device and verify the empty source before replacement. For future v0.4.6 upgrades, export an encrypted checkpoint after evacuation before replacing an installation. See the recovery procedure for restarting and activating a restored instance. [Recovery and hardware guide](embedded-habitats.md)
+The public v0.4.6 Android certificate differs from v0.4.5. Before replacing v0.4.5, transfer every resident to a reachable trusted device, settle every transfer, and verify that the old Android runtime is empty. Reassign any home reservations on the old installation. Replace the empty app, pair the fresh host, and move residents back. Set the new Android identity as their home if you want that assignment. The encrypted checkpoint feature is available starting with v0.4.6. For future replacements, export the checkpoint after evacuation if you need to preserve the phone’s identity and local world. The recovery procedure describes how to reactivate it. [Recovery and hardware guide](embedded-habitats.md) · [Public signer verification](verification-v046.md#hosted-and-published-release-checks)
 
 ## v0.4.5
 
