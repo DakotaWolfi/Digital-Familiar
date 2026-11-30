@@ -990,5 +990,14 @@
   "Shutdown default for this familiar": "Standard zum Herunterfahren für dieses Wesen",
   "Save this familiar’s shutdown default": "Standard zum Herunterfahren speichern",
   "Use saved defaults": "Gespeicherte Einstellungen verwenden",
-  "Cancel unpublished departure": "Noch unbestätigte Abreise abbrechen"
+  "Cancel unpublished departure": "Noch unbestätigte Abreise abbrechen",
+  "Test HTTPS connection": "HTTPS-Verbindung testen",
+  "Testing Travel Hub HTTPS…": "HTTPS-Verbindung zum Reisezentrum wird geprüft …",
+  "Travel Hub HTTPS and API are ready.": "HTTPS und die API des Reisezentrums sind verfügbar.",
+  "Travel Hub hostname could not be resolved. Check the address and device DNS settings.": "Der Name des Reisezentrums konnte nicht aufgelöst werden. Prüfe die Adresse und die DNS-Einstellungen.",
+  "Travel Hub DNS lookup timed out. Check the device network and DNS settings.": "Die DNS-Abfrage hat zu lange gedauert. Prüfe das Netzwerk und die DNS-Einstellungen.",
+  "Travel Hub TLS certificate verification failed. Check the address, device clock, and server certificate chain.": "Das TLS-Zertifikat konnte nicht geprüft werden. Prüfe die Adresse, die Gerätezeit und die Zertifikatskette.",
+  "No Android trusted certificate authorities could be loaded. Restart the Android app and retry.": "Android konnte keine vertrauenswürdigen Zertifizierungsstellen laden. Starte die App neu.",
+  "Travel Hub HTTPS request timed out. Check the network and retry.": "Die HTTPS-Anfrage hat zu lange gedauert. Prüfe das Netzwerk und versuche es erneut.",
+  "Travel Hub server refused the HTTPS connection. Check the address and port.": "Der Server hat die HTTPS-Verbindung abgelehnt. Prüfe die Adresse und den Port."
 }

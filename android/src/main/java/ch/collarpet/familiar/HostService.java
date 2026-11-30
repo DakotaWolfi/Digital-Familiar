@@ -16,6 +16,10 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.KeyStore;
+import java.security.cert.X509Certificate;
+import java.util.Base64;
+import java.util.Enumeration;
 import java.util.concurrent.*;
 
 public final class HostService extends Service {
@@ -57,6 +61,43 @@ public final class HostService extends Service {
         }
         return 47440;
     }
+    private void configureSystemTrust(ProcessBuilder process) {
+        try {
+            // AndroidCAStore tracks Conscrypt's active system trust, including
+            // the updatable store used on current Android versions.
+            KeyStore store = KeyStore.getInstance("AndroidCAStore");
+            store.load(null);
+            File directory = new File(state(this), "system-trust");
+            Files.createDirectories(directory.toPath());
+            AtomicFile bundle = new AtomicFile(new File(directory, "roots.pem"));
+            FileOutputStream out = bundle.startWrite();
+            try {
+                int count = 0;
+                Base64.Encoder pem = Base64.getMimeEncoder(64, new byte[]{'\n'});
+                for (Enumeration<String> names = store.aliases(); names.hasMoreElements();) {
+                    String alias = names.nextElement();
+                    if (!alias.startsWith("system:")) continue;
+                    java.security.cert.Certificate cert = store.getCertificate(alias);
+                    if (!(cert instanceof X509Certificate)) continue;
+                    out.write("-----BEGIN CERTIFICATE-----\n".getBytes(StandardCharsets.US_ASCII));
+                    out.write(pem.encode(cert.getEncoded()));
+                    out.write("\n-----END CERTIFICATE-----\n".getBytes(StandardCharsets.US_ASCII));
+                    count++;
+                }
+                if (count == 0) throw new IOException("Android system trust store is empty");
+                bundle.finishWrite(out);
+            } catch (Exception failure) {
+                bundle.failWrite(out);
+                throw failure;
+            }
+            process.environment().put("SSL_CERT_FILE", bundle.getBaseFile().getAbsolutePath());
+            process.environment().put("SSL_CERT_DIR", directory.getAbsolutePath());
+        } catch (Exception unavailable) {
+            // Still start local hosting. Go can try its built-in system paths.
+            android.util.Log.w("DigitalFamiliar", "Could not load Android system trust anchors");
+        }
+    }
+
     private void writeSample(String name, JSONObject data) throws Exception {
         AtomicFile file = new AtomicFile(new File(state(this), name));
         FileOutputStream out = file.startWrite();
@@ -157,6 +198,7 @@ public final class HostService extends Service {
                     File exe = new File(getApplicationInfo().nativeLibraryDir, "libfamiliar.so");
                     ProcessBuilder builder = new ProcessBuilder(exe.getAbsolutePath(), "--dir", state(this).getAbsolutePath(), "serve", "--listen", ":" + wirePort());
                     builder.environment().put("HOME", getFilesDir().getAbsolutePath());
+                    configureSystemTrust(builder);
                     builder.redirectErrorStream(true);
                     builder.redirectOutput(new File(state(this), "startup.log"));
                     child = builder.start();

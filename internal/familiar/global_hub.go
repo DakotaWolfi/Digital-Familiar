@@ -15,7 +15,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -116,13 +115,36 @@ type hubOperationError struct {
 	Reason string
 }
 
-func (e hubOperationError) Error() string { return "travel hub: " + e.Reason }
+func (e hubOperationError) Error() string {
+	if e.Reason != "" {
+		return fmt.Sprintf("Travel Hub HTTP %d: %s", e.Code, e.Reason)
+	}
+	return fmt.Sprintf("Travel Hub returned HTTP %d.", e.Code)
+}
 
 var hubEndpointClient = &http.Client{
 	Timeout:       6 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
-var knownHubError = regexp.MustCompile(`^[a-z0-9-]{1,80}$`)
+
+// Only publish documented API codes, never arbitrary strings from the remote server.
+func hubAPIReason(code string) string {
+	switch code {
+	case "active-trip-limit", "authentication-required", "checkpoint-locked", "custody-unavailable",
+		"departure-cancelled", "destination-unavailable", "enroll-home-first", "familiar-already-travelling-or-stale",
+		"guest-interaction-cooldown", "guest-interaction-disabled", "guest-social-disabled", "host-already-enrolled",
+		"host-authentication-required", "host-limit", "household-already-bound", "hub-unavailable", "https-required",
+		"invalid-admission", "invalid-checkpoint", "invalid-gesture", "invalid-guest-event", "invalid-identifier",
+		"invalid-json", "invalid-label", "invalid-number", "invalid-projection", "invalid-recovery-host", "json-required",
+		"lease-fenced", "offer-unavailable", "owner-authentication-required", "pair-household-hosts-first",
+		"post-required", "protocol-mismatch", "rate-limit", "recovery-hold", "registration-code-unavailable",
+		"request-too-large", "schema-required", "setup-required", "stale-revision", "trip-conflict",
+		"unknown-operation", "unknown-trip":
+		return code
+	default:
+		return ""
+	}
+}
 
 func hubIdentifier(s string, length int) bool {
 	_, err := hex.DecodeString(s)
@@ -156,13 +178,9 @@ func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation strin
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	client := hubEndpointClient
-	if h.globalHTTP != nil {
-		client = h.globalHTTP
-	}
-	res, err := client.Do(req)
+	res, err := h.hubClient().Do(req)
 	if err != nil {
-		return errors.New("cannot reach the travel hub over HTTPS")
+		return errors.New(hubNetworkError(err).Message)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, globalHubLimit+1))
@@ -171,14 +189,22 @@ func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation strin
 		Data    json.RawMessage `json:"data"`
 		Error   string          `json:"error"`
 	}
-	if err != nil || len(raw) > globalHubLimit || json.Unmarshal(raw, &reply) != nil || reply.Version != globalHubVersion {
-		return errors.New("incompatible or unavailable travel hub")
-	}
+	valid := err == nil && len(raw) <= globalHubLimit && json.Unmarshal(raw, &reply) == nil && reply.Version == globalHubVersion
 	if res.StatusCode != http.StatusOK {
-		if !knownHubError.MatchString(reply.Error) {
-			return errors.New("travel hub rejected the request")
+		reason := ""
+		if valid {
+			reason = hubAPIReason(reply.Error)
 		}
-		return hubOperationError{res.StatusCode, reply.Error}
+		if reason != "" {
+			return hubOperationError{res.StatusCode, reason}
+		}
+		return errors.New((hubOperationError{Code: res.StatusCode}).Error())
+	}
+	if !valid {
+		if err != nil {
+			return errors.New(hubNetworkError(err).Message)
+		}
+		return errors.New("HTTPS works. The server did not return a valid Travel Hub API response.")
 	}
 	if out != nil && json.Unmarshal(reply.Data, out) != nil {
 		return errors.New("invalid travel hub response")

@@ -73,6 +73,14 @@ async function refreshHub(){
   $('hub-guests').append(line);
  }
 }
+wire('hub-test',async()=>{
+ const result=$('hub-test-result');
+ result.textContent=tr('Testing Travel Hub HTTPS…');
+ try {
+  const report=await hubSend('global-test',{Target:$('hub-url').value});
+  result.textContent=tr(report.Message);
+ } catch(e) { result.textContent=tr(e.message); }
+});
 wire('hub-enroll',async()=>{
  const secret=$('hub-key').value.trim();
  try{await hubSend('global-enroll',{Target:$('hub-url').value,Text:secret});await refreshHub()}

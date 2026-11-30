@@ -1,5 +1,13 @@
 # Upgrade an inhabited household
 
+## v0.4.7.2
+
+On Windows and Linux, use the v0.4.7.1 updater or install over the same state directory. Complete outstanding handovers first. A normal update preserves the host ID, familiar IDs, houses, inventories, memories and travel settings.
+
+Android releases now use the permanent owner signer. Compare the installed and published fingerprints. APKs signed with the same permanent key can update in place. For a previous fallback-signed app, evacuate residents to a verified paired host, settle transfers and export an encrypted empty-host checkpoint. Keep the checkpoint and password separately. If the alternate package ID is free, install the permanent release under that ID beside the old app. If both IDs are occupied, replace only an empty installation after confirming its stored data is backed up. Force-stop the source app before importing the checkpoint, restart the receiver and activate with a reachable paired witness. Confirm the restored host ID before returning residents or resuming Travel Hub activity. Leave the old copy stopped after activation. Use the same APK package ID and permanent key for future in-place upgrades.
+
+[Encrypted host identity recovery](embedded-habitats.md#back-up-or-recover-an-android-identity) · [Android signing](android-signing.md)
+
 ## v0.4.7.1
 
 The updater shipped in v0.4.7 only recognises three-part versions. Install the hotfix once from the [release downloads](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.7.1). Future checks on v0.4.7.1 recognise both three- and four-part versions.

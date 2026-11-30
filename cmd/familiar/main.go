@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const usage = "familiar [--dir PATH] serve|gui|companion|version|status|fleet|create|rename|delete|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
+const usage = "familiar [--dir PATH] serve|gui|companion|version|travel-hub-test|status|fleet|create|rename|delete|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
 
 func run(args []string) error {
 	if len(args) == 2 && args[0] == "update-handoff" {
@@ -98,6 +98,21 @@ func run(args []string) error {
 			return err
 		}
 		return front.HabitatView(dir, exe, args)
+	}
+	if op == "travel-hub-test" {
+		fs := flag.NewFlagSet("travel-hub-test", flag.ContinueOnError)
+		address := fs.String("url", "https://df-travel-hub.famosindustries.ch", "Travel Hub HTTPS address")
+		if e := fs.Parse(args); e != nil {
+			return e
+		}
+		result := familiar.TestTravelHub(context.Background(), *address)
+		if e := json.NewEncoder(os.Stdout).Encode(result); e != nil {
+			return e
+		}
+		if !result.OK {
+			return errors.New(result.Category)
+		}
+		return nil
 	}
 	if op == "serve" {
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
