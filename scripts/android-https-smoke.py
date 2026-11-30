@@ -69,24 +69,26 @@ def run(archive):
         done.callback(phone.close)
         api = phone.api("global-test", Target=PORTAL)
         assert api["OK"] and api["HTTP"] == 200 and api["Protocol"] == 1, api
+        print("Installed Android foreground runtime reached the public Travel Hub over verified HTTPS.", flush=True)
         home = adb("shell", "run-as", phone.app, "pwd")
         bundle = home + "/files/host/system-trust/roots.pem"
         roots = adb("shell", "run-as", phone.app, "grep", "-c", "BEGIN", bundle)
         assert int(roots) > 0
         base = adb("shell", "pm", "path", phone.app).splitlines()[0].removeprefix("package:")
         executable = str(Path(base).parent / "lib/x86_64/libfamiliar.so")
-        trust = f"SSL_CERT_FILE={bundle} SSL_CERT_DIR={home}/files/host/system-trust"
+        # Match the supervisor's environment. The shell's HOME can be absent.
+        trust = f"HOME={home}/files SSL_CERT_FILE={bundle} SSL_CERT_DIR={home}/files/host/system-trust"
         native = f"{trust} {executable} travel-hub-test --url {PORTAL}"
-        good = subprocess.run(native_command(phone.app, "GODEBUG=netdns=cgo+2 "+native),
-                              capture_output=True, text=True, timeout=16, check=True)
-        assert "using the cgo DNS resolver" in good.stderr, good.stderr
+        good = subprocess.run(native_command(phone.app, "GODEBUG=netdns=cgo+2 " + native),
+                              capture_output=True, text=True, timeout=16)
+        assert good.returncode == 0, (good.stdout, good.stderr)
+        assert "cgo DNS resolver" in good.stderr, good.stderr
         assert json.loads(good.stdout)["OK"]
         old = subprocess.run(native_command(phone.app, "GODEBUG=netdns=go+2 "+native),
                              capture_output=True, text=True, timeout=16)
         old_report = json.loads(old.stdout)
         assert old.returncode and old_report["Category"] in ("dns", "dns-timeout"), old_report
-        print("Installed Android runtime reached the public Travel Hub over verified HTTPS with system roots.")
-        print("Forcing the previous pure-Go resolver with the same roots reproduced:",old_report["Category"])
+        print("Forcing the previous pure-Go resolver with the same roots reproduced:", old_report["Category"], flush=True)
 
         work = Path(folder)
         crt, key = work/"ca.pem", work/"key.pem"
@@ -114,7 +116,7 @@ def run(archive):
         subprocess.run(native_command(phone.app,f"mkdir -p {fixture} && cat > {fixture}/roots.pem"),
                        input=crt.read_bytes(), check=True)
         process = subprocess.Popen(native_command(phone.app,
-                    f"echo $$ > {fixture}/pid; export SSL_CERT_FILE={fixture}/roots.pem SSL_CERT_DIR={fixture}; "
+                    f"echo $$ > {fixture}/pid; export HOME={home}/files SSL_CERT_FILE={fixture}/roots.pem SSL_CERT_DIR={fixture}; "
                     f"exec {executable} --dir {fixture} serve --listen 127.0.0.1:0"),
                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         done.callback(process.terminate)
