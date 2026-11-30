@@ -261,12 +261,12 @@ jobs:
           api-level: 35
           arch: x86_64
           script: |
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-14/Familiar-android.apk" "$RUNNER_TEMP/in-place-15/Familiar-android.apk"
+            adb uninstall ch.collarpet.familiar.living
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
             python3 scripts/android-https-smoke.py dist/debug/Familiar-android.apk
             adb uninstall ch.collarpet.familiar.living
             python3 scripts/android-hotfix-smoke.py dist/v047/Familiar-android.apk dist/debug-side/Familiar-android.apk dist/familiar
-            adb uninstall ch.collarpet.familiar.living
-            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-14/Familiar-android.apk" "$RUNNER_TEMP/in-place-15/Familiar-android.apk"
 
   global-hub:
     runs-on: ubuntu-latest

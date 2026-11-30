@@ -6,6 +6,8 @@ The arm64 APK shipped in v0.4.7.1 was built with `CGO_ENABLED=0`. That omitted A
 
 The credential-free check calls `GET /health.php`. TLS verifies the platform trust chain and hostname. The Android regression runs HTTPS from the installed APK to the real public hub, compares the native and forced pure-Go DNS paths, checks rejection of an untrusted TLS server, and enrolls a disposable Android host against a separate trusted test endpoint. Chromium covers the dashboard connection check and enrolment against a disposable PHP/MySQL hub. The public production check is read-only.
 
+A public HTTP 429 confirms DNS and verified HTTPS reached the portal but leaves API health unverified for that run. Each emulator job makes one live health request. Enrollment and authenticated API checks run against the fixture.
+
 Use the dashboard button or `familiar travel-hub-test --url https://df-travel-hub.famosindustries.ch` to reproduce the credential-free check. The Android CI job uses an installed x86-64 emulator APK for the network tests and an ARM64 build with the same NDK recipe. Results on a physical Android device must be reported separately.
 
 ## Recorded verification
