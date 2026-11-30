@@ -25,6 +25,7 @@ Guests stop progressing when checkpoints cannot be acknowledged or their lease c
 Commands are executed on the local host. Use `familiar request` with private JSON on standard input for enrollment so the owner key stays out of shell history. The JSON object uses `Action: "global-enroll"`, the HTTPS address in `Target`, and the portal key in `Text`.
 
 ```sh
+familiar travel-hub-test --url https://df-travel-hub.famosindustries.ch
 familiar global-status
 familiar global-directory
 familiar global-depart --id FAMILIAR_UUID --to DESTINATION_HOST_ID --value 30
@@ -40,7 +41,7 @@ The portal identifies a trip separately from a familiar. If a start request lose
 
 Keep the same private Windows or Linux state directory. For Android compare the published APK signing certificate against the installed one before replacing the app. An Android app uninstall removes its local world and identity. Use the v0.4.6 encrypted empty-host checkpoint procedure when a signer change requires replacement. Finish travel and local transfers before a downgrade or identity backup. Recover local encrypted state through the normal host backup procedure.
 
-Check **Global Travel Hub** for enrollment, last connection, journal count, checkpoint revision and guest activity. Destination availability requires a recent heartbeat, capacity and the household’s permission. Recovery can fail safely if an alternate shares the same portal account but lacks the household’s private state. Pair hosts locally before enrolling. Credentials and checkpoint contents are excluded from exported host diagnostics.
+Check **Global Travel Hub** for enrollment, last connection, journal count, checkpoint revision and guest activity. **Test HTTPS connection** checks DNS, TLS and hub readiness without a household credential. Destination availability requires a recent heartbeat, capacity and the household’s permission. Recovery can fail safely if an alternate shares the same portal account but lacks the household’s private state. Pair hosts locally before enrolling. Credentials and checkpoint contents are excluded from exported host diagnostics.
 
 [Protocol and deployment](https://github.com/DakotaWolfi/Digital-Familiar/tree/travel-portal/docs) · [Upgrade guide](upgrade.md)
 

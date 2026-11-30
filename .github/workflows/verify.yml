@@ -331,9 +331,12 @@ jobs:
           signer=$(cat dist/android-signer.txt)
           grep -Eq '^[a-f0-9]{64}$' dist/android-signer.txt
           printf '\nAndroid public signer SHA-256 %s.\n' "$signer" >> "$RUNNER_TEMP/familiar-release-notes.md"
-          if [ "$signer" = 97fb97290a548fddb83ab4c4b1c7c23631b4a13f50e6082f32294da31d12372d ]; then
-            printf '\nThe standard Android APK matches the v0.4.7 public signer.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
-          else
-            printf '\nThe permanent Android signer differs from the earlier fallback signer. Follow the encrypted checkpoint migration guide.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
-          fi
+          case "$signer" in
+            9f768b26f2b87fd3f9c2c475fc07a811b4e4a5eb5c87a67cf938a4ba1c4c3379)
+              printf '\nThe APKs match the v0.4.7.1 public signer. Update using the same package ID.\n' ;;
+            97fb97290a548fddb83ab4c4b1c7c23631b4a13f50e6082f32294da31d12372d)
+              printf '\nThe APKs match the v0.4.7 public signer. For v0.4.7.1 installations, follow the encrypted checkpoint migration guide.\n' ;;
+            *)
+              printf '\nFor older APKs with a different signer, follow the encrypted checkpoint migration guide.\n' ;;
+          esac >> "$RUNNER_TEMP/familiar-release-notes.md"
           gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*

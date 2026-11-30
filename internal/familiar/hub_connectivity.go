@@ -98,7 +98,12 @@ func testTravelHub(ctx context.Context, client *http.Client, address string) Hub
 	result := HubConnection{HTTP: response.StatusCode}
 	// The production endpoint sends its structured readiness body even on 503.
 	body, err := io.ReadAll(io.LimitReader(response.Body, 8193))
-	valid := err == nil && len(body) <= 8192 && json.Unmarshal(body, &health) == nil
+	if err != nil {
+		result = hubNetworkError(err)
+		result.HTTP = response.StatusCode
+		return result
+	}
+	valid := len(body) <= 8192 && json.Unmarshal(body, &health) == nil
 	if valid && health.Service == "digital-familiar-travel-hub" {
 		result.Protocol = health.Protocol
 		if result.Protocol != globalHubVersion {

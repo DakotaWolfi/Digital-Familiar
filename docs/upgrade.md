@@ -115,7 +115,7 @@ The v0.1.0 public APK was signed with a runner-generated key. Its private signin
 
 A new Android host gets its own UUID and is paired once. A resident moves between installations through authenticated migration carrying its existing identity, memories and history. Keep the original application installed as long as it owns residents, outstanding transfers or home reservations. An organization that owns the original signing key can build a same-package update with `FAMILIAR_APPLICATION_ID=ch.collarpet.familiar`, `FAMILIAR_KEYSTORE`, `FAMILIAR_KEY_ALIAS` and `FAMILIAR_KEYPASS`. Use the same Android account/profile for in-place updates.
 
-Release CI can read a protected base64 keystore, signing password and alias from the repository's Actions secrets (`FAMILIAR_ANDROID_KEYSTORE_B64`, `FAMILIAR_ANDROID_SIGNING_PASSWORD` and `FAMILIAR_ANDROID_SIGNING_ALIAS`). When absent it signs an installable APK with a job-local debug key. The build prints the public certificate fingerprint. Preserve a private release signer for future in-place updates to the Living package.
+Starting with v0.4.7.2, release CI requires the owner keystore, password and alias from the repository's Actions secrets. See [Android release signing](android-signing.md) for setup and fingerprint verification.
 
 ## Linux, PT35 and Collar Pet
 

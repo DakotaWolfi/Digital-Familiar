@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestHubTransportErrorsAreClassifiedAndRedacted(t *testing.T) {
@@ -80,5 +81,20 @@ func TestTravelHubAPIErrorRedaction(t *testing.T) {
 	err := host.hubPost(context.Background(), hubLink{URL: server.URL}, token, "enroll", nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 403") || strings.Contains(err.Error(), token) {
 		t.Fatalf("unsafe API error %v", err)
+	}
+}
+
+func TestTravelHubProbeReportsTimeoutAfterHeaders(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 500 * time.Millisecond
+	got := testTravelHub(context.Background(), client, server.URL)
+	if got.Category != "timeout" || got.HTTP != http.StatusOK {
+		t.Fatalf("unexpected probe result %+v", got)
 	}
 }
