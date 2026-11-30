@@ -29,8 +29,8 @@ config = dict(base_url=f'http://127.0.0.1:{int(sys.argv[2])}', db_host='127.0.0.
 (temp / 'fixture.json').write_text(json.dumps(config))
 (temp / 'fixture.php').write_text("<?php return json_decode('" + json.dumps(config) + "', true);\n")
 (temp / 'fixture.sql').write_text("CREATE DATABASE travel_v047 CHARACTER SET utf8mb4;\n"
-    f"CREATE USER '{user}'@'127.0.0.1' IDENTIFIED BY '{password}';\n"
-    f"GRANT SELECT,INSERT,UPDATE,DELETE ON travel_v047.* TO '{user}'@'127.0.0.1';\n")
+    f"CREATE USER '{user}'@'%' IDENTIFIED BY '{password}';\n"
+    f"GRANT SELECT,INSERT,UPDATE,DELETE ON travel_v047.* TO '{user}'@'%';\n")
 PY
 # The fixed test schema name deliberately makes this fail on a reused database.
 "${mysql[@]}" < "$df_temp/fixture.sql"
@@ -43,6 +43,11 @@ for attempt in {1..40}; do
     if curl --noproxy '*' --fail --silent "$url/health.php" >/dev/null; then break; fi
     sleep .2
 done
+if ! curl --noproxy '*' --fail --silent "$url/health.php" >/dev/null; then
+    "$df_php_bin" -m | grep -E '^(PDO|pdo_mysql|sodium|ctype|session)$' || true
+    tail -12 "$df_temp/php.log"
+    exit 1
+fi
 python3 tests/test-portal.py "$url" "$df_temp/fixture.json" --mysql "$df_mysql_bin"
 if [ "$#" -gt 0 ]; then
     python3 tests/test-portal.py "$url" "$df_temp/fixture.json" --prepare-only "$df_temp/owners.json"

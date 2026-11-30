@@ -489,7 +489,7 @@ final class Hub
                     $h=ident($action['host'] ?? null,64);
                     if (!$this->ownHome($h,$id)) { reject(404,'unknown-host'); }
                     $stuck=$this->one("SELECT id FROM trips WHERE owner=? AND ack_at IS NULL AND
-                        (state='done' AND claimed_by=? OR state<>'done' AND (home=? OR recovery=?)) LIMIT 1",[$id,$h,$h,$h]);
+                        (state='done' AND claimed_by=? OR state<>'done' AND COALESCE(recovery,home)=?) LIMIT 1",[$id,$h,$h]);
                     if ($stuck) { reject(409,'assign-recovery-before-revoking-host'); }
                     $this->write('UPDATE hosts SET revoked=1, seen=0, accepting=0 WHERE id=?',[$h]);
                     $this->write("UPDATE trips SET recall=1 WHERE destination=? AND state IN ('queued','visiting')",[$h]);
