@@ -251,6 +251,8 @@ jobs:
           fi
           for code in 14 15; do
             FAMILIAR_TEST_X86=1 FAMILIAR_TEST_VERSION_CODE="$code" OUT="$RUNNER_TEMP/in-place-$code" scripts/build-android.sh
+            manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
+            grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
           done
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm

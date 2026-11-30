@@ -51,7 +51,7 @@ set --
 if [ "${FAMILIAR_TEST_APK:-0}" = 1 ]; then set -- --debug-mode; fi
 if [ "${FAMILIAR_TEST_X86:-0}" = 1 ] && [ -n "${FAMILIAR_TEST_VERSION_CODE:-}" ]; then
   case "$FAMILIAR_TEST_VERSION_CODE" in *[!0-9]*) exit 1 ;; esac
-  set -- "$@" --version-code "$FAMILIAR_TEST_VERSION_CODE"
+  set -- "$@" --replace-version --version-code "$FAMILIAR_TEST_VERSION_CODE"
 fi
 app_id=${FAMILIAR_APPLICATION_ID:-ch.collarpet.familiar.living}
 case "$app_id" in
