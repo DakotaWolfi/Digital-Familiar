@@ -16,7 +16,7 @@ version=(root/"VERSION").read_text().strip()
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version):raise ValueError("invalid release version")
 args.output.mkdir(parents=True,exist_ok=True)
 base="Digital-Familiar-"+version
-docs=["README.md","LICENSE","THIRD_PARTY_NOTICES.txt","docs/architecture.md","docs/hardware.md","docs/licensing.md","docs/verification.md","docs/upgrade.md","docs/troubleshooting.md","docs/verification-v020.md","docs/verification-v021.md","docs/verification-v030.md","docs/verification-v031.md","docs/little-engineers.md","docs/android-signing.md","docs/release-notes.md","docs/minds.md","docs/verification-v040.md","docs/verification-v041.md","docs/living-world.md","docs/neighbours.md","docs/verification-v042.md","docs/verification-v043.md","docs/home-improvement.md","docs/companionship.md","docs/verification-v044.md","docs/little-architects.md","docs/verification-v045.md"]
+docs=["README.md","LICENSE","THIRD_PARTY_NOTICES.txt","docs/architecture.md","docs/hardware.md","docs/licensing.md","docs/verification.md","docs/upgrade.md","docs/troubleshooting.md","docs/verification-v020.md","docs/verification-v021.md","docs/verification-v030.md","docs/verification-v031.md","docs/little-engineers.md","docs/android-signing.md","docs/release-notes.md","docs/minds.md","docs/verification-v040.md","docs/verification-v041.md","docs/living-world.md","docs/neighbours.md","docs/verification-v042.md","docs/verification-v043.md","docs/home-improvement.md","docs/companionship.md","docs/verification-v044.md","docs/little-architects.md","docs/verification-v045.md","docs/embedded-habitats.md","docs/verification-v046.md"]
 def archive(name,binaries,extras=()):
     path=args.output/(base+"-"+name+".zip")
     with ZipFile(path,"w",compression=ZIP_DEFLATED,compresslevel=8) as z:
@@ -25,7 +25,7 @@ def archive(name,binaries,extras=()):
     with ZipFile(path) as z:assert z.testzip() is None
     return path
 win=archive("Windows-x64",["Familiar.exe","familiar-cli.exe"],["packaging/Upgrade-Familiar.ps1"])
-linux=archive("Linux",["familiar-linux-arm64","familiar-linux-amd64"],["packaging/systemd/familiar.service","packaging/familiar-shutdown","scripts/power-sample.py"])
+linux=archive("Linux",["familiar-linux-arm64","familiar-linux-amd64"],["packaging/systemd/familiar.service","packaging/familiar-shutdown","scripts/power-sample.py","packaging/launcher/digital-familiar-habitat.desktop","packaging/printstation/familiar_station.py"])
 apk=args.output/(base+"-Android-arm64.apk")
 shutil.copyfile(args.products/"Familiar-android.apk",apk)
 with ZipFile(apk) as z:

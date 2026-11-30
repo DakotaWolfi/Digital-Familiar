@@ -12,6 +12,8 @@ import time
 from demo import Device, port
 
 def run(old, candidate):
+    expected_version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip()
+    target_tag="v"+expected_version
     win=os.name=="nt"
     binary="familiar-cli.exe" if win else "familiar"
     archived="familiar-cli.exe" if win else ("familiar-linux-arm64" if "aarch64" in os.uname().machine else "familiar-linux-amd64")
@@ -26,13 +28,14 @@ def run(old, candidate):
                 peers=[pc.api("create",Name=name)["ID"] for name in ("Willow","Ash","Maple")]
                 pc.api("remember",ID=peers[1],Text="fixture memory",Value="private")
                 expected={f:pc.api("get",ID=f) for f in peers}
+                original_version=pc.api("status")["Version"]
                 pc.stop()
                 # This fixture emulates a stopped, checkpointed process. The
                 # runtime tests separately call the actual locking checkpoint.
                 state=pc.path/"host.json"
                 data=json.loads(state.read_bytes())
                 identities=sorted(f"{f}/{expected[f]['Epoch']}" for f in peers)
-                data.update(UpdateLocked=True,UpdateExpected="v0.4.5",UpdateOriginal="0.4.4",UpdateHost=pc.id,UpdateResidents=identities,Draining=True)
+                data.update(UpdateLocked=True,UpdateExpected=target_tag,UpdateOriginal=original_version,UpdateHost=pc.id,UpdateResidents=identities,Draining=True)
                 state.write_text(json.dumps(data))
                 stage=place/"stage";stage.mkdir()
                 dest=stage/archived
@@ -40,7 +43,7 @@ def run(old, candidate):
                 admin="127.0.0.1:"+str(port())
                 plan=stage/"handoff.json"
                 checksum=hashlib.sha256(dest.read_bytes()).hexdigest()
-                plan.write_text(json.dumps(dict(Old=str(previous),Next=str(dest),Expected="v0.4.5",
+                plan.write_text(json.dumps(dict(Old=str(previous),Next=str(dest),Expected=target_tag,
                     Directory=str(pc.path),Host=pc.id,Residents=identities,Admin="http://"+admin,
                     Args=["--dir",str(pc.path),"serve","--admin",admin,"--listen","127.0.0.1:"+str(pc.port)],
                     Hash=checksum if mode=="success" else "0"*64)))
@@ -48,7 +51,7 @@ def run(old, candidate):
                 assert (code==0)==(mode=="success"),(mode,code)
                 pc.ep=json.loads((pc.path/"control.json").read_text())
                 s=pc.api("status")
-                assert s["Version"]==("0.4.5" if mode=="success" else "0.4.4"),s["Version"]
+                assert s["Version"]==(expected_version if mode=="success" else original_version),s["Version"]
                 assert s["Host"]["ID"]==pc.id and s["Current"]==3 and not s["Draining"]
                 assert all(pc.api("get",ID=f)==expected[f] for f in peers)
                 assert not pc.api("update-status")["Locked"]

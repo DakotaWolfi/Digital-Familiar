@@ -1,5 +1,11 @@
 # Upgrade an inhabited household
 
+## v0.4.6
+
+Keep the existing private state directory when upgrading Windows or Linux. A protocol v1 peer running v0.4.5 can still transfer a familiar manually. Upgrade paired devices before relying on retirement checks, identity recovery or leisure travel. Existing names, identities, projects and explicitly saved permission values remain valid.
+
+Compare Android signer fingerprints before updating. A public v0.4.5 installation predates the encrypted checkpoint feature. If the published signer changes, transfer its residents to a trusted device and verify the empty source before replacement. For future v0.4.6 upgrades, export an encrypted checkpoint after evacuation before replacing an installation. See the recovery procedure for restarting and activating a restored instance. [Recovery and hardware guide](embedded-habitats.md)
+
 ## v0.4.5
 
 Use **About → Check for updates** or replace the binary while retaining the same private runtime directory. Install on the host where the familiars reside, then upgrade other paired hosts before enabling autonomous expeditions. Manual authenticated migration uses protocol version 1 and remains available with v0.4.4 peers. Automatic trips require v0.4.5 at both ends. Existing objects keep their UUIDs and placement. Legacy interior improvements start with 75% build quality and their recorded condition, or 100% condition where no wear had been recorded. The upgrade adds optional fields to the existing private store. Keep the checkpoint taken by the updater or stop the runtime and copy the private directory before a manual replacement.

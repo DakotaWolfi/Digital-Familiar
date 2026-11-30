@@ -68,7 +68,7 @@ def main():
             expect(page.locator("#desktop-mode")).to_have_value("primary")
             expect(page.locator("#desktop-topology")).to_contain_text("desktop companion")
             page.locator("#about summary").click()
-            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar 0.4.5",timeout=12000)
+            expect(page.locator("#buildinfo")).to_contain_text("Digital Familiar "+(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip(),timeout=12000)
             assert page.get_by_role("link",name="GitHub repository").get_attribute("href")=="https://github.com/DakotaWolfi/Digital-Familiar"
             page.locator("#worldview > summary").click()
             expect(page.locator("#worldsummary")).to_contain_text("Simulation paused",timeout=12000)

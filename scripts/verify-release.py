@@ -21,9 +21,9 @@ assert set(sums)=={win,linux,apk},"unexpected manifest contents"
 for name,digest in sums.items():
     assert hashlib.sha256((folder/name).read_bytes()).hexdigest()==digest,name
 
-docs={"README.md","LICENSE","THIRD_PARTY_NOTICES.txt",*["docs/"+s+".md" for s in ("architecture","hardware","licensing","verification","verification-v020","verification-v021","verification-v030","verification-v031","little-engineers","android-signing","upgrade","troubleshooting","release-notes","minds","verification-v040","verification-v041","living-world","neighbours","verification-v042","verification-v043","home-improvement","companionship","verification-v044","little-architects","verification-v045")]}
+docs={"README.md","LICENSE","THIRD_PARTY_NOTICES.txt",*["docs/"+s+".md" for s in ("architecture","hardware","licensing","verification","verification-v020","verification-v021","verification-v030","verification-v031","little-engineers","android-signing","upgrade","troubleshooting","release-notes","minds","verification-v040","verification-v041","living-world","neighbours","verification-v042","verification-v043","home-improvement","companionship","verification-v044","little-architects","verification-v045","embedded-habitats","verification-v046")]}
 native={"Familiar.exe","familiar-cli.exe","Upgrade-Familiar.ps1"}
-linuxfiles={"familiar-linux-amd64","familiar-linux-arm64","packaging/systemd/familiar.service","packaging/familiar-shutdown","scripts/power-sample.py"}
+linuxfiles={"familiar-linux-amd64","familiar-linux-arm64","packaging/systemd/familiar.service","packaging/familiar-shutdown","scripts/power-sample.py","packaging/launcher/digital-familiar-habitat.desktop","packaging/printstation/familiar_station.py"}
 for name,expected in [(win,docs|native),(linux,docs|linuxfiles)]:
     with ZipFile(folder/name) as z:
         assert len(z.namelist())==len(expected) and set(z.namelist())==expected

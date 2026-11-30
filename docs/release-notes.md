@@ -1,12 +1,11 @@
-# Digital Familiar v0.4.5 · Little Architects & Explorers
+# Digital Familiar v0.4.6 · Host Management & Embedded Habitats
 
-- One crisp, correctly coloured and collared portrait per resident, with stable dashboard selections and localised residence status.
-- Project-specific helper portraits and multi-resident invitations. The host verifies workshop access.
-- Persistent repairs aim for 90% by default, prioritise individual damaged parts and furnishings, and use actual materials. Parts, quality and construction progress are visible in the house inspector.
-- Neighbours repair permitted vacant houses, build improvements, contribute to shared construction and gather supplies. Community buildings have reusable interiors, bounded storage and maintenance history.
-- Opt-in resource expeditions use authenticated local-network migration. An engineer can bring back an LED from an electronics habitat and finish the original lighting project offline.
-- Existing familiar, host and object identities are preserved. See the signing guide before changing an Android installation with a different certificate.
+- Edit host labels and habitat profiles while keeping the same fingerprint. Inspect trusted peers, reconcile signed retirement records, and stage an encrypted empty-host identity restore on Android.
+- Differentiate homes, warehouses, workshops, cafés, galleries and playgrounds. Homes gain cosmetic variants, ownership nameplates, friend visits and bounded tier benefits.
+- Choose occasional social and exploratory visits in addition to resource expeditions. Visits use the existing authenticated ownership protocol and retain a timed return.
+- Open a dedicated 640 × 480 PT35 launcher habitat, a low-refresh view, or a headless monochrome PNG producer.
+- Pair an FMI Printstation as a normal host. Its experimental novelty adapter is disabled by default and gives safety reports priority over waiting souvenirs.
 
-[User guide and demonstrations](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/little-architects.md) · [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md) · [Verification and limitations](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v045.md)
+[User guide and hardware checklist](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/embedded-habitats.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v046.md) · [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md)
 
-MIT licence. Download the platform bundle and compare its SHA-256 against `SHA256SUMS`.
+MIT licence. Check the download against `SHA256SUMS`. Physical PT35, Collar Pet, e-paper and printer checks remain open.
