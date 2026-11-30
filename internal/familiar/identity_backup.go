@@ -136,6 +136,35 @@ func freshForRestore(d *Durable) bool {
 	return len(d.Projects)+len(d.Objects)+len(d.Seen)+len(d.Peers)+len(d.Revoked)+len(d.Receipts)+len(d.Reservations)+len(d.Residents)+len(d.Out)+len(d.Staged) == 0
 }
 
+type RecoveryWitness struct {
+	ID, Instance string
+	Addresses    []string
+	Revoked      bool
+}
+
+func (h *Host) recoveryWitness(peer string) (RecoveryWitness, error) {
+	var v RecoveryWitness
+	var eligible bool
+	h.DB.view(func(d *Durable) {
+		known := d.Peers[peer]
+		revoked := d.Revoked[peer].ID != ""
+		eligible = d.Retirement == nil && !d.BackupHold && (known.ID != "" || revoked)
+		if eligible {
+			v = RecoveryWitness{ID: h.ID, Instance: h.instance, Revoked: revoked}
+			if validAddress(known.Address) == nil {
+				v.Addresses = append(v.Addresses, known.Address)
+			}
+		}
+	})
+	if !eligible || h.routes.contact(h.ID).Conflict {
+		return v, errors.New("an active paired witness is required")
+	}
+	if latest := h.routes.contact(peer).InstanceAddress; validAddress(latest) == nil && !contains(v.Addresses, latest) {
+		v.Addresses = append(v.Addresses, latest)
+	}
+	return v, nil
+}
+
 func (h *Host) activateRestored(ctx context.Context, confirm string) error {
 	if confirm != "activate "+h.ID {
 		return errors.New("confirm the original installation has stopped")
@@ -158,22 +187,20 @@ func (h *Host) activateRestored(ctx context.Context, confirm string) error {
 	}
 	verified := 0
 	for _, peer := range h.peers() {
-		var s Summary
+		var witness RecoveryWitness
 		q, stop := context.WithTimeout(ctx, 2*time.Second)
-		_, e := h.direct(q, peer, "status", nil, &s)
+		_, e := h.direct(q, peer, "host-recovery-witness", nil, &witness)
 		stop()
-		if e != nil || s.Identity.Instance == "" || s.Host.ID != peer.ID {
+		if e != nil || len(witness.Instance) != 32 || witness.ID != peer.ID {
 			continue
 		}
 		verified++
-		for _, r := range s.HostRevocations {
-			if r.ID == h.ID {
-				return errors.New("this identity was retired by its former installation")
-			}
+		if witness.Revoked {
+			return errors.New("this identity was retired by its former installation")
 		}
-		for _, known := range s.Peers {
-			if known.ID == h.ID && validAddress(known.Address) == nil && !contains(candidates, known.Address) {
-				candidates = append(candidates, known.Address)
+		for _, addr := range witness.Addresses {
+			if validAddress(addr) == nil && !contains(candidates, addr) {
+				candidates = append(candidates, addr)
 			}
 		}
 	}

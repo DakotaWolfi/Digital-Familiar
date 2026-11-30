@@ -116,6 +116,13 @@ func TestEncryptedIdentityCheckpoint(t *testing.T) {
 	if copyHost.ID != h.ID {
 		t.Fatal("original crypto identity lost")
 	}
+	var witness Summary
+	_, err := peer.direct(ctx, h.Card(), "status", nil, &witness)
+	require(t, err)
+	_, err = peer.direct(ctx, copyHost.Card(), "status", nil, &witness)
+	if err == nil || !peer.routes.contact(h.ID).Conflict {
+		t.Fatal("the witness accepted a duplicate")
+	}
 	confirm := "activate " + h.ID
 	if e = copyHost.activateRestored(ctx, confirm); e == nil {
 		t.Fatal("activated live copy")

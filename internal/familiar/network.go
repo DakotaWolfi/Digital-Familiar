@@ -342,7 +342,7 @@ func (h *Host) direct(ctx context.Context, p Peer, path string, in, out any) (bo
 		return sent.Load(), e
 	}
 	defer res.Body.Close()
-	if path != "host-instance" && path != "identity-warning" && h.observeInstance(p.ID, res.Header.Get("X-Familiar-Instance"), p.Address) {
+	if !identityReadPath(path) && h.observeInstance(p.ID, res.Header.Get("X-Familiar-Instance"), p.Address) {
 		return true, errors.New("duplicate host identity or changed endpoint under validation")
 	}
 	if res.StatusCode == 403 {
@@ -425,6 +425,10 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 	}
 	writeReply(w, v, e)
 }
+func identityReadPath(path string) bool {
+	return path == "host-instance" || path == "identity-warning" || path == "host-recovery-witness"
+}
+
 func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 	if r.TLS == nil || len(r.TLS.PeerCertificates) != 1 {
 		http.Error(w, "device credential required", 403)
@@ -447,16 +451,16 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "owner authentication failed", 403)
 		return
 	}
-	if path != "join" && h.revokedPeer(from) {
+	if path != "join" && path != "host-recovery-witness" && h.revokedPeer(from) {
 		http.Error(w, "trusted host was retired", 403)
 		return
 	}
 	w.Header().Set("X-Familiar-Instance", h.instance)
-	if path != "join" && path != "host-instance" && path != "identity-warning" && h.observeInstance(from, r.Header.Get("X-Familiar-Instance"), arrivalAddress(r.RemoteAddr, r.Header.Get("X-Familiar-Port"))) {
+	if path != "join" && !identityReadPath(path) && h.observeInstance(from, r.Header.Get("X-Familiar-Instance"), arrivalAddress(r.RemoteAddr, r.Header.Get("X-Familiar-Port"))) {
 		writeReply(w, nil, errors.New("duplicate host identity or changed endpoint under validation"))
 		return
 	}
-	if path != "join" && path != "host-instance" && path != "identity-warning" {
+	if path != "join" && !identityReadPath(path) {
 		listen := ""
 		if port := r.Header.Get("X-Familiar-Port"); port != "" {
 			listen = net.JoinHostPort("localhost", port)
@@ -472,10 +476,10 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, error) {
 	var v any
 	var e error
-	if h.revokedPeer(from) {
+	if path != "host-recovery-witness" && h.revokedPeer(from) {
 		return nil, errors.New("trusted host was retired")
 	}
-	if path != "status" && path != "host-instance" && path != "identity-warning" && path != "retire-host" {
+	if path != "status" && !identityReadPath(path) && path != "retire-host" {
 		if h.routes.contact(h.ID).Conflict || h.routes.contact(from).Conflict {
 			return nil, errors.New("duplicate host identity quarantined")
 		}
@@ -486,6 +490,8 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 		}
 	}
 	switch path {
+	case "host-recovery-witness":
+		return h.recoveryWitness(from)
 	case "host-instance":
 		v = h.instance
 	case "identity-warning":
