@@ -174,3 +174,41 @@ func TestNoveltyPrinterFailureAndDeduplication(t *testing.T) {
 		}
 	})
 }
+
+func TestNoveltySocialReceiptsUseOptInAndTemplates(t *testing.T) {
+	h := machine(t, "Station", "general")
+	a, b := born(t, h, "Aster"), born(t, h, "Bramble")
+	if a.ID > b.ID {
+		a, b = b, a
+	}
+	require(t, h.DB.update(func(d *Durable) error {
+		cfg := printSettings(d)
+		cfg.AllowArt = true
+		d.Printing = &cfg
+		a.Preferences[printConsentKey] = []string{"yes"}
+		a.remember("gift", "Private gift history", b.ID, "private")
+		d.Residents[a.ID] = a
+		job := pendingNovelty(d)
+		if job.Kind != "note" || job.Text == a.Memories[len(a.Memories)-1].Text {
+			t.Fatal("gift should produce a template without private memory text", job)
+		}
+		d.PrintLog = []PrintedEvent{{ID: job.ID}}
+		a.remember("play", "Private activity details", b.ID, "private")
+		b.remember("play", "Private activity details", a.ID, "private")
+		d.Residents[a.ID], d.Residents[b.ID] = a, b
+		if pendingNovelty(d).ID != "" {
+			t.Fatal("created group portrait without both residents' permissions")
+		}
+		b.Preferences[printConsentKey] = []string{"yes"}
+		d.Residents[b.ID] = b
+		job = pendingNovelty(d)
+		if job.Kind != "portrait" || job.Name != a.Name+" & "+b.Name || len(job.Rows) == 0 || len(job.Rows[0]) != 16 {
+			t.Fatal("group portrait did not include both residents", job)
+		}
+		d.PrintLog = append(d.PrintLog, PrintedEvent{ID: job.ID})
+		if pendingNovelty(d).ID != "" {
+			t.Fatal("duplicate souvenir from the other participant")
+		}
+		return nil
+	}))
+}

@@ -58,6 +58,8 @@ Novelty printing defaults to disabled in Digital Familiar and in the optional st
 
 In **Experimental FMI Printstation**, set the socket path, quota and cooldown, choose a manual test, and check diagnostics. The **Allow autonomous novelty jobs** setting remains off until the owner explicitly enables it. Each resident also needs print permission. The adapter admits fixed postcard, certificate, note, portrait, and small monochrome mosaic templates. Private memories, captured screen content, raw printer commands, and safety-report payloads are outside this interface. A waiting souvenir is discarded for a report. A report received during an already-spooling souvenir goes first when the printer is available. Professional mode and active test drafts block souvenir admission. A durable ledger prevents repeat prints after retries or restart. An acknowledgement means the station accepted the job.
 
+Arrivals and completed projects can trigger postcards and certificates. Receiving a gift can trigger a template note. Shared play, exploration and quiet company can trigger a symbolic group portrait when artwork and both residents have permission. Mosaics use eligible locally owned pixel fragments.
+
 ## Hardware acceptance checklist
 
 - Confirm PT35 and Collar Pet show distinct fingerprints, boards and labels while both are online. Rename PT35, restart it and confirm every peer sees the correction without changes to residents or inventory.

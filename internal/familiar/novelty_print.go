@@ -98,6 +98,21 @@ func printImage(t Toy) []string {
 	return rows
 }
 
+func permitsNovelty(f Familiar) bool {
+	t := f.Preferences[printConsentKey]
+	return len(t) == 1 && t[0] == "yes"
+}
+
+func portraitRows(pair bool) []string {
+	rows := []string{".#....#.", ".##..##.", "########", "##.##.##", ".######.", "..####.."}
+	if pair {
+		for i, row := range rows {
+			rows[i] = row + row
+		}
+	}
+	return rows
+}
+
 func pendingNovelty(d *Durable) NoveltyPrint {
 	cfg := printSettings(d)
 	var chosen PrintedEvent
@@ -107,7 +122,7 @@ func pendingNovelty(d *Durable) NoveltyPrint {
 		seen[e.ID] = true
 	}
 	for _, f := range d.Residents {
-		if t := f.Preferences[printConsentKey]; len(t) != 1 || t[0] != "yes" {
+		if !permitsNovelty(f) {
 			continue
 		}
 		for _, m := range f.Memories[max(0, len(f.Memories)-20):] {
@@ -120,6 +135,17 @@ func pendingNovelty(d *Durable) NoveltyPrint {
 				candidate.Kind, candidate.Text = "postcard", "Hello from "+printLine(d.Config.Name, 35)+"!"
 			case "achievement", "personal-project":
 				candidate.Kind, candidate.Text = "certificate", "Completed a virtual project."
+			case "gift":
+				candidate.Kind, candidate.Text = "note", "Someone was kind to me today. I think I will pass it on."
+			case "play", "explore", "sit":
+				friend := d.Residents[m.Other]
+				// Both participants remember the same event. Only one record can
+				// produce a souvenir, and both residents must allow printing.
+				if cfg.AllowArt && f.ID < friend.ID && permitsNovelty(friend) {
+					candidate.Kind, candidate.Text = "portrait", "A little time together in our habitat."
+					candidate.Name = printLine(f.Name+" & "+friend.Name, 50)
+					candidate.Rows = portraitRows(true)
+				}
 			case "discovery":
 				t := d.Objects[m.Other]
 				if cfg.AllowArt && t.Owner == f.ID && t.Kind == "pixel" {
@@ -293,7 +319,7 @@ func (h *Host) manualNovelty(ctx context.Context, c Command) error {
 		}
 	})
 	if job.Kind == "portrait" {
-		job.Rows = []string{".#....#.", ".##..##.", "########", "##.##.##", ".######.", "..####.."}
+		job.Rows = portraitRows(false)
 	}
 	return h.submitNovelty(ctx, job, stationRequest)
 }
