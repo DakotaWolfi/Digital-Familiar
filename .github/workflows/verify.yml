@@ -226,7 +226,7 @@ jobs:
           portal="$RUNNER_TEMP/travel-portal"
           mkdir "$portal"
           git -C "$portal" init -q
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 45f277680a5f62868dbe579545804fabf388e0dd
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 54f7a508a0cfa557bc9f74bd5bb59561c63dc5bf
           git -C "$portal" checkout -q --detach FETCH_HEAD
           go build -tags familiar_demo -o "$RUNNER_TEMP/familiar-hub-smoke" ./cmd/familiar
           bash "$portal/tests/local.sh" python3 "$PWD/scripts/global-travel-smoke.py" --binary "$RUNNER_TEMP/familiar-hub-smoke"
