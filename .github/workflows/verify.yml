@@ -1,7 +1,7 @@
 name: Verify and package Familiar
 on:
   push:
-    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046]
+    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -45,7 +45,9 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./life-base.exe ./familiar-demo.exe same
       - run: python scripts/legacy-fixture.py architects-base.exe 0.4.4
       - run: python scripts/upgrade-smoke.py ./architects-base.exe ./familiar-demo.exe same
-      - run: python scripts/legacy-fixture.py habitat-base.exe 0.4.5
+      - run: python scripts/legacy-fixture.py habitats-v045.exe 0.4.5
+      - run: python scripts/upgrade-smoke.py ./habitats-v045.exe ./familiar-demo.exe same
+      - run: python scripts/legacy-fixture.py habitat-base.exe 0.4.6
       - run: python scripts/upgrade-smoke.py ./habitat-base.exe ./familiar-demo.exe same
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
@@ -202,8 +204,35 @@ jobs:
           arch: x86_64
           script: xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
 
+  global-hub:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_ROOT_HOST: "%"
+        ports: ["43306:3306"]
+        options: --health-cmd "mysqladmin ping --silent" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - run: sudo apt-get update -q && sudo apt-get install -y php-cli php-mysql
+      - name: Exercise Go hosts against the standalone MySQL portal over HTTPS
+        run: |
+          portal="$RUNNER_TEMP/travel-portal"
+          mkdir "$portal"
+          git -C "$portal" init -q
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 45f277680a5f62868dbe579545804fabf388e0dd
+          git -C "$portal" checkout -q --detach FETCH_HEAD
+          go build -tags familiar_demo -o "$RUNNER_TEMP/familiar-hub-smoke" ./cmd/familiar
+          bash "$portal/tests/local.sh" python3 "$PWD/scripts/global-travel-smoke.py" --binary "$RUNNER_TEMP/familiar-hub-smoke"
+
   release:
-    needs: [runtime, arm64, android]
+    needs: [runtime, arm64, android, global-hub]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

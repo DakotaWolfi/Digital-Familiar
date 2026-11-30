@@ -1,11 +1,9 @@
-# Digital Familiar v0.4.6 · Host Management & Embedded Habitats
+# Digital Familiar v0.4.7 · Global Travel Hub
 
-- Edit host labels and habitat profiles while keeping the same fingerprint. Inspect trusted peers, reconcile signed retirement records, and stage an encrypted empty-host identity restore on Android.
-- Differentiate homes, warehouses, workshops, cafés, galleries and playgrounds. Homes gain cosmetic variants, ownership nameplates, friend visits and bounded tier benefits.
-- Choose occasional social and exploratory visits in addition to resource expeditions. Visits use the existing authenticated ownership protocol and retain a timed return.
-- Open a dedicated 640 × 480 PT35 launcher habitat, a low-refresh view, or a headless monochrome PNG producer.
-- Pair an FMI Printstation as a normal host. Its experimental novelty adapter is disabled by default and gives safety reports priority over waiting souvenirs.
+- Visit other households through an opt-in directory and destination-specific admissions. Keep the same familiar identity, home assignment and private portable state.
+- Recover from missed acknowledgements and expired visitor leases. The encrypted hub checkpoint waits while home is offline. Recall a visitor or authorize a trusted retrieval host from the app or the portal.
+- Prepare shutdown with saved resident defaults and explicit confirmation of guest custody. Use site controls for registration, permissions, revocation, retention and diagnostics.
 
-[User guide and hardware checklist](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/embedded-habitats.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v046.md) · [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md)
+[Global Travel guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/global-travel.md) · [Plesk deployment](https://github.com/DakotaWolfi/Digital-Familiar/blob/travel-portal/docs/plesk.md)
 
-MIT licence. Check the download against `SHA256SUMS`. Physical PT35, Collar Pet, e-paper and printer checks remain open.
+The hub requires PHP 8.2+, MySQL, HTTPS and server-local configuration. Foreign visitors use restricted guest activities. Physical devices and the Plesk production environment remain outside the release test matrix.

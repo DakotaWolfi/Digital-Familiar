@@ -1,5 +1,9 @@
 # Upgrade an inhabited household
 
+## v0.4.7
+
+Keep the existing state directory on Windows or Linux. Update the home and participating hosts before starting Global Travel. Ordinary local migration remains available on mixed v0.4.6 and v0.4.7 installations. Settle external trips and local journals before a downgrade or private host backup. Compare Android signer fingerprints before any replacement. If the signer changes, evacuate the old host and export a private encrypted checkpoint with v0.4.6 or newer before uninstalling. [Global Travel guide](global-travel.md)
+
 ## v0.4.6
 
 Keep the existing private state directory when upgrading Windows or Linux. A protocol v1 peer running v0.4.5 can still transfer a familiar manually. Upgrade paired devices before relying on retirement checks, identity recovery or leisure travel. Existing names, identities, projects and explicitly saved permission values remain valid.
