@@ -47,6 +47,9 @@ function hub_config(): array
         !extension_loaded('sodium') || !preg_match('/\A[a-zA-Z0-9_]+\z/D', $cfg['db_name'])) {
         reject(503, 'setup-required');
     }
+    $holdPath=$path.'.hold';
+    clearstatcache(true,$holdPath);
+    $cfg['recovery_hold']=($cfg['recovery_hold'] ?? false) === true || file_exists($holdPath);
     $cfg['local'] = $local;
     return $cfg;
 }

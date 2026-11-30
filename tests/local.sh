@@ -10,7 +10,7 @@ df_temp="$(mktemp -d)"
 df_child=''
 cleanup() {
     if [ -n "$df_child" ]; then kill "$df_child" 2>/dev/null || true; wait "$df_child" 2>/dev/null || true; fi
-    rm -f "$df_temp"/fixture.{json,php,sql} "$df_temp/php.log" "$df_temp/owners.json"
+    rm -f "$df_temp"/fixture.{json,php,sql,php.hold} "$df_temp/php.log" "$df_temp/owners.json"
     rmdir "$df_temp"
 }
 trap cleanup EXIT

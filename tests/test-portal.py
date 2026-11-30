@@ -177,14 +177,12 @@ def main():
     subprocess.run([args.mysql,*mysql_args,"travel_v047_restore"],input=archive,check=True)
     result=subprocess.check_output([args.mysql,*mysql_args,"-Nse",f"SELECT state,epoch FROM travel_v047_restore.trips WHERE id='{id2}'"],text=True)
     assert result.strip()=="waiting\t6"
-    private_php = args.private_fixture.with_suffix(".php")
-    old_config = private_php.read_text()
+    hold_file = args.private_fixture.with_suffix(".php.hold")
     try:
-        hold = config | {"recovery_hold":True}
-        private_php.write_text("<?php return json_decode('" + json.dumps(hold) + "', true);\n")
+        hold_file.touch(exist_ok=False)
         assert p.api(ka, "commit-return", status=503, id=id2, epoch=6)["error"] == "recovery-hold"
     finally:
-        private_php.write_text(old_config)
+        hold_file.unlink(missing_ok=True)
     p.api(ka, "commit-return", id=id2, epoch=6)
     p.api(ka, "ack-return", id=id2, epoch=7)
 
