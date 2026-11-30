@@ -1,1 +1,13 @@
 *{box-sizing:border-box}body{margin:0;background:#101820;color:#e9f0f5;font:16px/1.6 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{max-width:640px;border:1px solid #344858;border-radius:24px;padding:clamp(24px,6vw,64px);background:#17232d}.brand{font-size:.75rem;letter-spacing:.15em;color:#a7bbc9}.wolf{font-size:3rem}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.15}.status{color:#f2d497;border-left:3px solid #f2d497;padding-left:12px}a{color:#9bd8ff}
+main{width:min(100%,760px);padding:clamp(16px,5vw,46px)}
+section{border-top:1px solid #425565;margin-top:1.5rem;padding-top:.4rem}
+form{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end;margin:.9rem 0}
+label{display:flex;flex-direction:column;gap:.25rem;max-width:100%}
+label:has(input[type=checkbox]){display:inline-flex;flex-direction:row;align-items:center}
+button,input,select{font:inherit;color:inherit;background:#101c26;border:1px solid #7793a4;border-radius:6px;padding:.35rem .55rem;max-width:100%}
+button{background:#215464;cursor:pointer}
+:focus-visible{outline:3px solid #f2d497;outline-offset:3px}
+ul{padding-left:1.3rem}
+code{overflow-wrap:anywhere;background:#0a171e;padding:.16rem .3rem;border-radius:4px}
+.error{background:#502d39;padding:.6rem;border-inline-start:4px solid #f9a4aa}
+@media(max-width:450px){body{padding:8px}form{align-items:stretch}label{width:100%}}

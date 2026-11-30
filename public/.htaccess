@@ -1,0 +1,3 @@
+Options -Indexes
+# Apache CGI/FastCGI must pass the Authorization header to PHP.
+SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
