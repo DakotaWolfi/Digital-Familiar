@@ -50,6 +50,7 @@ public final class HostService extends Service {
     }
     private void networkChanged() { if (!worker.isShutdown()) worker.execute(this::sampleNetwork); }
     private int wirePort() {
+        if (getPackageName().equals("ch.collarpet.familiar.living.hotfix")) return 47444;
         if (!getPackageName().equals("ch.collarpet.familiar")) {
             try { getPackageManager().getApplicationInfo("ch.collarpet.familiar", 0); return 47442; }
             catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
@@ -94,7 +95,7 @@ public final class HostService extends Service {
     private Notification notification(JSONObject status) {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder n = new Notification.Builder(this, "residence").setSmallIcon(android.R.drawable.ic_menu_myplaces)
-            .setContentTitle("Digital Familiar Living").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true);
+            .setContentTitle(getApplicationInfo().loadLabel(getPackageManager())).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true);
         if (status == null) return n.setContentText(Language.text("Starting the local residence…","Der lokale Aufenthaltsort wird gestartet …")).build();
         boolean paused = status.optBoolean("Draining");
         String action = paused ? "resume" : "pause";

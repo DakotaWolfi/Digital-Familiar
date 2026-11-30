@@ -15,7 +15,7 @@ if (!(Test-Path -LiteralPath $client) -or !(Test-Path -LiteralPath $gui)) {
     throw 'Extract the full Windows ZIP to a new directory before running the upgrade.'
 }
 $build = & $client --version
-if ($LASTEXITCODE -ne 0 -or ($build -notmatch "^Digital Familiar ([0-9]+[.][0-9]+[.][0-9]+) ")) { throw "Could not determine the packaged host version." }
+if ($LASTEXITCODE -ne 0 -or ($build -notmatch "^Digital Familiar ([0-9]+[.][0-9]+[.][0-9]+(?:[.][0-9]+)?) ")) { throw "Could not determine the packaged host version." }
 $expected = $Matches[1]
 try {
 $before = $null

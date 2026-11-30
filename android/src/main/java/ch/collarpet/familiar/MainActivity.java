@@ -157,7 +157,7 @@ public final class MainActivity extends Activity {
                 }
                 HostService.request(endpoint,"update-android-prepare","install");
                 handler.post(() -> {
-                    Uri uri=Uri.parse("content://ch.collarpet.familiar.living.updates/verified.apk");
+                    Uri uri=Uri.parse("content://"+getPackageName()+".updates/verified.apk");
                     Intent i=new Intent(Intent.ACTION_INSTALL_PACKAGE).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     i.setClipData(ClipData.newRawUri("Verified package",uri));
                     i.putExtra(Intent.EXTRA_RETURN_RESULT,true);

@@ -27,6 +27,11 @@ def run(old, candidate):
             try:
                 peers=[pc.api("create",Name=name)["ID"] for name in ("Willow","Ash","Maple")]
                 pc.api("remember",ID=peers[1],Text="fixture memory",Value="private")
+                pc.api("world",Value="settings",Text='{"Limit":48,"Discovery":0,"Carry":1,"Storage":16,"Autonomous":false,"Paused":true}')
+                project=pc.api("world",Value="build",ID=peers[1],Name="den",X=630,Y=735)
+                toy=pc.api("world",Value="place",Name="ball",X=660,Y=735)
+                pc.api("world",Value="give",ID=peers[1],Other=toy["ID"])
+                cfg=pc.api("config")
                 expected={f:pc.api("get",ID=f) for f in peers}
                 original_version=pc.api("status")["Version"]
                 pc.stop()
@@ -54,9 +59,13 @@ def run(old, candidate):
                 assert s["Version"]==(expected_version if mode=="success" else original_version),s["Version"]
                 assert s["Host"]["ID"]==pc.id and s["Current"]==3 and not s["Draining"]
                 assert all(pc.api("get",ID=f)==expected[f] for f in peers)
+                assert pc.api("config")==cfg
+                world=pc.api("world",Value="list",ID=peers[1])
+                assert any(p["ID"]==project["ID"] and p["Owner"]==peers[1] for p in world["Projects"])
+                assert any(item["ID"]==toy["ID"] for item in world["Inventory"])
                 assert not pc.api("update-status")["Locked"]
                 assert "completed" in pc.api("update-status")["Result"] if mode=="success" else "failed" in pc.api("update-status")["Result"]
-                print(f"{mode}: host UUID, all three familiar UUIDs, epochs and durable records verified.",flush=True)
+                print(f"{mode}: host UUID, all three familiar UUIDs, epochs, house, inventory and configuration verified.",flush=True)
             finally:
                 pc.close()
                 # Kill only the process that owns this isolated test listener.

@@ -1,7 +1,7 @@
 name: Verify and package Familiar
 on:
   push:
-    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047]
+    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047, feature/global-travel-hotfix-v0471]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -49,11 +49,14 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./habitats-v045.exe ./familiar-demo.exe same
       - run: python scripts/legacy-fixture.py habitat-base.exe 0.4.6
       - run: python scripts/upgrade-smoke.py ./habitat-base.exe ./familiar-demo.exe same
+      - run: python scripts/legacy-fixture.py travel-v047.exe 0.4.7
+      - run: python scripts/upgrade-smoke.py ./travel-v047.exe ./familiar-demo.exe same
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery
         run: |
-          python scripts/update-handoff-smoke.py ./habitat-base.exe ./familiar-demo.exe
+          go build -tags familiar_demo -ldflags="-X collar.pet/familiar.version=0.4.7" -o update-parser-fixture.exe ./cmd/familiar
+          python scripts/update-handoff-smoke.py ./update-parser-fixture.exe ./familiar-demo.exe
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -66,7 +69,7 @@ jobs:
           $env:FAMILIAR_GUI_TEST_EXE = (Resolve-Path dist/Familiar.exe).Path
           go test -v -count=1 -run TestNativeDesktop ./internal/front
       - if: runner.os == 'Windows'
-        run: python scripts/windows-upgrade-smoke.py ./habitat-base.exe dist
+        run: python scripts/windows-upgrade-smoke.py ./travel-v047.exe dist
       - if: runner.os == 'Linux'
         name: Check touch and owner controls at PT35 and phone sizes
         run: |
@@ -126,6 +129,8 @@ jobs:
           go build -tags familiar_demo -o familiar-demo ./cmd/familiar
           python3 scripts/legacy-fixture.py legacy-fixture
           python3 scripts/upgrade-smoke.py ./legacy-fixture ./familiar-demo
+          python3 scripts/legacy-fixture.py travel-v047 0.4.7
+          python3 scripts/upgrade-smoke.py ./travel-v047 ./familiar-demo same
           python3 scripts/demo.py --binary ./familiar-demo
           python3 scripts/demo.py --binary ./familiar-demo --faults
   android:
@@ -166,13 +171,25 @@ jobs:
             trap 'rm -f "$FAMILIAR_KEYSTORE"' EXIT
           fi
           env -u ANDROID_NDK_HOME scripts/build-android.sh
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Familiar-android.apk | awk '/certificate SHA-256 digest/{print $NF; exit}' > dist/android-signer.txt
+          env -u ANDROID_NDK_HOME FAMILIAR_APPLICATION_ID=ch.collarpet.familiar.living.hotfix OUT="$RUNNER_TEMP/side-by-side" scripts/build-android.sh
+          mv "$RUNNER_TEMP/side-by-side/Familiar-android.apk" dist/Familiar-android-side-by-side.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          for variant in living living.hotfix; do
+            apk=dist/Familiar-android.apk
+            if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
+            badging=$("$bt/aapt2" dump badging "$apk")
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='13' versionName='$(cat VERSION)'" <<< "$badging"
+            "$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}' > "dist/android-$variant-signer.txt"
+          done
+          cmp dist/android-living-signer.txt dist/android-living.hotfix-signer.txt
+          mv dist/android-living-signer.txt dist/android-signer.txt
           test "$(wc -c < dist/android-signer.txt)" -eq 65
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Familiar-Android
           path: |
             dist/Familiar-android.apk
+            dist/Familiar-android-side-by-side.apk
             dist/android-signer.txt
       - name: Prepare interoperability fixtures
         run: |
@@ -196,13 +213,27 @@ jobs:
           original=$("$signer" verify --print-certs dist/legacy/Familiar-android.apk | awk '/certificate SHA-256 digest/{print $NF; exit}')
           living=$("$signer" verify --print-certs dist/debug/Familiar-android.apk | awk '/certificate SHA-256 digest/{print $NF; exit}')
           test -n "$original" && test -n "$living" && test "$original" != "$living"
+      - name: Build separately signed Android hotfix recovery fixtures
+        run: |
+          previous="$RUNNER_TEMP/familiar-v047-source"
+          key="$RUNNER_TEMP/familiar-side-by-side-test.p12"
+          mkdir -p "$previous" "$PWD/dist/v047" "$PWD/dist/debug-side"
+          git fetch --depth=1 --no-tags origin 85941c841e7003906ba19de723c3c45993a3ecba
+          git archive 85941c841e7003906ba19de723c3c45993a3ecba | tar -x -C "$previous"
+          OUT="$PWD/dist/v047" FAMILIAR_TEST_APK=1 "$previous/scripts/build-android.sh"
+          keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Disposable hotfix fixture"
+          FAMILIAR_KEYSTORE="$key" OUT="$PWD/dist/debug-side" FAMILIAR_TEST_APK=1 FAMILIAR_APPLICATION_ID=ch.collarpet.familiar.living.hotfix scripts/build-android.sh
+          rm -f "$key"
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           arch: x86_64
-          script: xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
+          script: |
+            xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
+            adb uninstall ch.collarpet.familiar.living
+            python3 scripts/android-hotfix-smoke.py dist/v047/Familiar-android.apk dist/debug-side/Familiar-android.apk dist/familiar
 
   global-hub:
     runs-on: ubuntu-latest
@@ -226,10 +257,17 @@ jobs:
           portal="$RUNNER_TEMP/travel-portal"
           mkdir "$portal"
           git -C "$portal" init -q
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 54f7a508a0cfa557bc9f74bd5bb59561c63dc5bf
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git e3cf85b9ebe3f2c183a0cc36d1d99c7f1bee2a73
           git -C "$portal" checkout -q --detach FETCH_HEAD
           go build -tags familiar_demo -o "$RUNNER_TEMP/familiar-hub-smoke" ./cmd/familiar
-          bash "$portal/tests/local.sh" python3 "$PWD/scripts/global-travel-smoke.py" --binary "$RUNNER_TEMP/familiar-hub-smoke"
+          python3 -m pip install playwright==1.62.0
+          if command -v google-chrome >/dev/null; then
+            browser=(--chromium "$(command -v google-chrome)")
+          else
+            python3 -m playwright install chromium --only-shell
+            browser=()
+          fi
+          bash "$portal/tests/local.sh" python3 "$PWD/scripts/global-travel-smoke.py" --binary "$RUNNER_TEMP/familiar-hub-smoke" --dashboard "${browser[@]}"
 
   release:
     needs: [runtime, arm64, android, global-hub]
@@ -262,4 +300,9 @@ jobs:
           signer=$(cat dist/android-signer.txt)
           grep -Eq '^[a-f0-9]{64}$' dist/android-signer.txt
           printf '\nAndroid public signer SHA-256 %s.\n' "$signer" >> "$RUNNER_TEMP/familiar-release-notes.md"
+          if [ "$signer" = 97fb97290a548fddb83ab4c4b1c7c23631b4a13f50e6082f32294da31d12372d ]; then
+            printf '\nThe standard Android APK matches the v0.4.7 public signer.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
+          else
+            printf '\nThe standard Android APK uses a different signer from v0.4.7. Use the side-by-side APK and encrypted checkpoint procedure to keep the old app installed.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
+          fi
           gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*

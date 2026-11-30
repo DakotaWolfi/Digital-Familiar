@@ -48,6 +48,37 @@ func TestVersionsAndChannels(t *testing.T) {
 	}
 }
 
+func TestMaintenanceReleaseSelection(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"0.4.7", "0.4.7.1"}, {"0.4.7.2", "0.4.7.10"},
+		{"0.4.7.1-rc.1", "0.4.7.1"}, {"0.4.7.10", "0.4.8"},
+	} {
+		if result, err := Compare(pair[0], pair[1]); err != nil || result >= 0 {
+			t.Fatalf("order %v = %d, %v", pair, result, err)
+		}
+	}
+	if result, err := Compare("0.4.7", "0.4.7.0"); err != nil || result != 0 {
+		t.Fatal(result, err)
+	}
+	if _, err := Compare("0.4.7.01", "0.4.7"); err == nil {
+		t.Fatal("accepted a leading zero")
+	}
+
+	tag := "v0.4.7.1"
+	packageName := "Digital-Familiar-0.4.7.1-Windows-x64.zip"
+	base := Repo + "/releases/download/" + tag + "/"
+	row := githubRelease{Tag: tag, Assets: []asset{
+		{packageName, base + packageName, 7000}, {"SHA256SUMS", base + "SHA256SUMS", 200},
+	}}
+	got := selectRelease([]githubRelease{row}, "0.4.7", "windows", "amd64", false, "")
+	if got == nil || got.Version != tag || got.Package != packageName {
+		t.Fatalf("updater did not select the maintenance release: %+v", got)
+	}
+	if got := selectRelease([]githubRelease{row}, "0.4.7.1", "windows", "amd64", false, ""); got != nil {
+		t.Fatal("updater selected the installed maintenance release")
+	}
+}
+
 type transport func(*http.Request) (*http.Response, error)
 
 func (t transport) RoundTrip(r *http.Request) (*http.Response, error) { return t(r) }
@@ -64,7 +95,7 @@ func TestVerifiedStagingAndInterruptedDownload(t *testing.T) {
 	if e := z.Close(); e != nil {
 		t.Fatal(e)
 	}
-	r := Release{Package: Pack("v0.3.0", runtime.GOOS, runtime.GOARCH), Size: int64(data.Len()), Asset: Repo + "/fixture.zip", Sums: Repo + "/sum"}
+	r := Release{Package: Pack("v0.4.7.1", runtime.GOOS, runtime.GOARCH), Size: int64(data.Len()), Asset: Repo + "/fixture.zip", Sums: Repo + "/sum"}
 	sha := sha256.Sum256(data.Bytes())
 	for _, mode := range []string{"checksum", "interrupt", "success"} {
 		t.Run(mode, func(t *testing.T) {

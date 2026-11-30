@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the v0.2 public package checksums, CPU types, licenses and allowed payloads."""
+"""Verify the public package checksums, CPU types, licenses and allowed payloads."""
 import hashlib
 from pathlib import Path
 import re
@@ -11,17 +11,17 @@ root=Path(__file__).resolve().parents[1]
 folder=Path(sys.argv[1])
 version=(root/"VERSION").read_text().strip()
 prefix="Digital-Familiar-"+version+"-"
-win,linux,apk=[prefix+suffix for suffix in ("Windows-x64.zip","Linux.zip","Android-arm64.apk")]
+win,linux,apk,side=[prefix+suffix for suffix in ("Windows-x64.zip","Linux.zip","Android-arm64.apk","Android-Side-by-Side-arm64.apk")]
 sums={}
 for line in (folder/"SHA256SUMS").read_text().splitlines():
     m=re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9_.-]+)",line)
     assert m and m[2] not in sums,"invalid checksum manifest"
     sums[m[2]]=m[1]
-assert set(sums)=={win,linux,apk},"unexpected manifest contents"
+assert set(sums)=={win,linux,apk,side},"unexpected manifest contents"
 for name,digest in sums.items():
     assert hashlib.sha256((folder/name).read_bytes()).hexdigest()==digest,name
 
-docs={"README.md","LICENSE","THIRD_PARTY_NOTICES.txt",*["docs/"+s+".md" for s in ("architecture","hardware","licensing","verification","verification-v020","verification-v021","verification-v030","verification-v031","little-engineers","android-signing","upgrade","troubleshooting","release-notes","minds","verification-v040","verification-v041","living-world","neighbours","verification-v042","verification-v043","home-improvement","companionship","verification-v044","little-architects","verification-v045","embedded-habitats","verification-v046","global-travel")]}
+docs={"README.md","LICENSE","THIRD_PARTY_NOTICES.txt",*["docs/"+s+".md" for s in ("architecture","hardware","licensing","verification","verification-v020","verification-v021","verification-v030","verification-v031","little-engineers","android-signing","upgrade","troubleshooting","release-notes","minds","verification-v040","verification-v041","living-world","neighbours","verification-v042","verification-v043","home-improvement","companionship","verification-v044","little-architects","verification-v045","embedded-habitats","verification-v046","global-travel","verification-v0471")]}
 native={"Familiar.exe","familiar-cli.exe","Upgrade-Familiar.ps1"}
 linuxfiles={"familiar-linux-amd64","familiar-linux-arm64","packaging/systemd/familiar.service","packaging/familiar-shutdown","scripts/power-sample.py","packaging/launcher/digital-familiar-habitat.desktop","packaging/printstation/familiar_station.py"}
 for name,expected in [(win,docs|native),(linux,docs|linuxfiles)]:
@@ -42,13 +42,14 @@ for name,expected in [(win,docs|native),(linux,docs|linuxfiles)]:
                 b=z.read(n)
                 assert b[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",b,18)[0]==machine
                 assert z.getinfo(n).external_attr>>16 & 0o111
-with ZipFile(folder/apk) as z:
-    assert z.testzip() is None
-    names=z.namelist()
-    assert "classes.dex" in names and "AndroidManifest.xml" in names
-    assert [n for n in names if n.startswith("lib/") and not n.endswith("/")]==["lib/arm64-v8a/libfamiliar.so"]
-    b=z.read("lib/arm64-v8a/libfamiliar.so")
-    assert b[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",b,18)[0]==183
-    for n in ["LICENSE","THIRD_PARTY_NOTICES.txt"]:assert z.read("assets/"+n)==(root/n).read_bytes()
-    assert set(n for n in names if n.startswith("assets/") and not n.endswith("/"))=={"assets/LICENSE","assets/THIRD_PARTY_NOTICES.txt"}
-print("All three packages match SHA256SUMS. Executable architectures, Windows subsystems, document and license bytes, archive contents and Linux execution permissions verified.")
+for name in (apk,side):
+    with ZipFile(folder/name) as z:
+        assert z.testzip() is None
+        names=z.namelist()
+        assert "classes.dex" in names and "AndroidManifest.xml" in names
+        assert [n for n in names if n.startswith("lib/") and not n.endswith("/")]==["lib/arm64-v8a/libfamiliar.so"]
+        b=z.read("lib/arm64-v8a/libfamiliar.so")
+        assert b[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",b,18)[0]==183
+        for n in ["LICENSE","THIRD_PARTY_NOTICES.txt"]:assert z.read("assets/"+n)==(root/n).read_bytes()
+        assert set(n for n in names if n.startswith("assets/") and not n.endswith("/"))=={"assets/LICENSE","assets/THIRD_PARTY_NOTICES.txt"}
+print("All four packages match SHA256SUMS. Executable architectures, Windows subsystems, document and license bytes, archive contents and Linux execution permissions verified.")

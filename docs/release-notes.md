@@ -1,9 +1,9 @@
-# Digital Familiar v0.4.7 · Global Travel Hub
+# Digital Familiar v0.4.7.1 · Global Travel Hotfix
 
-- Visit other households through an opt-in directory and destination-specific admissions. Keep the same familiar identity, home assignment and private portable state.
-- Recover from missed acknowledgements and expired visitor leases. The encrypted hub checkpoint waits while home is offline. Recall a visitor or authorize a trusted retrieval host from the app or the portal.
-- Prepare shutdown with saved resident defaults and explicit confirmation of guest custody. Use site controls for registration, permissions, revocation, retention and diagnostics.
+- Serve the Global Travel JavaScript in the application dashboard. This restores enrolment, the destination directory, visit controls and recall. The fix is included from commit `93ebbd1`.
+- Support four-part maintenance versions in the application updater and the Windows upgrade helper. Existing v0.4.7 installations require one manual installation because that updater only recognises three-part versions.
+- Update both Android package versions. An optional side-by-side Android APK lets you keep an existing differently signed installation while restoring an exported encrypted host identity to the hotfix.
 
-[Global Travel guide](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/global-travel.md) · [Plesk deployment](https://github.com/DakotaWolfi/Digital-Familiar/blob/travel-portal/docs/plesk.md)
+Use the existing private data directory on Windows and Linux. Keep the original Android app stopped after activating a side-by-side copy of the same host. See the [v0.4.7.1 upgrade steps](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#v0471) and [verification report](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v0471.md).
 
-The hub requires PHP 8.2+, MySQL, HTTPS and server-local configuration. Foreign visitors use restricted guest activities. Physical devices and the Plesk production environment remain outside the release test matrix.
+MIT licence. Windows x64, Linux x64/ARM64 and Android ARM64 downloads are listed alongside their SHA-256 manifest. The Travel Hub deployment branch is independent of this application release.

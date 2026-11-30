@@ -23,12 +23,13 @@ const Repo = "https://github.com/DakotaWolfi/Digital-Familiar"
 const api = "https://api.github.com/repos/DakotaWolfi/Digital-Familiar/releases"
 const maxPackage = 120 << 20
 
-var semver = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
+// Digital Familiar maintenance releases may add a fourth numeric component.
+var releaseVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
 
 func version(s string) []string {
-	v := semver.FindStringSubmatch(strings.TrimPrefix(s, "v"))
-	if v != nil && v[4] != "" {
-		for _, p := range strings.Split(v[4], ".") {
+	v := releaseVersion.FindStringSubmatch(strings.TrimPrefix(s, "v"))
+	if v != nil && v[5] != "" {
+		for _, p := range strings.Split(v[5], ".") {
 			if len(p) > 1 && p[0] == '0' && numeric(p) {
 				return nil
 			}
@@ -49,23 +50,30 @@ func digits(a, b string) int {
 func Compare(a, b string) (int, error) {
 	x, y := version(a), version(b)
 	if x == nil || y == nil {
-		return 0, errors.New("invalid semantic version")
+		return 0, errors.New("invalid release version")
 	}
-	for i := 1; i <= 3; i++ {
-		if n := digits(x[i], y[i]); n != 0 {
+	for i := 1; i <= 4; i++ {
+		a, b := x[i], y[i]
+		if a == "" {
+			a = "0"
+		}
+		if b == "" {
+			b = "0"
+		}
+		if n := digits(a, b); n != 0 {
 			return n, nil
 		}
 	}
-	if x[4] == y[4] {
+	if x[5] == y[5] {
 		return 0, nil
 	}
-	if x[4] == "" {
+	if x[5] == "" {
 		return 1, nil
 	}
-	if y[4] == "" {
+	if y[5] == "" {
 		return -1, nil
 	}
-	xs, ys := strings.Split(x[4], "."), strings.Split(y[4], ".")
+	xs, ys := strings.Split(x[5], "."), strings.Split(y[5], ".")
 	for i := 0; i < min(len(xs), len(ys)); i++ {
 		a, b := xs[i], ys[i]
 		n := 0
@@ -123,7 +131,7 @@ func selectRelease(rows []githubRelease, current, os, arch string, pre bool, ski
 	for _, r := range rows {
 		n, e := Compare(r.Tag, current)
 		sk, se := Compare(r.Tag, skip)
-		if r.Draft || e != nil || n <= 0 || (se == nil && sk == 0) || (!pre && (r.Prerelease || version(r.Tag)[4] != "")) {
+		if r.Draft || e != nil || n <= 0 || (se == nil && sk == 0) || (!pre && (r.Prerelease || version(r.Tag)[5] != "")) {
 			continue
 		}
 		if best != nil {

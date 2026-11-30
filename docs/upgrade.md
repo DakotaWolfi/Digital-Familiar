@@ -1,5 +1,17 @@
 # Upgrade an inhabited household
 
+## v0.4.7.1
+
+The updater shipped in v0.4.7 only recognises three-part versions. Install the hotfix once from the [release downloads](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.7.1). Future checks on v0.4.7.1 recognise both three- and four-part versions.
+
+- **Windows**. Extract the full Windows ZIP to a new folder and open its `Familiar.exe`. Accept the existing-host upgrade prompt. Keep your existing state directory.
+- **Linux**. Settle transfers, evacuate using the persist policy, stop the old service and replace its executable with the correct architecture. Restart it with the same state directory and service parameters.
+- **Android**. Compare the published signers. A matching signer permits installation of the standard APK over the installed app. With different signers you can keep v0.4.7 installed by choosing the optional side-by-side APK and restoring the private identity. Use the steps below before activating the new copy.
+
+For Android side-by-side migration, send residents to a paired witness, settle transfers and release any home reservations required by the empty-host backup. Export the old phone's **Encrypted identity backup** and retain its password. Install **Digital Familiar (Hotfix)** without uninstalling the old app. Force-stop v0.4.7, import the checkpoint into the fresh Hotfix app before enrolling it, restart the Hotfix app and activate it with your paired witness online. Verify the restored host ID, houses and settings before returning residents. Keep the old app stopped while the restored copy is active. The alternate APK uses the separate `ch.collarpet.familiar.living.hotfix` package and future replacements for it use separate packages or another checkpoint.
+
+[Hotfix verification](verification-v0471.md) · [Encrypted identity recovery](embedded-habitats.md#back-up-or-recover-an-android-identity)
+
 ## v0.4.7
 
 Keep the existing state directory on Windows or Linux. Update the home and participating hosts before starting Global Travel. Ordinary local migration remains available on mixed v0.4.6 and v0.4.7 installations. Settle external trips and local journals before a downgrade or private host backup. The public Android signer changed from v0.4.6, so the public APK requires replacement. Evacuate all residents to a trusted host, settle transfers and export the v0.4.6 encrypted empty-host checkpoint before uninstalling. Restore it in the fresh app before enrollment to retain the original phone identity and local world. Keep the original app until the checkpoint and the required paired recovery witness are available. [Global Travel guide](global-travel.md)

@@ -7,6 +7,7 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import ssl
 import subprocess
@@ -102,6 +103,87 @@ def expect_error(fn, text):
         raise AssertionError("expected an actionable failure")
 
 
+
+def exercise_dashboard(args, home, guest, keys, url):
+    from playwright.sync_api import expect, sync_playwright
+
+    def submit(page, selector, action):
+        for _ in range(8):
+            if action == "global-depart":
+                page.once("dialog", lambda dialog: dialog.accept())
+            with page.expect_response(
+                    lambda response: response.url.endswith("/local")
+                    and response.request.method == "POST"
+                    and response.request.post_data_json.get("Action") == action) as reply:
+                page.locator(selector).click()
+            result = reply.value.json()
+            if not result["Error"]:
+                return
+            if "communication in progress" not in result["Error"]:
+                raise AssertionError(f"{action}: {result['Error']}")
+            time.sleep(.3)
+        raise AssertionError(f"{action}: host kept its travel lock")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
+        pages = []
+        errors = []
+        for host, name, size in ((home, "owner_a", (1024, 768)), (guest, "owner_b", (390, 810))):
+            page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            with page.expect_response(lambda response: response.url.endswith("/global-travel.js")) as asset:
+                page.goto(host.ep["URL"] + "/#key=" + host.ep["Token"])
+            assert asset.value.ok and "javascript" in asset.value.headers["content-type"]
+            page.locator("#global-hub > summary").click()
+            expect(page.locator("#hub-status")).to_contain_text("Host is not enrolled")
+            page.locator("#hub-url").fill(url)
+            page.locator("#hub-key").fill(keys[name])
+            submit(page, "#hub-enroll", "global-enroll")
+            expect(page.locator("#hub-status")).to_contain_text("Hub enrolled")
+            expect(page.locator("#hub-key")).to_have_value("")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            pages.append(page)
+
+        owner, destination = pages
+        traveller = home.api("create", Name="Dashboard traveller")["ID"]
+        guest.api("create", Name="Dashboard guide")
+        home.api("remember", ID=traveller, Text="Private dashboard fixture", Value="private")
+        original = home.api("get", ID=traveller)
+        destination.locator("#hub-accept").check()
+        submit(destination, "#hub-save", "global-settings")
+        expect(destination.locator("#hub-save")).to_be_enabled()
+        assert guest.api("global-status")["Accepting"]
+        submit(destination, "#hub-sync", "global-sync")
+
+        submit(owner, "#hub-directory", "global-directory")
+        expect(owner.locator("#hub-destination")).to_have_value(guest.id)
+        owner.locator("#hub-familiar").select_option(traveller)
+        owner.locator("#hub-minutes").fill("15")
+        submit(owner, "#hub-depart", "global-depart")
+        assert traveller not in local_ids(home)
+        submit(destination, "#hub-sync", "global-sync")
+        expect(destination.locator("#hub-guests")).to_contain_text("Dashboard traveller · Visiting")
+        expect(destination.locator("#hub-guests")).not_to_contain_text("Private dashboard fixture")
+        expect(destination.get_by_role("button", name="Offer virtual keepsake")).to_be_visible()
+
+        submit(owner, "#hub-sync", "global-sync")
+        expect(owner.locator("#hub-owned")).to_contain_text("Dashboard traveller · Visiting")
+        submit(owner, "#hub-owned button:text-is('Recall')", "global-recall")
+        submit(owner, "#hub-sync", "global-sync")
+        expect(owner.locator("#hub-owned")).to_contain_text(re.compile("Recall pending|Returned"))
+        submit(destination, "#hub-sync", "global-sync")
+        submit(owner, "#hub-sync", "global-sync")
+        submit(owner, "#hub-sync", "global-sync")
+        expect(owner.locator("#hub-owned")).to_contain_text("Dashboard traveller · Returned")
+        returned = home.api("get", ID=traveller)
+        assert returned["Epoch"] > original["Epoch"]
+        assert returned["Memories"][:len(original["Memories"])] == original["Memories"]
+        assert traveller not in local_ids(guest)
+        assert not errors, errors
+        browser.close()
+    print("Chromium dashboard verified JavaScript loading, enrolment, hosting, directory, departure, recall and durable return.")
+
+
 def run(args):
     keys = json.loads(args.keys.read_text())
     with tempfile.TemporaryDirectory(prefix="df-global-fixture-") as root, contextlib.ExitStack() as close:
@@ -124,7 +206,12 @@ def run(args):
         for host in (home, guest, alt):
             close.callback(host.close)
         alt.api("join", Invitation=home.api("invite"))
-        for host, name in ((home, "owner_a"), (alt, "owner_a"), (guest, "owner_b")):
+        if args.dashboard:
+            exercise_dashboard(args, home, guest, keys, url)
+            enroll = ((alt, "owner_a"),)
+        else:
+            enroll = ((home, "owner_a"), (alt, "owner_a"), (guest, "owner_b"))
+        for host, name in enroll:
             host.api("global-enroll", Target=url, Text=keys[name])
             sync(host)
         guest.api("global-settings", Value="hosting", Reserve=True)
@@ -209,6 +296,8 @@ def main():
     p.add_argument("--binary", required=True, type=Path)
     p.add_argument("--keys", required=True, type=Path)
     p.add_argument("--php-port", type=int, default=48047)
+    p.add_argument("--dashboard", action="store_true")
+    p.add_argument("--chromium")
     p.add_argument("--mysql", default="mysql")
     p.add_argument("--mysql-port", type=int, default=43306)
     p.add_argument("--database", default="travel_v047")
