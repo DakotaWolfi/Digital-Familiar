@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Familiar Habitat
-Name[de]=Vertrauten-Lebensraum
-Comment=Open the local Digital Familiar habitat in the launcher
-Exec=familiar habitat --mode pt35
-Icon=applications-games
-Terminal=false
-Categories=Game;Utility;
