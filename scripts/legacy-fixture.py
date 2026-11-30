@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Fetch the released v0.1 fixture and verify its public checksum before execution."""
+"""Fetch a released fixture and verify its pinned checksum before execution."""
 import hashlib
 import io
 import os
 import platform
 from pathlib import Path
 import sys
+import time
+import urllib.error
 import urllib.request
+import uuid
 from zipfile import ZipFile
 
 windows=os.name=="nt"
@@ -30,7 +33,16 @@ hashes={
 }
 expected=hashes[version][0 if windows else 1]
 url=f"https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v{version}/Digital-Familiar-{version}-{name}.zip"
-with urllib.request.urlopen(url,timeout=90) as response:data=response.read()
+for attempt in range(3):
+    # GitHub redirects to a short-lived URL. A cached redirect can outlive it.
+    try:
+        with urllib.request.urlopen(f"{url}?fixture={uuid.uuid4().hex}", timeout=90) as response:
+            data = response.read()
+        break
+    except urllib.error.HTTPError as error:
+        if attempt == 2 or error.code not in {502, 503, 504, 618}:
+            raise
+        time.sleep(2)
 if hashlib.sha256(data).hexdigest()!=expected:raise SystemExit("released fixture checksum mismatch")
 with ZipFile(io.BytesIO(data)) as archive:
     arch="arm64" if platform.machine().lower() in {"arm64","aarch64"} else "amd64"
