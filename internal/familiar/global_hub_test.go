@@ -1,0 +1,90 @@
+package familiar
+
+import (
+	"context"
+	"encoding/base64"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGlobalCheckpointOwnershipAndConfidentiality(t *testing.T) {
+	key, wrongKey, fid, trip := id()+id(), id()+id(), id(), id()
+	f := Familiar{ID: fid, Owner: digest([]byte(key)), Name: "Äster",
+		Home: id() + id(), Epoch: 8, Preferences: map[string][]string{}, Relationships: map[string]int{}}
+	f.remember("private", "Confidential travel diary", "", "private")
+	setInventory(&f, []Toy{{ID: id(), Kind: "book", Name: "Travel journal", Owner: f.ID, State: "stored"}})
+	sealed, err := sealHubCheckpoint(key, trip, f)
+	require(t, err)
+	encoded, err := base64.StdEncoding.DecodeString(sealed)
+	require(t, err)
+	if strings.Contains(string(encoded), f.Memories[0].Text) || strings.Contains(string(encoded), key) {
+		t.Fatal("private household state is in clear text")
+	}
+	status := HubTrip{ID: trip, Familiar: fid, Home: f.Home, Epoch: 10}
+	got, err := openHubCheckpoint(key, status, sealed)
+	require(t, err)
+	if got.ID != f.ID || got.Memories[0] != f.Memories[0] || inventory(got)[0].Name != "Travel journal" {
+		t.Fatal("checkpoint lost portable state")
+	}
+	if _, err = openHubCheckpoint(wrongKey, status, sealed); err == nil {
+		t.Fatal("foreign household decrypted checkpoint")
+	}
+	other := status
+	other.ID = id()
+	if _, err = openHubCheckpoint(key, other, sealed); err == nil {
+		t.Fatal("checkpoint accepted under a different trip")
+	}
+	encoded[len(encoded)-1] ^= 1
+	if _, err = openHubCheckpoint(key, status, base64.StdEncoding.EncodeToString(encoded)); err == nil {
+		t.Fatal("tampered checkpoint accepted")
+	}
+}
+
+func TestLocalResidentAndShutdownWhenHubUnavailable(t *testing.T) {
+	h := machine(t, "Independent host", "desktop")
+	ctx := context.Background()
+	f := born(t, h, "Housemate")
+	require(t, h.DB.update(func(d *Durable) error {
+		state := initHubState(d)
+		state.Link = hubLink{"https://127.0.0.1:1", id() + id(), id(), realm(d), false, false}
+		return nil
+	}))
+	_, e := h.Do(ctx, Command{Action: "global-shutdown-default", ID: f.ID, Value: "persist"})
+	require(t, e)
+	report, e := h.evacuate(ctx, "preferences", nil)
+	require(t, e)
+	if !report.SafeShutdown {
+		t.Fatal("ordinary local resident unnecessarily held by unavailable hub", report)
+	}
+	_, ok := h.resident(f.ID)
+	if !ok {
+		t.Fatal("offline local resident was removed")
+	}
+	_, e = h.Do(ctx, Command{Action: "resume"})
+	require(t, e)
+	require(t, h.DB.update(func(d *Durable) error {
+		initHubState(d).Visits[id()] = hubGuest{Epoch: 3, Serial: 1, Instance: h.instance}
+		return nil
+	}))
+	report, e = h.evacuate(ctx, "persist", nil)
+	require(t, e)
+	if report.SafeShutdown {
+		t.Fatal("claimed safe shutdown for an unconfirmed global guest")
+	}
+}
+
+func TestExpiredGlobalVisitorStopsRendering(t *testing.T) {
+	h := machine(t, "Destination", "desktop")
+	active, expired := id(), id()
+	h.globalViewMu.Lock()
+	h.globalActivities = map[string]guestActivity{
+		active:  {Name: "exploring", Deadline: time.Now().Add(time.Minute)},
+		expired: {Name: "exploring", Deadline: time.Now().Add(-time.Second)},
+	}
+	h.globalViewMu.Unlock()
+	s := h.hubStatus()
+	if s.GuestActivities[active] != "exploring" || s.GuestActivities[expired] != "paused" {
+		t.Fatal("lease deadline did not gate activity")
+	}
+}

@@ -34,6 +34,11 @@ import (
 )
 
 type Host struct {
+	globalMu                  sync.Mutex
+	globalViewMu              sync.RWMutex
+	globalActivities          map[string]guestActivity
+	globalView                HubStatus
+	globalHTTP                *http.Client
 	instance, hostname, board string
 	displayLock               sync.Mutex
 	displays                  []DisplayInfo
@@ -182,6 +187,7 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 	h.goRun(h.mdns)
 	h.goRun(h.maintainRoutes)
 	h.goRun(h.maintainHostDirectory)
+	h.goRun(h.maintainGlobalTravel)
 	h.goRun(h.Probe.accelerators)
 	ok = true
 	return h, nil
@@ -656,7 +662,7 @@ func (h *Host) join(ctx context.Context, i *Invite) error {
 	}
 	var occupied bool
 	h.DB.view(func(d *Durable) {
-		occupied = realm(d) != i.Owner && len(d.Seen)+len(d.Peers)+len(d.Receipts)+len(d.Reservations) > 0
+		occupied = realm(d) != i.Owner && (d.Global != nil || len(d.Seen)+len(d.Peers)+len(d.Receipts)+len(d.Reservations) > 0)
 	})
 	if occupied {
 		return errors.New("only a fresh host can join another owner")
@@ -669,7 +675,7 @@ func (h *Host) join(ctx context.Context, i *Invite) error {
 		return errors.New("invalid enrollment response")
 	}
 	return h.DB.update(func(d *Durable) error {
-		if d.RealmKey != a.Key && (len(d.Seen)+len(d.Peers)+len(d.Receipts)+len(d.Reservations) > 0) {
+		if d.RealmKey != a.Key && (d.Global != nil || len(d.Seen)+len(d.Peers)+len(d.Receipts)+len(d.Reservations) > 0) {
 			return errors.New("only a fresh host can join a different owner")
 		}
 		d.RealmKey = a.Key

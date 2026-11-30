@@ -86,7 +86,7 @@ func (h *Host) setHostIdentity(c Command) error {
 }
 
 func retirementSafe(d *Durable) error {
-	if len(d.Residents)+len(d.Out)+len(d.Staged)+len(d.Trips)+len(d.Reservations) > 0 {
+	if len(d.Residents)+len(d.Out)+len(d.Staged)+len(d.Trips)+len(d.Reservations)+hubPending(d) > 0 {
 		return errors.New("evacuate residents, transfer home reservations and settle migration journals first")
 	}
 	for _, r := range d.Receipts {

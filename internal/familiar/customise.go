@@ -90,6 +90,9 @@ func (d Deletion) data() []byte {
 	return b
 }
 func pendingFor(d *Durable, fid string) bool {
+	if globalClaimed(d, fid) {
+		return true
+	}
 	for _, t := range d.Staged {
 		if t.Familiar.ID == fid {
 			return true

@@ -372,9 +372,9 @@ func (h *Host) evacuate(ctx context.Context, policy string, jobs []Job) (Report,
 	var c Config
 	h.DB.view(func(d *Durable) { c = d.Config })
 	if policy == "" {
-		policy = c.ShutdownPolicy
+		policy = "preferences"
 	}
-	if !contains([]string{"ask", "persist", "home", "fallback", "portable", "sanctuary", "selected"}, policy) {
+	if !contains([]string{"ask", "persist", "home", "fallback", "portable", "sanctuary", "selected", "preferences"}, policy) {
 		return Report{}, errors.New("unknown evacuation policy")
 	}
 	if policy == "ask" {
@@ -390,47 +390,64 @@ func (h *Host) evacuate(ctx context.Context, policy string, jobs []Job) (Report,
 	}
 	s := h.Summary()
 	r := Report{Ready: true}
-	if policy == "persist" {
-		for _, f := range s.Residents {
-			r.Items = append(r.Items, Progress{ID: f.ID, Source: h.ID, Destination: h.ID, Phase: "persisted", Ready: true})
-		}
-	} else {
-		selected := map[string]string{}
-		for _, j := range jobs {
-			selected[j.ID] = j.Destination
-		}
-		for _, f := range s.Residents {
-			j := Job{f.ID, selected[f.ID]}
-			if policy == "selected" && j.Destination == "" {
-				r.Items = append(r.Items, Progress{ID: f.ID, Phase: "select destination"})
-				r.Ready = false
-				continue
-			}
-			p := h.one(ctx, j, policy)
-			if !p.Ready && j.Destination == "" && (policy == "fallback" || policy == "portable" || policy == "sanctuary") {
-				for _, v := range p.Alternatives {
-					if v.ID == p.Destination {
-						continue
-					}
-					if _, ok := h.resident(f.ID); !ok {
-						break
-					}
-					p = h.one(ctx, Job{f.ID, v.ID}, policy)
-					if p.Ready {
-						break
-					}
+	selected := map[string]string{}
+	for _, j := range jobs {
+		selected[j.ID] = j.Destination
+	}
+	persisted := 0
+	for _, f := range s.Residents {
+		action := policy
+		if action == "preferences" {
+			action = c.ShutdownPolicy
+			if v, ok := h.resident(f.ID); ok {
+				var saved string
+				readPreference(v, shutdownPreferenceKey, &saved)
+				if saved != "" {
+					action = saved
 				}
 			}
-			r.Items = append(r.Items, p)
-			r.Ready = r.Ready && p.Ready
 		}
+		target := selected[f.ID]
+		if target != "" && policy == "preferences" {
+			action = "selected"
+		}
+		if action == "persist" || action == "home" && f.Home == h.ID {
+			persisted++
+			r.Items = append(r.Items, Progress{ID: f.ID, Source: h.ID, Destination: h.ID, Phase: "persisted", Ready: true})
+			continue
+		}
+		if action == "ask" || action == "selected" && target == "" {
+			r.Items = append(r.Items, Progress{ID: f.ID, Phase: "select destination"})
+			r.Ready = false
+			continue
+		}
+		p := h.one(ctx, Job{f.ID, target}, action)
+		if !p.Ready && target == "" && contains([]string{"fallback", "portable", "sanctuary"}, action) {
+			for _, v := range p.Alternatives {
+				if v.ID == p.Destination {
+					continue
+				}
+				if _, ok := h.resident(f.ID); !ok {
+					break
+				}
+				p = h.one(ctx, Job{f.ID, v.ID}, action)
+				if p.Ready {
+					break
+				}
+			}
+		}
+		r.Items = append(r.Items, p)
+		r.Ready = r.Ready && p.Ready
 	}
+	global, safe := h.globalEvacuation(ctx)
+	r.Items = append(r.Items, global...)
+	r.Ready = r.Ready && safe
 	e = h.DB.update(func(d *Durable) error {
-		pending := len(d.Staged) > 0
+		pending := len(d.Staged) > 0 || hubPending(d) > 0
 		for _, o := range d.Out {
 			pending = pending || o.Phase != "cancelled"
 		}
-		r.SafeShutdown = r.Ready && !pending && (policy == "persist" || len(d.Residents) == 0)
+		r.SafeShutdown = r.Ready && !pending && len(d.Residents) == persisted
 		r.Ready = r.Ready && r.SafeShutdown
 		d.ResumeOnRestart = r.SafeShutdown
 		return nil
@@ -530,7 +547,7 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 		if e := h.withFamiliar(c.ID, func(v *Familiar) error { v.Home = c.Target; return nil }); e != nil {
 			return nil, e
 		}
-		if f.Home != "" && f.Home != c.Target {
+		if f.Home != "" && f.Home != c.Target && !h.revokedPeer(f.Home) {
 			if e := h.slot(ctx, f.Home, c.ID, false); e != nil {
 				return nil, fmt.Errorf("home changed; old reservation still held: %w", e)
 			}
@@ -615,6 +632,9 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		return result, e
 	}
 
+	if strings.HasPrefix(c.Action, "global-") {
+		return h.globalTravel(ctx, c)
+	}
 	switch c.Action {
 	case "desktop-habitat", "desktop-habitat-save", "desktop-displays", "desktop-identify":
 		return h.desktopCommand(c)
@@ -796,7 +816,7 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 			return s.Host, nil
 		}
 		v, ok := findHost(all, f.Home)
-		return map[string]any{"Home": f.Home, "Online": ok, "Available": ok && (s.Host.ID == f.Home || h.checkDestination(ctx, v.Host, f.ID, "return-home") == nil), "Summary": v}, nil
+		return map[string]any{"Home": f.Home, "Retired": h.revokedPeer(f.Home), "Online": ok, "Available": ok && (s.Host.ID == f.Home || h.checkDestination(ctx, v.Host, f.ID, "return-home") == nil), "Summary": v}, nil
 	case "inspect", "engage", "object", "world", "travel-recall", "get", "rename", "palette", "delete", "set-home", "preferences", "remember", "sharing", "persona", "inference-privacy", "mind-settings", "mind-configure", "inference-diagnostics", "language-test", "chat-start", "chat-poll", "chat-cancel", "chat", "interact", "summarise", "plan", "social-dialogue":
 		if c.Action == "world" && c.ID == "" {
 			return h.world(c)

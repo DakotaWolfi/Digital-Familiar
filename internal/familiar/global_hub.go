@@ -1,0 +1,484 @@
+package familiar
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const globalHubVersion = 1
+const globalHubLimit = 1900000
+
+type hubLink struct {
+	URL, Token, Household, Realm string
+	Accepting, Automatic         bool
+}
+
+type guestAppearance struct {
+	Name       string            `json:"name"`
+	Species    string            `json:"species"`
+	Appearance string            `json:"appearance"`
+	Palette    map[string]string `json:"palette"`
+}
+
+type HubDestination struct {
+	Host           string `json:"host"`
+	Label          string `json:"label"`
+	Household      string `json:"household"`
+	HouseholdLabel string `json:"household_label"`
+	Minutes        int    `json:"minutes"`
+	Social         bool   `json:"social"`
+}
+
+type HubTrip struct {
+	ID           string          `json:"id"`
+	Familiar     string          `json:"familiar"`
+	Source       string          `json:"source"`
+	Home         string          `json:"home"`
+	Destination  string          `json:"destination"`
+	RetrieveAt   string          `json:"retrieve_at"`
+	ClaimedBy    string          `json:"claimed_by"`
+	State        string          `json:"state"`
+	Appearance   guestAppearance `json:"appearance"`
+	Epoch        uint64          `json:"epoch"`
+	Revision     uint64          `json:"revision"`
+	Serial       uint64          `json:"serial"`
+	LastSync     int64           `json:"last_sync"`
+	Now          int64           `json:"now"`
+	Until        int64           `json:"until"`
+	Lease        int64           `json:"lease"`
+	Recall       bool            `json:"recall"`
+	HomeOnline   bool            `json:"home_online"`
+	Acknowledged bool            `json:"acknowledged"`
+	Social       bool            `json:"social"`
+	Souvenirs    bool            `json:"souvenirs"`
+}
+type hubPoll struct {
+	Owned  []HubTrip `json:"owned"`
+	Offers []HubTrip `json:"offers"`
+}
+
+type hubDeparture struct {
+	Familiar Familiar
+	Target   string
+	Minutes  int
+	Snapshot string
+}
+type hubGuest struct {
+	Epoch, Serial uint64
+	Instance      string
+	Stopping      bool
+}
+type hubReturn struct {
+	Familiar Familiar
+	Epoch    uint64
+	Applied  bool
+}
+type hubState struct {
+	Link    hubLink
+	Out     map[string]hubDeparture `json:",omitempty"`
+	Visits  map[string]hubGuest     `json:",omitempty"`
+	Returns map[string]hubReturn    `json:",omitempty"`
+}
+type HubJournal struct{ ID, Name, Phase string }
+
+type HubStatus struct {
+	URL, Household, Failure string
+	Accepting, Automatic    bool
+	LastContact             int64
+	Pending                 int
+	Owned, Guests           []HubTrip
+	Destinations            []HubDestination
+	GuestActivities         map[string]string
+	Journals                []HubJournal
+}
+type hubCheckpoint struct {
+	Trip, ID string
+	Familiar Familiar
+}
+type hubOperationError struct {
+	Code   int
+	Reason string
+}
+
+func (e hubOperationError) Error() string { return "travel hub: " + e.Reason }
+
+var hubEndpointClient = &http.Client{
+	Timeout:       6 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+var knownHubError = regexp.MustCompile(`^[a-z0-9-]{1,80}$`)
+
+func hubIdentifier(s string, length int) bool {
+	_, err := hex.DecodeString(s)
+	return err == nil && len(s) == length && s == strings.ToLower(s)
+}
+
+func hubEndpoint(base string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(base))
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" ||
+		u.ForceQuery || u.RawQuery != "" || u.Opaque != "" || len(base) > 400 {
+		return "", errors.New("enter the travel portal HTTPS address")
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation string, values map[string]any, out any) error {
+	if link.URL == "" || !hubIdentifier(token, 64) {
+		return errors.New("enroll this host in the travel hub")
+	}
+	payload := map[string]any{"v": globalHubVersion, "op": operation}
+	for k, v := range values {
+		payload[k] = v
+	}
+	data, err := json.Marshal(payload)
+	if err != nil || len(data) > globalHubLimit {
+		return errors.New("travel checkpoint exceeds the hub limit")
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", link.URL+"/api.php", bytes.NewReader(data))
+	if err != nil {
+		return errors.New("invalid travel portal address")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	client := hubEndpointClient
+	if h.globalHTTP != nil {
+		client = h.globalHTTP
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return errors.New("cannot reach the travel hub over HTTPS")
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, globalHubLimit+1))
+	var reply struct {
+		Version int             `json:"v"`
+		Data    json.RawMessage `json:"data"`
+		Error   string          `json:"error"`
+	}
+	if err != nil || len(raw) > globalHubLimit || json.Unmarshal(raw, &reply) != nil || reply.Version != globalHubVersion {
+		return errors.New("incompatible or unavailable travel hub")
+	}
+	if res.StatusCode != http.StatusOK {
+		if !knownHubError.MatchString(reply.Error) {
+			return errors.New("travel hub rejected the request")
+		}
+		return hubOperationError{res.StatusCode, reply.Error}
+	}
+	if out != nil && json.Unmarshal(reply.Data, out) != nil {
+		return errors.New("invalid travel hub response")
+	}
+	return nil
+}
+
+func hubCipher(realmKey string) (cipher.AEAD, error) {
+	key := sha256.Sum256([]byte("digital-familiar/global-checkpoint/v1\x00" + realmKey))
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+func sealHubCheckpoint(key, trip string, f Familiar) (string, error) {
+	a, err := hubCipher(key)
+	if err != nil {
+		return "", err
+	}
+	plain, err := json.Marshal(hubCheckpoint{trip, f.ID, f})
+	if err != nil || len(plain) > 1280000 {
+		return "", errors.New("familiar checkpoint is too large for global travel")
+	}
+	defer clear(plain)
+	nonce := make([]byte, a.NonceSize())
+	if _, err = rand.Read(nonce); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(a.Seal(nonce, nonce, plain, []byte(trip+"|"+f.ID))), nil
+}
+func openHubCheckpoint(key string, t HubTrip, snapshot string) (Familiar, error) {
+	var p hubCheckpoint
+	a, err := hubCipher(key)
+	if err != nil {
+		return p.Familiar, err
+	}
+	raw, err := base64.StdEncoding.DecodeString(snapshot)
+	if err != nil || len(raw) < a.NonceSize()+a.Overhead() {
+		return p.Familiar, errors.New("invalid encrypted familiar checkpoint")
+	}
+	raw, err = a.Open(nil, raw[:a.NonceSize()], raw[a.NonceSize():], []byte(t.ID+"|"+t.Familiar))
+	if err != nil {
+		return p.Familiar, errors.New("checkpoint requires the original household’s private state")
+	}
+	defer clear(raw)
+	if json.Unmarshal(raw, &p) != nil || p.Trip != t.ID || p.ID != t.Familiar || p.Familiar.ID != t.Familiar ||
+		p.Familiar.Owner != digest([]byte(key)) || p.Familiar.Epoch == 0 || p.Familiar.Epoch >= t.Epoch ||
+		p.Familiar.Home != t.Home || p.Familiar.Preferences == nil || p.Familiar.Relationships == nil {
+		return Familiar{}, errors.New("checkpoint identity or ownership does not match the trip")
+	}
+	return p.Familiar, nil
+}
+
+func hubAppearance(f Familiar) guestAppearance {
+	m := f.mind()
+	p := map[string]string{}
+	for i, c := range PaletteOf(f) {
+		if c != "" {
+			p[hubPaletteRoles[i]] = c
+		}
+	}
+	appearance := f.Appearance
+	if appearance == "" {
+		appearance = "silver wolf"
+	}
+	return guestAppearance{f.Name, m.Species, appearance, p}
+}
+
+var hubPaletteRoles = [...]string{"base", "light", "dark", "ear", "nose", "eye", "mark"}
+
+func initHubState(d *Durable) *hubState {
+	if d.Global == nil {
+		d.Global = &hubState{}
+	}
+	if d.Global.Out == nil {
+		d.Global.Out = make(map[string]hubDeparture)
+	}
+	if d.Global.Visits == nil {
+		d.Global.Visits = make(map[string]hubGuest)
+	}
+	if d.Global.Returns == nil {
+		d.Global.Returns = make(map[string]hubReturn)
+	}
+	return d.Global
+}
+func hubPending(d *Durable) int {
+	if d.Global == nil {
+		return 0
+	}
+	return len(d.Global.Out) + len(d.Global.Visits) + len(d.Global.Returns)
+}
+func globalClaimed(d *Durable, fid string) bool {
+	if d.Global == nil {
+		return false
+	}
+	for _, j := range d.Global.Out {
+		if j.Familiar.ID == fid {
+			return true
+		}
+	}
+	for _, j := range d.Global.Returns {
+		if j.Familiar.ID == fid {
+			return true
+		}
+	}
+	return false
+}
+func (h *Host) hubLink() (link hubLink) {
+	h.DB.view(func(d *Durable) {
+		if d.Global != nil && d.Global.Link.Realm == realm(d) {
+			link = d.Global.Link
+		}
+	})
+	return
+}
+
+func (h *Host) enrollHub(ctx context.Context, c Command) (HubStatus, error) {
+	endpoint, err := hubEndpoint(c.Target)
+	if err != nil {
+		return h.hubStatus(), err
+	}
+	if !hubIdentifier(c.Text, 64) {
+		return h.hubStatus(), errors.New("enter the private portal household key")
+	}
+	if h.routes.contact(h.ID).Conflict {
+		return h.hubStatus(), errors.New("resolve duplicate host identity before enrollment")
+	}
+	var link hubLink
+	err = h.DB.update(func(d *Durable) error {
+		if d.BackupHold || d.Retirement != nil {
+			return errors.New("activate this host before enrollment")
+		}
+		state := initHubState(d)
+		link = state.Link
+		if link.URL != "" && (link.URL != endpoint || link.Realm != realm(d)) {
+			return errors.New("this host already belongs to another travel hub configuration")
+		}
+		if link.URL == "" {
+			link = hubLink{URL: endpoint, Token: id() + id(), Realm: realm(d)}
+		}
+		state.Link = link
+		return nil
+	})
+	if err != nil {
+		return h.hubStatus(), err
+	}
+	var result struct {
+		Household string `json:"household"`
+	}
+	err = h.hubPost(ctx, link, c.Text, "enroll", map[string]any{"host": h.ID, "host_key": link.Token, "label": h.Card().Name, "realm": link.Realm}, &result)
+	if err != nil {
+		return h.hubStatus(), err
+	}
+	if !hubIdentifier(result.Household, 32) {
+		return h.hubStatus(), errors.New("invalid enrolled household")
+	}
+	err = h.DB.update(func(d *Durable) error {
+		if d.Global.Link.Token != link.Token || d.Global.Link.Realm != realm(d) {
+			return errors.New("host enrollment changed")
+		}
+		d.Global.Link.Household = result.Household
+		return nil
+	})
+	return h.hubStatus(), err
+}
+
+func globalMinutes(raw string) (int, error) {
+	if raw == "" {
+		return 30, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 240 {
+		return 0, errors.New("visit must last from 1 to 240 minutes")
+	}
+	return n, nil
+}
+
+func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip, error) {
+	var t HubTrip
+	minutes, err := globalMinutes(c.Value)
+	if err != nil {
+		return t, err
+	}
+	if !hubIdentifier(c.Target, 64) || c.Target == h.ID || h.routes.contact(h.ID).Conflict {
+		return t, errors.New("choose an eligible foreign destination")
+	}
+	var dir struct {
+		Destinations []HubDestination `json:"destinations"`
+	}
+	if err = h.hubPost(ctx, link, link.Token, "directory", nil, &dir); err != nil {
+		return t, err
+	}
+	found := false
+	for _, d := range dir.Destinations {
+		if d.Host == c.Target {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return t, errors.New("destination is not accepting this household")
+	}
+	tx := id()
+	var j hubDeparture
+	err = h.DB.update(func(d *Durable) error {
+		f, ok := d.Residents[c.ID]
+		if !ok {
+			return errAbsent
+		}
+		active := tripOf(f)
+		_, localTrip := d.Trips[c.ID]
+		if d.Draining || d.BackupHold || d.Retirement != nil || globalClaimed(d, c.ID) ||
+			active.Phase == "Travelling" || active.Phase == "Visiting" || active.Phase == "Returning" || localTrip {
+			return errors.New("finish local travel and enable hosting before departure")
+		}
+		if !hubIdentifier(f.Home, 64) || d.Revoked[f.Home].ID != "" ||
+			(f.Home != h.ID && d.Peers[f.Home].ID == "") {
+			return errors.New("choose a trusted home before global travel")
+		}
+		if len(d.Global.Out) >= 16 {
+			return errors.New("finish pending global handoffs first")
+		}
+		f.setLife(globalDepartureLife(f))
+		checkpoint, e := sealHubCheckpoint(d.RealmKey, tx, f)
+		if e != nil {
+			return e
+		}
+		j = hubDeparture{f, c.Target, minutes, checkpoint}
+		initHubState(d).Out[tx] = j
+		h.desktopHolds.Delete(f.ID)
+		cancelDialogue(d, f.ID)
+		leaveHouse(d, f.ID)
+		delete(d.HouseExits, f.ID)
+		interruptWork(d, f.ID)
+		delete(d.Positions, f.ID)
+		delete(d.Residents, f.ID)
+		return nil
+	})
+	if err != nil {
+		return t, err
+	}
+	h.minds.cancel(c.ID)
+	return h.flushDeparture(ctx, link, tx, j)
+}
+
+func globalDepartureLife(f Familiar) Life {
+	l := f.life()
+	chooseActivity(&f, &l, "resting", "rest before travelling", "Resting before a visit.", 20)
+	// The existing work/partner identifiers refer to the origin's local world.
+	l.Partner, l.Session = "", ""
+	return l
+}
+
+func (h *Host) flushDeparture(ctx context.Context, link hubLink, tx string, j hubDeparture) (HubTrip, error) {
+	var t HubTrip
+	f := j.Familiar
+	err := h.hubPost(ctx, link, link.Token, "depart", map[string]any{"id": tx, "familiar": f.ID, "home": f.Home,
+		"epoch": f.Epoch, "destination": j.Target, "minutes": j.Minutes, "appearance": hubAppearance(f), "snapshot": j.Snapshot}, &t)
+	if err != nil {
+		var reject hubOperationError
+		if errors.As(err, &reject) && (reject.Code == 400 || reject.Code == 403 || reject.Code == 409) {
+			if _, cancelErr := h.cancelDeparture(ctx, link, tx, j); cancelErr != nil {
+				return t, cancelErr
+			}
+		}
+		return t, err
+	}
+	if t.ID != tx || t.Familiar != f.ID || t.Source != h.ID || t.Epoch < f.Epoch || !contains([]string{"queued", "visiting", "waiting", "done"}, t.State) {
+		return t, errors.New("departure receipt did not match the local journal")
+	}
+	err = h.DB.update(func(d *Durable) error {
+		d.Seen[f.ID] = max(d.Seen[f.ID], t.Epoch)
+		delete(d.Global.Out, tx)
+		return nil
+	})
+	return t, err
+}
+
+func (h *Host) cancelDeparture(ctx context.Context, link hubLink, tx string, j hubDeparture) (bool, error) {
+	var out struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if err := h.hubPost(ctx, link, link.Token, "cancel", map[string]any{"id": tx}, &out); err != nil {
+		return false, err
+	}
+	if !out.Cancelled {
+		return false, nil
+	}
+	err := h.DB.update(func(d *Durable) error {
+		if _, ok := d.Global.Out[tx]; !ok {
+			return nil
+		}
+		f := j.Familiar
+		if d.Residents[f.ID].ID != "" || d.Seen[f.ID] > f.Epoch {
+			return fmt.Errorf("departure cancelled but local ownership conflicts for %s", f.ID)
+		}
+		d.Residents[f.ID] = f
+		delete(d.Global.Out, tx)
+		return nil
+	})
+	return out.Cancelled, err
+}

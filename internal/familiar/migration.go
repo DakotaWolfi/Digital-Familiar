@@ -11,6 +11,17 @@ import (
 
 func claimed(d *Durable) map[string]bool {
 	m := map[string]bool{}
+	if d.Global != nil {
+		for id := range d.Global.Visits {
+			m[guestSlot(id)] = true
+		}
+		for _, j := range d.Global.Returns {
+			m[j.Familiar.ID] = true
+		}
+		for _, j := range d.Global.Out {
+			m[j.Familiar.ID] = true
+		}
+	}
 	for k := range d.Reservations {
 		m[k] = true
 	}
@@ -219,7 +230,7 @@ func (h *Host) stage(from string, t Transfer) error {
 		if d.Deletions[fid].Epoch > 0 {
 			return errors.New("familiar was deleted")
 		}
-		if _, ok := d.Residents[fid]; ok || d.Seen[fid] >= t.Familiar.Epoch+1 {
+		if _, ok := d.Residents[fid]; ok || globalClaimed(d, fid) || d.Seen[fid] >= t.Familiar.Epoch+1 {
 			return errors.New("duplicate or stale ownership epoch")
 		}
 		for _, x := range d.Staged {
@@ -355,6 +366,9 @@ func (h *Host) moveExpedition(ctx context.Context, fid, to, reason string, trip 
 		f, ok := d.Residents[fid]
 		if !ok {
 			return errAbsent
+		}
+		if globalClaimed(d, fid) {
+			return errors.New("settle the global travel receipt before migrating")
 		}
 		if (reason == "home" || reason == "return-home") && f.Home != to {
 			return errors.New("designated home changed before handover")

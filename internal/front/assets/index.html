@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#182f2c"><title>Digital Familiar</title><script src="/theme.js"></script><link rel="stylesheet" href="/desk.css"><script defer src="/locale.js"></script><script defer src="/desk.js"></script><script defer src="/living.js"></script><script defer src="/custom.js"></script><script defer src="/about.js"></script><script defer src="/world.js"></script><script defer src="/minds.js"></script><script defer src="/habits.js"></script><script defer src="/house.js"></script></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#182f2c"><title>Digital Familiar</title><script src="/theme.js"></script><link rel="stylesheet" href="/desk.css"><script defer src="/locale.js"></script><script defer src="/desk.js"></script><script defer src="/living.js"></script><script defer src="/custom.js"></script><script defer src="/about.js"></script><script defer src="/world.js"></script><script defer src="/minds.js"></script><script defer src="/habits.js"></script><script defer src="/house.js"></script><script defer src="/global-travel.js"></script></head><body>
 <header><img src="/wolf.png" alt=""><div><strong>Digital Familiar</strong><span id="host">Connecting…</span></div><button id="updateavailable" hidden></button><button id="refresh">Refresh</button><label for="theme-choice" class="theme-picker"><span>Theme</span><select id="theme-choice"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>
 <main><section id="house-page" hidden>
 <div class="heading"><div><h1 id="house-title">House interior</h1><p id="house-owner"></p></div><a href="/">Dashboard</a></div>
@@ -143,6 +143,25 @@
 <button id="travel-profile-preset">Apply resource preset</button>
 <label>Resource rules<textarea id="travel-profile" rows="8" spellcheck="false"></textarea></label>
 <button id="travel-profile-save">Save resource profile</button></details></details>
+<details id="global-hub"><summary>Global Travel Hub</summary>
+<p>Enroll the home host and any hosts you want to use for travel. The portal keeps an encrypted checkpoint during each trip.</p>
+<label>Travel portal HTTPS URL<input id="hub-url" type="url" value="https://df-travel-hub.famosindustries.ch"></label>
+<label>Portal household key<input id="hub-key" type="password" autocomplete="off" maxlength="64"></label>
+<div class="actions"><button id="hub-enroll">Enroll this host</button><button id="hub-sync">Refresh hub status</button></div>
+<p id="hub-status" role="status"></p>
+<label><input id="hub-accept" type="checkbox"> Accept foreign guests on this host</label>
+<label><input id="hub-auto" type="checkbox"> Allow optional autonomous global travel</label>
+<button id="hub-save">Save global travel settings</button>
+<h3>Plan a visit</h3><label>Familiar on this host<select id="hub-familiar"></select></label>
+<label><input id="hub-personal" type="checkbox"> Allow this familiar to choose global visits</label>
+<button id="hub-personal-save">Save this familiar’s travel preference</button>
+<label>Shutdown default for this familiar<select id="hub-shutdown-default"><option value="">Use host default</option><option value="persist">Keep locally</option><option value="home">Return home</option><option value="fallback">Preferred fallback host</option><option value="portable">Portable device</option><option value="sanctuary">Sanctuary</option></select></label>
+<button id="hub-shutdown-save">Save this familiar’s shutdown default</button>
+<div class="actions"><button id="hub-directory">Find destinations</button><a href="https://df-travel-hub.famosindustries.ch" target="_blank" rel="noreferrer">Open Travel Hub website</a></div>
+<label>Eligible foreign destinations<select id="hub-destination"></select></label>
+<label>Visit duration (minutes)<input id="hub-minutes" type="number" min="1" max="240" value="30"></label>
+<button id="hub-depart">Start visit</button>
+<h3>Travellers and recovery</h3><ul id="hub-journals"></ul><ul id="hub-owned"></ul><h3>Guests here</h3><ul id="hub-guests"></ul></details>
 <details id="host-directory"><summary>Trusted host management</summary>
 <p id="identity-fingerprint"></p><p id="identity-warning" role="status"></p><p id="identity-message" role="status"></p>
 <div class="worldcoords">
@@ -175,7 +194,7 @@
 <label>Souvenir template<select id="print-kind"><option value="test">Test print</option><option value="postcard">Postcard</option><option value="certificate">Certificate</option><option value="note">Personal note</option><option value="portrait">Portrait</option></select></label>
 <label>Optional note<input id="print-text" maxlength="128"></label><button id="printer-manual">Send one novelty print</button></details>
 <details id="hosts"><summary>Hosts and capacity</summary><div id="devices"></div><div class="actions"><button id="pausehost">Pause new arrivals</button><button id="receivehost">Receive familiars</button></div></details>
-<details><summary>Evacuate this host</summary><label>Shutdown policy<select id="policy"><option value="ask">Ask the owner</option><option value="persist">Keep locally</option><option value="home">Return to homes</option><option value="fallback">Preferred fallback hosts</option><option value="portable">Portable devices</option><option value="sanctuary">Sanctuary</option><option value="selected">Selected destinations above</option></select></label><div class="actions"><button id="evac">Prepare shutdown</button><button id="resume">Resume admissions</button></div></details>
+<details><summary>Evacuate this host</summary><label>Shutdown policy<select id="policy"><option value="preferences">Use saved defaults</option><option value="ask">Ask the owner</option><option value="persist">Keep locally</option><option value="home">Return to homes</option><option value="fallback">Preferred fallback hosts</option><option value="portable">Portable devices</option><option value="sanctuary">Sanctuary</option><option value="selected">Selected destinations above</option></select></label><div class="actions"><button id="evac">Prepare shutdown</button><button id="resume">Resume admissions</button></div></details>
 <details id="network"><summary>Network diagnostics</summary><pre id="netinfo"></pre><label>Paired host<select id="netpeer"></select></label><label>Direct IP and port (optional)<input id="address" placeholder="192.168.1.24:47440" spellcheck="false"></label><div class="actions"><button id="netrefresh">Refresh diagnostics</button><button id="testpeer">Test direct connection</button><button id="copydiag">Copy redacted report</button><button id="recover">Recover transfers</button></div><textarea id="exported" rows="5" hidden readonly aria-label="Redacted diagnostic report"></textarea></details>
 <details><summary>Pair devices</summary><label>Direct connection address (optional)<input id="pairaddress" placeholder="LAN IP or [IPv6]:port"></label><label>Private invitation<textarea id="paircode" rows="3" spellcheck="false"></textarea></label><div class="actions"><button id="invite">Create invitation</button><button id="join">Join owner’s devices</button></div><small>Transfer this ten-minute invitation privately to the new device.</small></details>
 <details id="providerpanel"><summary>Inference settings</summary><label>Interface language<select id="interface-language"><option value="en">English</option><option value="de">Deutsch</option></select></label><button id="uilanguage">Save</button>

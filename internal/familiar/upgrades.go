@@ -38,7 +38,7 @@ func (h *Host) upgradeCheckpoint(expected string) (UpgradeSnapshot, error) {
 		if d.UpdateLocked {
 			return errors.New("an upgrade is already holding the state lock")
 		}
-		if len(d.Staged) > 0 {
+		if len(d.Staged) > 0 || hubPending(d) > 0 {
 			return errors.New("complete staged migrations before updating")
 		}
 		for _, o := range d.Out {

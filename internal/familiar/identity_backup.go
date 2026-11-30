@@ -133,7 +133,7 @@ func (h *Host) restoreIdentity(c Command) error {
 }
 
 func freshForRestore(d *Durable) bool {
-	return len(d.Projects)+len(d.Objects)+len(d.Seen)+len(d.Peers)+len(d.Revoked)+len(d.Receipts)+len(d.Reservations)+len(d.Residents)+len(d.Out)+len(d.Staged) == 0
+	return d.Global == nil && len(d.Projects)+len(d.Objects)+len(d.Seen)+len(d.Peers)+len(d.Revoked)+len(d.Receipts)+len(d.Reservations)+len(d.Residents)+len(d.Out)+len(d.Staged) == 0
 }
 
 type RecoveryWitness struct {
