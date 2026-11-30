@@ -206,7 +206,7 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 				continue
 			}
 		}
-		if feature == "lighting" && specialisedLighting(d, p, f) && hasImprovementMaterials(d, p, f.ID, map[string]int{"crystal": 1}) {
+		if feature == "lighting" && specialisedLighting(d, p, f) {
 			return "lighting"
 		}
 		if hasImprovementMaterials(d, p, f.ID, furnishingPlans[feature]) {

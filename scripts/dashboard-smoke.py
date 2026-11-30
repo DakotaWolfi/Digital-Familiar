@@ -130,7 +130,7 @@ def main():
         house_browser=browser.new_context(viewport={"width":640,"height":680})
         page=house_browser.new_page()
         page.goto(host.ep["URL"]+"/?house="+den["ID"]+"#key="+host.ep["Token"])
-        expect(page.locator("#house-title")).to_have_text("Personal den")
+        expect(page.locator("#house-title")).to_have_text("Wölfchen’s House")
         expect(page.locator("#house-usage")).to_contain_text("0/40")
         page.locator("#house-loose").select_option(ball["ID"])
         page.locator("#house-store").click()

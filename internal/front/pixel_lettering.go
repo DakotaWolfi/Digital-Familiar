@@ -40,3 +40,11 @@ func walkLetterPixels(x, y int, s string, dot func(int, int), scale int) {
 		x += 5 * scale
 	}
 }
+
+func clampText(s string, n int) string {
+	for len(s) > n {
+		i := strings.LastIndexFunc(s, func(r rune) bool { return true })
+		s = s[:max(0, i)]
+	}
+	return s
+}

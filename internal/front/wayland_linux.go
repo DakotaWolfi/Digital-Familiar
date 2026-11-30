@@ -443,13 +443,7 @@ func (o *overlay) displays() []familiar.DisplayInfo {
 	}
 	return ds
 }
-func clampText(s string, n int) string {
-	for len(s) > n {
-		i := strings.LastIndexFunc(s, func(r rune) bool { return true })
-		s = s[:max(0, i)]
-	}
-	return s
-}
+
 func (o *overlay) reportOutputs() {
 	data, _ := json.Marshal(o.displays())
 	if s := string(data); s != o.topology {
