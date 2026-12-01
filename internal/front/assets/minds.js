@@ -70,7 +70,12 @@ wire('modellist',async()=>{
  $('inferenceoutput').textContent=tr('Available models')+' · '+values.length;
 });
 wire('conversation',async()=>{
- const lines=await call('world',{ID:focus,Value:'conversation',Other:$('other').value});
+ const partner=$('other').value;
+ if(partner.startsWith('guest-')){
+  $('speech').textContent=tr(await call('interact',{ID:focus,Value:'talk',Other:partner}));
+  return;
+ }
+ const lines=await call('world',{ID:focus,Value:'conversation',Other:partner});
  $('speech').textContent=lines.map(r=>r.Role+': '+r.Text).join('\n');
 });
 

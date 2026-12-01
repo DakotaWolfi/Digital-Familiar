@@ -1000,6 +1000,7 @@
   "No Android trusted certificate authorities could be loaded. Restart the Android app and retry.": "Android konnte keine vertrauenswürdigen Zertifizierungsstellen laden. Starte die App neu.",
   "Travel Hub HTTPS request timed out. Check the network and retry.": "Die HTTPS-Anfrage hat zu lange gedauert. Prüfe das Netzwerk und versuche es erneut.",
   "Travel Hub server refused the HTTPS connection. Check the address and port.": "Der Server hat die HTTPS-Verbindung abgelehnt. Prüfe die Adresse und den Port.",
+  "Another familiar": "Ein anderer Vertrauter",
   "Object accounting": "Objektübersicht",
   "Loose slots": "Plätze für lose Objekte",
   "Visible loose objects": "Sichtbare lose Objekte",

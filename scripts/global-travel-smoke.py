@@ -239,6 +239,12 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
         assert moving["Scene"]["Session"] == resident["Scene"]["Session"] != ""
         expect(destination.locator("#guest-activity")).to_contain_text("playing", timeout=42000)
         expect(destination.locator("#guest-detail")).to_contain_text("Interaction completed")
+        wait_value(lambda: current_guest(guest, trip)["Scene"]["Session"] == "", 22)
+        destination.goto(guest.ep["URL"]+"/?id="+guide)
+        destination.locator("#other").select_option("guest-"+trip)
+        submit(destination, "#conversation", "interact")
+        expect(destination.locator("#speech")).to_contain_text("Approaching")
+        expect_guest_state(guest, trip, "socialising")
         destination.goto(guest.ep["URL"]+"/")
         destination.locator("#global-hub > summary").click() if not destination.locator("#global-hub").evaluate("e=>e.open") else None
 
