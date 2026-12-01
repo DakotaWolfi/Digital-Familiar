@@ -88,7 +88,8 @@ function paint(move){
   const [x,y]=coordinates?.some(v=>v!==0)?coordinates:[150+i*120%700,850];
   const wander=!low&&active&&!state.WorldPaused&&!f.Scene?.HasTarget&&!f.Scene?.Rendezvous?Math.sin(Date.now()/3000+i*2)*28:0;
   const target={x:28+x*584/1000+wander,y:44+y*218/1000};
-  const current=drag?.id===f.ID&&drag.moved?drag.point:(positions.get(f.ID)||target);
+  const initial=f.Scene?.HasTarget&&f.Position?.length===2?{x:28+f.Position[0]*584/1000,y:44+f.Position[1]*218/1000}:target;
+  const current=drag?.id===f.ID&&drag.moved?drag.point:(positions.get(f.ID)||initial);
   if(move&&!low&&drag?.id!==f.ID){current.x+=(target.x-current.x)*.16;current.y+=(target.y-current.y)*.16;}
   positions.set(f.ID,current);
   const img=portrait(f);

@@ -15,7 +15,7 @@ type ObjectAccounting struct {
 func objectAccounting(d *Durable) ObjectAccounting {
 	cfg := clutter(d)
 	v := ObjectAccounting{
-		Total: len(d.Objects), LooseLimit: looseLimit(d), StoredLimit: cfg.Stored, BuriedLimit: cfg.Buried,
+		Total: len(d.Objects), LooseLimit: looseLimit(d), StoredLimit: cfg.Stored, BuriedLimit: min(cfg.Buried, habitatSettings(d).BuriedLimit),
 		Structures: len(d.Projects), StructureLimit: worldSettings(d).Limit,
 		ByLocation: map[string]int{}, ByKind: map[string]int{}, ByOwner: map[string]int{}, CategoryLimits: map[string]int{},
 	}
@@ -61,7 +61,8 @@ func objectAccounting(d *Durable) ObjectAccounting {
 			location = "reserved"
 		}
 		v.ByLocation[location]++
-		if !clutter(d).HideObjects && !t.Hidden && t.House == "" && (location == "loose" || location == "reserved") {
+		insideStorage := w.ReturnHouse != "" && d.HouseOccupants[t.Actor] == w.ReturnHouse
+		if !cfg.HideObjects && !t.Hidden && t.House == "" && !insideStorage && (location == "loose" || location == "reserved") {
 			v.Visible++
 		}
 		if t.House != "" && d.Projects[t.House].ID == "" || t.Actor != "" && w.Object != t.ID && d.Fetch[d.Residents[t.Actor].life().Session].Ball != t.ID ||

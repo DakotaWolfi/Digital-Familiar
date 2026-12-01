@@ -103,7 +103,7 @@ func clutterSocialMinutes(h *Host) int {
 }
 
 func (h *Host) startVisitorEncounter(c Command, a guestActivity, autonomous bool) (string, error) {
-	if a.Encounter.Kind != "" || a.Hold > now() || a.Cooldown > now() {
+	if a.Encounter.Kind != "" || a.Hold > now() || autonomous && a.Cooldown > now() {
 		return "", errors.New("The visitor is busy. Give them a moment.")
 	}
 	if !a.Trip.Social {

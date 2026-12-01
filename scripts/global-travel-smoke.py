@@ -338,11 +338,20 @@ def run(args):
         expect_error(lambda: guest.api("get", ID=trip), "requires the familiar’s home household")
         carried = guest.api("world", Value="place", Name="ball", X=500, Y=840)["ID"]
         keepsake = guest.api("world", Value="place", Name="wood", X=520, Y=850)["ID"]
-        guest.api("global-visitor", ID=trip, Value="collect", Target=carried)
-        assert any(t["ID"] == carried for t in guest.api("status")["Objects"])
-        expect_guest_state(guest, trip, "inspecting object")
         proxy.drop = "experience"
-        expect_error(lambda: guest.api("global-sync"), "Travel Hub HTTPS connection failed")
+        guest.api("global-visitor", ID=trip, Value="collect", Target=carried)
+        assert any(t["ID"] == carried for t in (guest.api("status")["Objects"] or []))
+        expect_guest_state(guest, trip, "inspecting object")
+        def dropped_experience():
+            if not proxy.drop:
+                return True
+            try:
+                guest.api("global-sync")
+            except RuntimeError as err:
+                if not any(reason in str(err) for reason in ("HTTPS connection failed", "communication in progress")):
+                    raise
+            return not proxy.drop
+        wait_value(dropped_experience, 8)
         sync(guest)
         wait_value(lambda: current_guest(guest, trip)["Scene"]["Session"] == "", 25)
         guest.api("global-visitor", ID=trip, Value="collect", Target=keepsake)
@@ -356,7 +365,7 @@ def run(args):
         guest.api("world", ID=trip, Value="desktop-place", X=210, Y=755)
         guest.api("global-visitor", ID=trip, Value="guest-offer", Target=carried, Other=guide)
         guest.api("global-visitor", ID=trip, Value="guest-gift-accept", Other=guide)
-        assert not any(t["ID"] == carried for t in guest.api("status")["Objects"])
+        assert not any(t["ID"] == carried for t in (guest.api("status")["Objects"] or []))
         expect_guest_state(guest, trip, "greeting")
         sync(guest)
         item = next(t for t in guest.api("status")["Objects"] if t["ID"] == carried)

@@ -15,7 +15,9 @@ from demo import Device, port
 android = runpy.run_path(str(Path(__file__).with_name('android-https-smoke.py')))
 adb, Phone, until, native_command = (android[name] for name in ('adb', 'Phone', 'until', 'native_command'))
 travel = runpy.run_path(str(Path(__file__).with_name('global-travel-smoke.py')))
-LocalTLS, sync, local_ids = (travel[name] for name in ('LocalTLS', 'sync', 'local_ids'))
+LocalTLS, sync, local_ids, quiet_world, current_guest, expect_guest_state = (
+    travel[name] for name in ('LocalTLS', 'sync', 'local_ids', 'quiet_world', 'current_guest', 'expect_guest_state')
+)
 
 
 def android_host(apk, certificate, cleanup):
@@ -75,6 +77,7 @@ def run(args):
             host.api('global-enroll', Target=address, Text=keys[owner])
             host.api('global-settings', Value='hosting', Reserve=True)
             sync(host)
+            quiet_world(host)
         for source, target in ((pc, phone), (phone, pc)):
             familiar = source.api('create', Name='Fixture traveller')['ID']
             assert target.id in [d['host'] for d in source.api('global-directory')]
@@ -87,12 +90,20 @@ def run(args):
             target.api('world', ID=trip, Value='desktop-hold')
             target.api('world', ID=trip, Value='desktop-place', X=440, Y=800)
             assert next(g for g in target.api('status')['Guests'] if g['Guest']['Trip'] == trip)['Position'] == [440, 800]
+            guide = target.api('create', Name='Fixture guide')['ID']
+            target.api('engage', ID=guide, Value='attention')
+            target.api('world', ID=guide, Value='desktop-place', X=710, Y=800)
+            result = target.api('interact', ID=guide, Other='guest-' + trip, Value='play')
+            assert 'Approaching' in result
+            arriving = current_guest(target, trip)
+            assert arriving['Scene']['Session']
+            expect_guest_state(target, trip, 'playing')
             source.api('global-recall', ID=trip)
             sync(target)
             until('durable visitor return', lambda: (sync(source), familiar in local_ids(source))[1])
             assert familiar not in local_ids(target)
             assert trip not in [g['Guest']['Trip'] for g in target.api('status').get('Guests', [])]
-        print('Two-way Windows and Android APK visits, petting, pickup, recall and exclusive return passed.')
+        print('Two-way Windows and Android APK visits, petting, pickup, shared play, recall and exclusive return passed.')
 
 
 if __name__ == '__main__':
