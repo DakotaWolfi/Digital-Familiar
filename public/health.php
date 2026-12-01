@@ -9,10 +9,13 @@ if (!in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET','HEAD'], true)) {
     exit;
 }
 $ready=false;
+$experiences=false;
 try {
     $cfg=hub_config();
-    $schema=row(hub_db($cfg),'SELECT schema_version FROM hub_meta WHERE id=1');
+    $db=hub_db($cfg);
+    $schema=row($db,'SELECT schema_version FROM hub_meta WHERE id=1');
     $ready=(int)($schema['schema_version'] ?? 0)===HUB_VERSION && !($cfg['recovery_hold'] ?? false);
+    if ($ready) { query($db,'SELECT 1 FROM visitor_receipts LIMIT 0'); $experiences=true; }
 } catch (Throwable) {}
 if (!$ready) { http_response_code(503); }
-echo js(['service'=>'digital-familiar-travel-hub','protocol'=>HUB_VERSION,'travel_ready'=>$ready]);
+echo js(['service'=>'digital-familiar-travel-hub','protocol'=>HUB_VERSION,'travel_ready'=>$ready,'visitor_experiences'=>$experiences]);

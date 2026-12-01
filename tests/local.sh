@@ -35,7 +35,6 @@ PY
 # The fixed test schema name deliberately makes this fail on a reused database.
 "${mysql[@]}" < "$df_temp/fixture.sql"
 "${mysql[@]}" travel_v047 < database/001-travel.sql
-"${mysql[@]}" travel_v047 < database/002-visitor-experiences.sql
 export DF_TRAVEL_CONFIG="$df_temp/fixture.php"
 PHP_CLI_SERVER_WORKERS=3 "$df_php_bin" -S "127.0.0.1:$df_php_port" -t public >"$df_temp/php.log" 2>&1 &
 df_child=$!
@@ -49,6 +48,10 @@ if ! curl --noproxy '*' --fail --silent "$url/health.php" >/dev/null; then
     tail -12 "$df_temp/php.log"
     exit 1
 fi
+curl --noproxy '*' --fail --silent "$url/health.php" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["travel_ready"] and not v["visitor_experiences"]'
+"${mysql[@]}" travel_v047 < database/002-visitor-experiences.sql
+"${mysql[@]}" travel_v047 < database/002-visitor-experiences.sql
+curl --noproxy '*' --fail --silent "$url/health.php" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["travel_ready"] and v["visitor_experiences"]'
 python3 tests/test-portal.py "$url" "$df_temp/fixture.json" --mysql "$df_mysql_bin"
 if [ "$#" -gt 0 ]; then
     python3 tests/test-portal.py "$url" "$df_temp/fixture.json" --prepare-only "$df_temp/owners.json"

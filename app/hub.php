@@ -178,7 +178,20 @@ final class Hub
             $this->write('INSERT INTO host_admission(host,saved,reason) VALUES(?,?,?) ON DUPLICATE KEY UPDATE saved=VALUES(saved),reason=VALUES(reason)',
                 [$host['id'],(int)$saved,$reason]);
         }
-        return ['now'=>$this->now];
+        $policy=$this->one('SELECT visibility,capacity FROM households WHERE id=?',[$host['household']]);
+        $assigned=$this->one("SELECT COUNT(*) AS n,COALESCE(SUM(destination=?),0) AS local_count FROM trips
+            WHERE destination_household=? AND state IN ('queued','visiting')",[$host['id'],$host['household']]);
+        $hostFree=max(0,$free-(int)$assigned['local_count']);
+        $houseFree=max(0,(int)$policy['capacity']-(int)$assigned['n']);
+        $reason=match (true) {
+            $online===0 || !$a['accepting'] => 'host-disabled',
+            $policy['visibility']==='private' => 'household-private',
+            $houseFree===0 => 'household-full',
+            $hostFree===0 => 'host-full',
+            default => '',
+        };
+        return ['now'=>$this->now,'admission'=>['accepting'=>$reason==='',
+            'free'=>$reason==='' ? min($hostFree,$houseFree) : 0,'reason'=>$reason]];
     }
     private function directoryView(string $owner): array
     {

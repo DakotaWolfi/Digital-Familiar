@@ -108,6 +108,11 @@ def main():
     alternate, alt_key = enroll(p, owner_a, realm_a, "Alternate")
     outsider, outsider_key = enroll(p, owner_a, realm_a, "Nonselected host")
     assert p.api(ka, "directory")["destinations"][0]["host"] == destination
+    admission = p.api(ka, "publish", label="Source", free=8, accepting=True, saved_accepting=True)["admission"]
+    assert admission == {"accepting":False,"free":0,"reason":"household-private"}
+    admission = p.api(kb, "publish", label="Destination", free=8, accepting=True, saved_accepting=True)["admission"]
+    assert admission == {"accepting":True,"free":2,"reason":""}
+
     assert p.api(kb, "directory")["destinations"] == []
     assert p.api(token_hex(32), "poll", status=401)["error"] == "host-authentication-required"
     assert p.api(owner_b, "enroll", status=409, host=source, host_key=token_hex(32), label="Copied", realm=realm_b)["error"] == "host-already-enrolled"
