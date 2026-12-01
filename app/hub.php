@@ -185,15 +185,20 @@ final class Hub
         $homes=$this->all('SELECT id FROM hosts WHERE household=? AND revoked=0 ORDER BY id',[$owner]);
         return ['destinations'=>$this->directory($owner),'homes'=>array_column($homes,'id')];
     }
+    private function permitsHousehold(string $destination,string $origin): ?array
+    {
+        if ($destination===$origin) { return null; }
+        $house=$this->one('SELECT visibility,capacity FROM households WHERE id=?',[$destination]);
+        if (!$house || (int)$house['capacity']===0 || $house['visibility']==='private') { return null; }
+        $rule=$this->one('SELECT rule FROM permissions WHERE destination=? AND origin=?',[$destination,$origin])['rule'] ?? '';
+        if ($rule==='block' || $rule!=='invite' && $house['visibility']!=='public' && !($house['visibility']==='friends' && $rule==='friend')) { return null; }
+        return $house;
+    }
     private function admits(array $dest,string $origin): bool
     {
-        if ($dest['household']===$origin || !$dest['accepting'] || $dest['revoked'] ||
-            (int)$dest['seen'] <= $this->now-80 || (int)$dest['free_slots'] <= 0) { return false; }
-        $d=$this->one('SELECT visibility,capacity FROM households WHERE id=?',[$dest['household']]);
-        if (!$d || (int)$d['capacity']===0 || $d['visibility']==='private') { return false; }
-        $rule=$this->one('SELECT rule FROM permissions WHERE destination=? AND origin=?',[$dest['household'],$origin])['rule'] ?? '';
-        if ($rule==='block') { return false; }
-        if ($rule!=='invite' && $d['visibility']!=='public' && !($d['visibility']==='friends' && $rule==='friend')) { return false; }
+        if (!$dest['accepting'] || $dest['revoked'] || (int)$dest['seen'] <= $this->now-80 || (int)$dest['free_slots'] <= 0) { return false; }
+        $d=$this->permitsHousehold($dest['household'],$origin);
+        if (!$d) { return false; }
         $n=$this->one("SELECT COUNT(*) AS n, COALESCE(SUM(destination=?),0) AS local_count
             FROM trips WHERE destination_household=? AND state IN ('queued','visiting')",[$dest['id'],$dest['household']]);
         return (int)$n['n'] < (int)$d['capacity'] && (int)$n['local_count'] < (int)$dest['free_slots'];
@@ -327,7 +332,7 @@ final class Hub
         if ($t['destination']!==$h['id']) { reject(404,'unknown-trip'); }
         if ($t['state']==='queued') {
             $target=$this->host($h['id']);
-            if ($t['recall'] || !$target || !$target['accepting'] || (int)$t['visit_until']<=$this->now ||
+            if ($t['recall'] || !$target || !$target['accepting'] || !$this->permitsHousehold($target['household'],$t['owner']) || (int)$t['visit_until']<=$this->now ||
                 (int)$t['epoch']!==$epoch || $serial!==1) { reject(409,'offer-unavailable'); }
             $this->write("UPDATE trips SET state='visiting',epoch=epoch+1,instance=?,lease=?,serial=1,last_sync=?,revision=revision+1 WHERE id=?",
                 [$instance,min($this->now+45,(int)$t['visit_until']),$this->now,$t['id']]);
@@ -338,6 +343,10 @@ final class Hub
                 return $this->leaseView($t);
             }
             if ($epoch!==(int)$t['epoch'] || $serial!==(int)$t['serial']+1) { reject(409,'stale-revision'); }
+            if (!$this->permitsHousehold($t['destination_household'],$t['owner'])) {
+                $this->write('UPDATE trips SET recall=1 WHERE id=?',[$t['id']]);
+                $t['recall']=true;
+            }
             $next=$this->checkpoint($a['event'] ?? null,$t);
             $until=$t['recall'] ? (int)$t['lease'] : min($this->now+45,(int)$t['visit_until']);
             $this->write('UPDATE trips SET lease=?,serial=?,last_sync=?,revision=revision+1,checkpoint=? WHERE id=?',
@@ -405,7 +414,8 @@ final class Hub
         if ($this->one('SELECT id FROM visitor_receipts WHERE trip=? AND id=?',[$trip['id'],$id])) {
             return ['recorded'=>true,'final'=>true];
         }
-        $lease=$trip['state']==='visiting' && !$trip['recall'] && (int)$trip['lease']>$this->now;
+        $lease=$trip['state']==='visiting' && !$trip['recall'] && (int)$trip['lease']>$this->now &&
+            $this->permitsHousehold($trip['destination_household'],$trip['owner']);
         if ($op==='experience-status') { return ['recorded'=>false,'final'=>!$lease]; }
         if (!$lease || $trip['instance']!==ident($a['instance'] ?? null,32) ||
             (int)$trip['epoch']!==integer($a['epoch'] ?? null,1,9007199254740000)) { reject(409,'lease-fenced'); }

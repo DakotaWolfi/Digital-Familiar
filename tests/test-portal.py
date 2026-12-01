@@ -146,6 +146,15 @@ def main():
     assert p.api(kb, "experience", **found)["recorded"]
     assert p.api(kb, "experience", status=409, **(found | {"event_id":token_hex(16)}))["error"] == "duplicate-visit-item"
     assert p.api(kb, "experience-status", id=id_, event_id=found["event_id"])["recorded"]
+    outward = found | {"kind":"gift-out","peer":token_hex(16),"event_id":token_hex(16)}
+    assert p.api(kb, "experience", status=409, **(outward | {"item": token_hex(16)}))["error"] == "guest-item-unavailable"
+    assert p.api(kb, "experience", **outward)["recorded"]
+    assert p.api(kb, "experience", **outward)["recorded"]
+    assert p.api(kb, "experience", status=409, **(outward | {"event_id":token_hex(16)}))["error"] == "guest-item-unavailable"
+    web_b.form("permission", household=a, rule="block")
+    assert p.api(kb, "lease", id=id_, epoch=2, serial=3, instance=instance)["recall"]
+    web_b.form("permission", household=a, rule="invite")
+
 
 
     p.api(ka, "publish", label="Source", free=0, accepting=False, offline=True)
@@ -158,7 +167,10 @@ def main():
     web_a.form("recover-at", trip=id_, host=alternate)
     data = p.api(alt_key, "return-data", id=id_)
     assert data["snapshot"] == snapshot and data["events"] == ["shared-play", "souvenir", "rested"]
-    assert data["experiences"] == [{"id":found["event_id"],"kind":"collected","item":found["item"],"type":"ball"}]
+    assert data["experiences"] == [
+        {"id":found["event_id"],"kind":"collected","item":found["item"],"type":"ball"},
+        {"id":outward["event_id"],"kind":"gift-out","item":found["item"],"type":"ball","peer":outward["peer"]},
+    ]
     assert p.api(ka, "commit-return", status=409, id=id_, epoch=3)["error"] == "custody-unavailable"
     with ThreadPoolExecutor(max_workers=3) as pool:
         commits = list(pool.map(lambda _: p.api(alt_key, "commit-return", id=id_, epoch=3), range(3)))
