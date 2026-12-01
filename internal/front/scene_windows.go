@@ -37,6 +37,9 @@ func (d *desk) petMenu(p *companion) {
 	m := api(user, "CreatePopupMenu")
 	defer api(user, "DestroyMenu", m)
 	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…", "Hide this familiar", "Send to pen"}
+	if p.f.Guest != nil {
+		entries = []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Inspect visitor"}
+	}
 	for i, s := range entries {
 		api(user, "AppendMenuW", m, 0, uintptr(i+1), ptr(u(d.tr(s))))
 	}
@@ -54,7 +57,7 @@ func (d *desk) petMenu(p *companion) {
 	case 10:
 		d.webPage(p.f.ID, "rename=1")
 	case 6, 7, 9:
-		d.web(p.f.ID)
+		d.inspectCompanion(p.f)
 	case 8:
 		fid := p.f.ID
 		go func() {
@@ -67,6 +70,13 @@ func (d *desk) petMenu(p *companion) {
 			}
 		}()
 	}
+}
+func (d *desk) inspectCompanion(f familiar.Resident) {
+	if f.Guest != nil {
+		d.webPage("", "guest="+f.ID)
+		return
+	}
+	d.web(f.ID)
 }
 func (d *desk) pixelsFor(p *companion) []byte {
 	state := poseOf(p.motion.Pose, p.f.Emotion)
@@ -177,6 +187,10 @@ func (d *desk) animate() {
 		toys[i].Display = d.displayID(t.Display)
 	}
 	for _, p := range ordered {
+		if p.f.Guest != nil && now.UnixMilli() >= p.f.Guest.LeaseAt {
+			d.removePet(p)
+			continue
+		}
 		if !p.leaving.IsZero() && now.After(p.leaving) {
 			d.removePet(p)
 			continue

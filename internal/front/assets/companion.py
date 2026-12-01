@@ -258,7 +258,7 @@ def consume():
                 building_images[key]=tk.PhotoImage(data=png).zoom(2,2)
                 sync_buildings()
             continue
-        local,fleet=data;world_buildings=local.get("Objects") or [];prev=selected();world_paused=local.get("WorldPaused",False);residents=[f for f in local["Residents"] if not (f.get("Scene") or {}).get("Inside")]
+        local,fleet=data;world_buildings=local.get("Objects") or [];prev=selected();world_paused=local.get("WorldPaused",False);residents=[f for f in local["Residents"] + (local.get("Guests") or []) if not (f.get("Scene") or {}).get("Inside")]
         rows=[(f["ID"],f["Name"]+" — "+s["Host"]["Name"]) for s in fleet["Online"] for f in s["Residents"]]
         combo["values"]=[v for _,v in rows]
         if rows:combo.current(next((i for i,r in enumerate(rows) if r[0]==prev),0))

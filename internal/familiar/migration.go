@@ -136,6 +136,7 @@ func (h *Host) Summary() Summary {
 			s.Peers = append(s.Peers, p)
 		}
 	})
+	s.Guests = h.visitingCompanions()
 	sort.Slice(s.Residents, func(i, j int) bool { return s.Residents[i].ID < s.Residents[j].ID })
 	sort.Strings(s.Reserved)
 	return s

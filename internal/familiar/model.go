@@ -167,11 +167,12 @@ type Durable struct {
 	Draining, ResumeOnRestart       bool
 }
 type Resident struct {
-	Position                                      [2]int      `json:",omitempty,omitzero"`
-	Expedition                                    *Expedition `json:",omitempty"`
-	Collar                                        Collar      `json:",omitempty,omitzero"`
-	SpeechMode                                    string      `json:",omitempty"`
-	Species                                       string      `json:",omitempty"`
+	Guest                                         *GuestIdentity `json:",omitempty"`
+	Position                                      [2]int         `json:",omitempty,omitzero"`
+	Expedition                                    *Expedition    `json:",omitempty"`
+	Collar                                        Collar         `json:",omitempty,omitzero"`
+	SpeechMode                                    string         `json:",omitempty"`
+	Species                                       string         `json:",omitempty"`
 	Palette                                       Palette
 	Scene                                         Scene
 	Personality                                   string
@@ -203,6 +204,7 @@ type Summary struct {
 	Protocol                                                                                             int
 	Owner                                                                                                string
 	Residents                                                                                            []Resident
+	Guests                                                                                               []Resident `json:",omitempty"`
 	Outgoing                                                                                             map[string]string
 	Reserved                                                                                             []string
 	Capacity, Current, Available, Recommended, ReservedSlots, PerFamiliarMiB, PerStateKiB, ReserveRAMMiB int

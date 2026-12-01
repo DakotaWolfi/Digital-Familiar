@@ -206,6 +206,13 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 			}
 		}
 	})
+	if e == nil {
+		for _, guest := range h.visitingCompanions() {
+			if guest.Scene.Inside == pid {
+				v.Occupants = append(v.Occupants, guest)
+			}
+		}
+	}
 	sort.Slice(v.Residents, func(i, j int) bool { return v.Residents[i].Name < v.Residents[j].Name })
 	sort.Slice(v.Depot, func(i, j int) bool { return v.Depot[i].ID < v.Depot[j].ID })
 	sort.Slice(v.DestinationHouses, func(i, j int) bool { return v.DestinationHouses[i].Name < v.DestinationHouses[j].Name })

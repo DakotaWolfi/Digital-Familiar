@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	jitter "math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -43,6 +44,10 @@ type HubDestination struct {
 	Minutes        int    `json:"minutes"`
 	Social         bool   `json:"social"`
 }
+type hubDirectory struct {
+	Destinations []HubDestination `json:"destinations"`
+	Homes        []string         `json:"homes"`
+}
 
 type HubTrip struct {
 	ID           string          `json:"id"`
@@ -66,6 +71,7 @@ type HubTrip struct {
 	Acknowledged bool            `json:"acknowledged"`
 	Social       bool            `json:"social"`
 	Souvenirs    bool            `json:"souvenirs"`
+	Experiences  bool            `json:"experiences"`
 }
 type hubPoll struct {
 	Owned  []HubTrip `json:"owned"`
@@ -89,10 +95,16 @@ type hubReturn struct {
 	Applied  bool
 }
 type hubState struct {
-	Link    hubLink
-	Out     map[string]hubDeparture `json:",omitempty"`
-	Visits  map[string]hubGuest     `json:",omitempty"`
-	Returns map[string]hubReturn    `json:",omitempty"`
+	Link        hubLink
+	Out         map[string]hubDeparture               `json:",omitempty"`
+	Visits      map[string]hubGuest                   `json:",omitempty"`
+	Returns     map[string]hubReturn                  `json:",omitempty"`
+	Hospitality *Hospitality                          `json:",omitempty"`
+	Invites     map[string]map[string]string          `json:",omitempty"`
+	Events      map[string]visitEvent                 `json:",omitempty"`
+	Gifts       map[string]visitGift                  `json:",omitempty"`
+	Cargo       map[string]map[string]visitExperience `json:",omitempty"`
+	GuestOffers map[string]visitGift                  `json:",omitempty"`
 }
 type HubJournal struct{ ID, Name, Phase string }
 
@@ -105,6 +117,16 @@ type HubStatus struct {
 	Destinations            []HubDestination
 	GuestActivities         map[string]string
 	Journals                []HubJournal
+	Admission               HubAdmission
+	RetryAt                 int64
+	DirectoryChecked        bool
+	EnrolledHomes           []string
+}
+type HubAdmission struct {
+	Accepting      bool
+	Free, Visitors int
+	Reason         string
+	PublishedAt    int64
 }
 type hubCheckpoint struct {
 	Trip, ID string
@@ -139,7 +161,7 @@ func hubAPIReason(code string) string {
 		"lease-fenced", "offer-unavailable", "owner-authentication-required", "pair-household-hosts-first",
 		"post-required", "protocol-mismatch", "rate-limit", "recovery-hold", "registration-code-unavailable",
 		"request-too-large", "schema-required", "setup-required", "stale-revision", "trip-conflict",
-		"unknown-operation", "unknown-trip":
+		"unknown-operation", "unknown-trip", "duplicate-visit-item", "visit-journal-full", "guest-item-unavailable":
 		return code
 	default:
 		return ""
@@ -160,9 +182,28 @@ func hubEndpoint(base string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
+type hubRateLimited struct{ until time.Time }
+
+func (e hubRateLimited) Error() string {
+	return "Travel Hub is rate limited (HTTP 429). Try again after " + e.until.Local().Format(time.TimeOnly) + "."
+}
+
+func hubRetryAfter(header string, current time.Time) time.Duration {
+	if seconds, err := strconv.ParseInt(header, 10, 32); err == nil && seconds >= 0 {
+		return time.Duration(min(120, max(1, seconds))) * time.Second
+	}
+	if at, err := http.ParseTime(header); err == nil {
+		return min(2*time.Minute, max(time.Second, at.Sub(current)))
+	}
+	return 15 * time.Second
+}
+
 func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation string, values map[string]any, out any) error {
 	if link.URL == "" || !hubIdentifier(token, 64) {
 		return errors.New("enroll this host in the travel hub")
+	}
+	if retry := time.Unix(0, h.globalRetryUntil.Load()); time.Now().Before(retry) {
+		return hubRateLimited{retry}
 	}
 	payload := map[string]any{"v": globalHubVersion, "op": operation}
 	for k, v := range values {
@@ -183,6 +224,12 @@ func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation strin
 		return errors.New(hubNetworkError(err).Message)
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusTooManyRequests {
+		current := time.Now()
+		retry := current.Add(hubRetryAfter(res.Header.Get("Retry-After"), current) + jitter.N(time.Second))
+		h.globalRetryUntil.Store(retry.UnixNano())
+		return hubRateLimited{retry}
+	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, globalHubLimit+1))
 	var reply struct {
 		Version int             `json:"v"`
@@ -295,7 +342,7 @@ func hubPending(d *Durable) int {
 	if d.Global == nil {
 		return 0
 	}
-	return len(d.Global.Out) + len(d.Global.Visits) + len(d.Global.Returns)
+	return len(d.Global.Out) + len(d.Global.Visits) + len(d.Global.Returns) + len(d.Global.Events)
 }
 func globalClaimed(d *Durable, fid string) bool {
 	if d.Global == nil {
@@ -392,9 +439,7 @@ func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip,
 	if !hubIdentifier(c.Target, 64) || c.Target == h.ID || h.routes.contact(h.ID).Conflict {
 		return t, errors.New("choose an eligible foreign destination")
 	}
-	var dir struct {
-		Destinations []HubDestination `json:"destinations"`
-	}
+	var dir hubDirectory
 	if err = h.hubPost(ctx, link, link.Token, "directory", nil, &dir); err != nil {
 		return t, err
 	}
@@ -425,6 +470,9 @@ func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip,
 			(f.Home != h.ID && d.Peers[f.Home].ID == "") {
 			return errors.New("choose a trusted home before global travel")
 		}
+		if dir.Homes != nil && !contains(dir.Homes, f.Home) {
+			return errors.New("enroll-home-first: enroll the designated home in this household or set a different trusted home")
+		}
 		if len(d.Global.Out) >= 16 {
 			return errors.New("finish pending global handoffs first")
 		}
@@ -448,7 +496,17 @@ func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip,
 		return t, err
 	}
 	h.minds.cancel(c.ID)
-	return h.flushDeparture(ctx, link, tx, j)
+	t, err = h.flushDeparture(ctx, link, tx, j)
+	if err != nil {
+		var pending bool
+		h.DB.view(func(d *Durable) { _, pending = d.Global.Out[tx] })
+		if pending {
+			// An interrupted response can follow a committed departure. Only the
+			// durable journal may retry the same transaction ID.
+			return HubTrip{ID: tx, State: "pending", Appearance: hubAppearance(j.Familiar)}, nil
+		}
+	}
+	return t, err
 }
 
 func globalDepartureLife(f Familiar) Life {

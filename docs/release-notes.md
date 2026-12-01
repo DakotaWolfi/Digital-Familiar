@@ -1,9 +1,9 @@
-# Digital Familiar v0.4.7.2 · Android Connectivity and Signing
+# Digital Familiar v0.4.8 · A World Without Borders
 
-- The Android native runtime uses the Android resolver for hostnames and loads active Android system trust anchors before connecting to the Travel Hub. HTTPS continues to verify the server name and chain.
-- **Test HTTPS connection** checks the hub without credentials and identifies DNS, TLS trust, timeout, refusal, HTTP and API problems without showing tokens or raw server responses.
-- Public Android release builds require the permanent signing key. The release identifies its public certificate and includes standard and side-by-side package options for migrating from a fallback-signed installation.
+- Global Travel saves hosting and automatic travel together. The dashboard shows saved and effective admission, the designated home, and pending or confirmed departure. The runtime honors HTTP 429 Retry-After with bounded jitter and uses journal IDs for safe retries.
+- Lease-backed visitors use the familiar companion renderers. Visit the interactive habitat on Android, PT35 or a desktop browser to pet, carry, play, and manage hospitality.
+- Resident hosts can grant and revoke invitations. Visitors can use shared toys, collect permitted unowned resources, exchange consensual gifts and help maintain communal buildings. The hub checkpoints bounded experiences and supported item identities while private familiar state remains encrypted.
 
-[Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#v0472) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v0472.md)
+[Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#v048) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v048.md) · [Travel and hospitality](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/global-travel.md)
 
-MIT licence.
+MIT license.

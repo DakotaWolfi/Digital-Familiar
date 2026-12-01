@@ -188,7 +188,7 @@ func (d *desk) endPointer(commit bool) {
 		}
 		if p != nil && commit {
 			if g.double {
-				d.web(p.f.ID)
+				d.inspectCompanion(p.f)
 			} else {
 				p.petAt = time.Now().Add(time.Duration(api(user, "GetDoubleClickTime")+30) * time.Millisecond)
 			}

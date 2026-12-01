@@ -824,6 +824,9 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		if _, ok := h.resident(c.ID); ok {
 			return h.onResident(ctx, c)
 		}
+		if h.isGlobalVisitor(c.ID) {
+			return h.visitCommand(c)
+		}
 		s, _, e := locate(h.Fleet(ctx), c.ID)
 		if e != nil {
 			return nil, e

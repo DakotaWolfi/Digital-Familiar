@@ -59,3 +59,11 @@ Chromium verified the portal login and administration controls at 390 × 810 and
 [Application CI](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46417032855) · [Portal CI](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46416828606) · [Release packages](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.7)
 
 The published Android APK uses a fallback certificate different from the v0.4.6 public release. The v0.4.7 certificate SHA-256 is `97fb97290a548fddb83ab4c4b1c7c23631b4a13f50e6082f32294da31d12372d`. Preserve the v0.4.6 host’s encrypted checkpoint before replacing its APK.
+
+## Visiting habitat and hospitality
+
+A lease-backed visitor can appear beside residents in the Windows desktop companion, supported Linux companions and the shared in-app or launcher habitat. Open **Interact in habitat** from the guest list. In the habitat, select the visitor, then select a local familiar, building or eligible toy to act on. Guest controls expose public appearance, activity and permitted possessions. The owner’s private familiar state stays encrypted and unavailable to the receiving household.
+
+The local owner sets hospitality as a household policy. A resident owner can choose to invite a visitor based on its personality and relationship. Explicit house privacy and capacity take precedence. Revoking a grant ends access. Guests can use permitted shared toys, but only unowned, unreserved portable objects can be collected. Exchanges require an offer and acceptance. A confirmed transfer keeps the same virtual object ID. The destination journals pending items, and the owner host applies the visit checkpoint when it retrieves its resident. Retention and quotas limit what a visit carries. If an ownership receipt is uncertain, the item remains pending until it can be reconciled.
+
+HTTP 429 records the next retry time and does not create a replacement trip. A visit with an uncertain departure reply appears in local travel journals. The dashboard reports confirmation separately from subsequent refreshes. If no eligible hosts appear, check the destination’s heartbeat, hosting setting, capacity and household permissions. The directory cannot reveal private destinations. The familiar’s designated home must be enrolled with its own household before departure.

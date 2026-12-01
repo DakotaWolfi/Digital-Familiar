@@ -213,6 +213,7 @@ func (h *Host) maintenance() {
 			return
 		case <-tick.C:
 			h.tick()
+			h.updateVisitors()
 		case <-wear.C:
 			active := false
 			h.DB.view(func(d *Durable) {

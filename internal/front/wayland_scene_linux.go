@@ -177,7 +177,7 @@ func (o *overlay) stepPets(ds []familiar.DisplayInfo, t time.Time, dt float64) {
 	for id, m := range o.motions {
 		others[id] = m.Pos
 	}
-	for _, f := range o.summary.Residents {
+	for _, f := range o.summary.Companions() {
 		a, names := o.allowed(ds, f.ID)
 		if f.Scene.Inside != "" || len(a) == 0 {
 			continue
@@ -295,7 +295,7 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 			p.label(box.Min.X, box.Max.Y-4, clampText(v.Building.Title, 24))
 		}
 	}
-	for _, f := range o.summary.Residents {
+	for _, f := range o.summary.Companions() {
 		m := o.motions[f.ID]
 		if m == nil || m.Display != out.info.ID {
 			continue

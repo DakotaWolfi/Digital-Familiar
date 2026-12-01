@@ -148,17 +148,18 @@
 <label>Travel portal HTTPS URL<input id="hub-url" type="url" value="https://df-travel-hub.famosindustries.ch"></label>
 <label>Portal household key<input id="hub-key" type="password" autocomplete="off" maxlength="64"></label>
 <div class="actions"><button id="hub-test">Test HTTPS connection</button><button id="hub-enroll">Enroll this host</button><button id="hub-sync">Refresh hub status</button></div>
-<p id="hub-status" role="status"></p><output id="hub-test-result" aria-live="polite"></output>
+<p id="hub-status" role="status"></p><p id="hub-feedback" role="status"></p><p id="hub-admission"></p><output id="hub-test-result" aria-live="polite"></output>
 <label><input id="hub-accept" type="checkbox"> Accept foreign guests on this host</label>
 <label><input id="hub-auto" type="checkbox"> Allow optional autonomous global travel</label>
-<button id="hub-save">Save global travel settings</button>
+<button id="hub-save">Save global travel settings</button> <a href="/habitat.html">Open interactive habitat</a>
+<details><summary>Visitor hospitality</summary><div id="hub-hospitality"></div><button id="hub-hospitality-save">Save visitor hospitality</button></details>
 <h3>Plan a visit</h3><label>Familiar on this host<select id="hub-familiar"></select></label>
 <label><input id="hub-personal" type="checkbox"> Allow this familiar to choose global visits</label>
 <button id="hub-personal-save">Save this familiar’s travel preference</button>
 <label>Shutdown default for this familiar<select id="hub-shutdown-default"><option value="">Use host default</option><option value="persist">Keep locally</option><option value="home">Return home</option><option value="fallback">Preferred fallback host</option><option value="portable">Portable device</option><option value="sanctuary">Sanctuary</option></select></label>
 <button id="hub-shutdown-save">Save this familiar’s shutdown default</button>
 <div class="actions"><button id="hub-directory">Find destinations</button><a href="https://df-travel-hub.famosindustries.ch" target="_blank" rel="noreferrer">Open Travel Hub website</a></div>
-<label>Eligible foreign destinations<select id="hub-destination"></select></label>
+<p id="hub-home"></p><p id="hub-directory-status"></p><label>Eligible foreign destinations<select id="hub-destination"></select></label>
 <label>Visit duration (minutes)<input id="hub-minutes" type="number" min="1" max="240" value="30"></label>
 <button id="hub-depart">Start visit</button>
 <h3>Travellers and recovery</h3><ul id="hub-journals"></ul><ul id="hub-owned"></ul><h3>Guests here</h3><ul id="hub-guests"></ul></details>

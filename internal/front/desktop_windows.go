@@ -703,6 +703,7 @@ func (d *desk) syncPets() {
 	visible := mode == "free" || mode == "pen"
 	d.syncToys()
 	have := map[string]bool{}
+	companions := d.local.Companions()
 	retired := map[string]bool{}
 	for _, marker := range d.local.Deletions {
 		retired[marker.ID] = true
@@ -713,7 +714,7 @@ func (d *desk) syncPets() {
 			continue
 		}
 		found := false
-		for _, r := range d.local.Residents {
+		for _, r := range companions {
 			if r.ID == p.f.ID && r.Scene.Inside == "" {
 				if p.f.Name != r.Name {
 					setText(p.win, r.Name)
@@ -747,7 +748,7 @@ func (d *desk) syncPets() {
 	if !visible {
 		return
 	}
-	for i, f := range d.local.Residents {
+	for i, f := range companions {
 		if have[f.ID] || d.settings.HiddenFamiliars[f.ID] || f.Scene.Inside != "" {
 			continue
 		}

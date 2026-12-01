@@ -39,6 +39,7 @@ type Host struct {
 	globalActivities          map[string]guestActivity
 	globalView                HubStatus
 	globalHTTP                *http.Client
+	globalRetryUntil          atomic.Int64
 	instance, hostname, board string
 	displayLock               sync.Mutex
 	displays                  []DisplayInfo

@@ -6,12 +6,18 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 )
 
 type guestActivity struct {
-	Name     string
-	Deadline time.Time
+	Name        string
+	Deadline    time.Time
+	Trip        HubTrip
+	Position    [2]int
+	Scene       Scene
+	Until, Hold int64
+	Cooldown    int64
 }
 
 func (a guestActivity) active() bool {
@@ -42,6 +48,9 @@ func (h *Host) hubStatus() HubStatus {
 	h.globalViewMu.RUnlock()
 	link := h.hubLink()
 	s.URL, s.Household, s.Accepting, s.Automatic = link.URL, link.Household, link.Accepting, link.Automatic
+	if retry := time.Unix(0, h.globalRetryUntil.Load()); time.Now().Before(retry) {
+		s.RetryAt = retry.Unix()
+	}
 	h.DB.view(func(d *Durable) {
 		s.Pending = hubPending(d)
 		if d.Global == nil {
@@ -72,6 +81,36 @@ func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 		return testTravelHub(ctx, h.hubClient(), target), nil
 	case "global-status":
 		return h.hubStatus(), nil
+	case "global-visitor":
+		return h.visitCommand(c)
+	case "global-hospitality":
+		return h.configureHospitality(c)
+	case "global-settings":
+		var automatic bool
+		if c.Value == "both" {
+			var err error
+			automatic, err = strconv.ParseBool(c.Text)
+			if err != nil {
+				return nil, errors.New("invalid automatic travel setting")
+			}
+		} else if !contains([]string{"hosting", "automatic"}, c.Value) {
+			return nil, errors.New("invalid travel setting")
+		}
+		return nil, h.DB.update(func(d *Durable) error {
+			if d.Global == nil || d.Global.Link.Household == "" {
+				return errors.New("enroll this host in the travel hub first")
+			}
+			if c.Value != "automatic" {
+				d.Global.Link.Accepting = c.Reserve
+			}
+			if c.Value == "automatic" {
+				d.Global.Link.Automatic = c.Reserve
+			}
+			if c.Value == "both" {
+				d.Global.Link.Automatic = automatic
+			}
+			return nil
+		})
 	case "global-shutdown-default":
 		if !contains([]string{"", "persist", "home", "fallback", "portable", "sanctuary"}, c.Value) {
 			return nil, errors.New("invalid familiar shutdown default")
@@ -101,25 +140,15 @@ func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 		return nil, errors.New("enroll this host in the travel hub first")
 	}
 	switch c.Action {
-	case "global-settings":
-		if !contains([]string{"hosting", "automatic"}, c.Value) {
-			return nil, errors.New("invalid travel setting")
-		}
-		return nil, h.DB.update(func(d *Durable) error {
-			if c.Value == "automatic" {
-				d.Global.Link.Automatic = c.Reserve
-			} else {
-				d.Global.Link.Accepting = c.Reserve
-			}
-			return nil
-		})
 	case "global-directory":
-		var result struct {
-			Destinations []HubDestination `json:"destinations"`
-		}
+		var result hubDirectory
 		err := h.hubPost(ctx, link, link.Token, "directory", nil, &result)
 		h.globalViewMu.Lock()
-		h.globalView.Destinations = result.Destinations
+		if err == nil {
+			h.globalView.Destinations = result.Destinations
+			h.globalView.DirectoryChecked = true
+			h.globalView.EnrolledHomes = result.Homes
+		}
 		h.globalViewMu.Unlock()
 		return result.Destinations, err
 	case "global-sync":
@@ -173,7 +202,6 @@ func (h *Host) maintainGlobalTravel() {
 			h.globalView.Failure = ""
 			if err != nil {
 				h.globalView.Failure = err.Error()
-				clear(h.globalActivities)
 			}
 			h.globalViewMu.Unlock()
 		}
@@ -184,10 +212,31 @@ func (h *Host) publishHub(ctx context.Context, link hubLink, offline bool) error
 	s := h.Summary()
 	visits := 0
 	h.DB.view(func(d *Durable) { visits = len(d.Global.Visits) })
-	return h.hubPost(ctx, link, link.Token, "publish", map[string]any{
+	link = h.hubLink()
+	admission := HubAdmission{Free: s.Available, Visitors: visits, PublishedAt: now()}
+	switch {
+	case offline || s.Draining:
+		admission.Reason = "Host is paused or shutting down."
+	case !link.Accepting:
+		admission.Reason = "Guest hosting is turned off on this host."
+	case s.AdmissionIssue != "":
+		admission.Reason = s.AdmissionIssue
+	case s.Available == 0:
+		admission.Reason = "No guest slots are currently free."
+	default:
+		admission.Accepting = true
+	}
+	err := h.hubPost(ctx, link, link.Token, "publish", map[string]any{
 		"label": s.Host.Name, "free": min(64, s.Available+visits),
 		"accepting": link.Accepting && !s.Draining && s.AdmissionIssue == "", "offline": offline || s.Draining,
+		"saved_accepting": link.Accepting, "admission_reason": admission.Reason,
 	}, nil)
+	if err == nil {
+		h.globalViewMu.Lock()
+		h.globalView.Admission = admission
+		h.globalViewMu.Unlock()
+	}
+	return err
 }
 
 func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) error {
@@ -197,6 +246,7 @@ func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) error {
 	if err := h.publishHub(ctx, link, shutdown); err != nil {
 		return err
 	}
+	visitorEvents := h.flushVisitorEvents(ctx, link)
 	var departures map[string]hubDeparture
 	h.DB.view(func(d *Durable) { departures = copyState(d.Global.Out) })
 	for tx, j := range departures {
@@ -235,10 +285,10 @@ func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) error {
 			}
 		}
 	}
-	var first error
+	first := visitorEvents
 	for id, t := range offers {
 		g, known := visits[id]
-		if shutdown || !link.Accepting || t.Recall || g.Stopping {
+		if shutdown || !h.hubLink().Accepting || t.Recall || g.Stopping {
 			if known {
 				first = errors.Join(first, h.releaseGuest(ctx, link, t, g))
 			}
@@ -252,6 +302,12 @@ func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) error {
 			known = true
 		}
 		if known && g.Instance == h.instance {
+			h.globalViewMu.RLock()
+			current := h.globalActivities[id]
+			h.globalViewMu.RUnlock()
+			if time.Until(current.Deadline) > 20*time.Second {
+				continue
+			}
 			first = errors.Join(first, h.renewGuest(ctx, link, t, g))
 		}
 	}
@@ -316,7 +372,13 @@ func (h *Host) forgetGuest(id string) error {
 	h.globalViewMu.Lock()
 	delete(h.globalActivities, id)
 	h.globalViewMu.Unlock()
-	return h.DB.update(func(d *Durable) error { delete(d.Global.Visits, id); return nil })
+	return h.DB.update(func(d *Durable) error {
+		delete(d.Global.Visits, id)
+		delete(d.Global.Gifts, id)
+		delete(d.Global.Cargo, id)
+		delete(d.Global.GuestOffers, id)
+		return nil
+	})
 }
 
 func (h *Host) renewGuest(ctx context.Context, link hubLink, t HubTrip, g hubGuest) error {
@@ -325,23 +387,7 @@ func (h *Host) renewGuest(ctx context.Context, link hubLink, t HubTrip, g hubGue
 	}
 	first := g.Serial == 0
 	s := g.Serial + 1
-	event := ""
-	if !first {
-		if s%3 == 0 {
-			event = "rested"
-		} else if s%3 == 1 && t.Social {
-			event = "shared-play"
-		} else {
-			event = "explored"
-		}
-		if s%2 == 0 {
-			event = ""
-		}
-	}
 	params := map[string]any{"id": t.ID, "instance": g.Instance, "epoch": g.Epoch, "serial": s}
-	if event != "" {
-		params["event"] = event
-	}
 	start := time.Now()
 	var receipt HubTrip
 	if err := h.hubPost(ctx, link, link.Token, "lease", params, &receipt); err != nil {
@@ -363,22 +409,16 @@ func (h *Host) renewGuest(ctx context.Context, link hubLink, t HubTrip, g hubGue
 	if receipt.Recall || time.Until(deadline) < 4*time.Second {
 		return h.releaseGuest(ctx, link, receipt, g)
 	}
-	activity := "exploring"
-	switch event {
-	case "rested":
-		activity = "resting"
-	case "shared-play":
-		activity = "playing"
-	default:
-		if first {
-			activity = "arriving"
-		}
-	}
 	h.globalViewMu.Lock()
 	if h.globalActivities == nil {
 		h.globalActivities = map[string]guestActivity{}
 	}
-	h.globalActivities[t.ID] = guestActivity{activity, deadline}
+	activity := h.globalActivities[t.ID]
+	if activity.Trip.ID == "" {
+		activity.Name, activity.Until = "arriving", now()+4
+	}
+	activity.Trip, activity.Deadline = receipt, deadline
+	h.globalActivities[t.ID] = activity
 	for i := range h.globalView.Guests {
 		if h.globalView.Guests[i].ID == t.ID {
 			h.globalView.Guests[i] = receipt
@@ -457,14 +497,15 @@ func (h *Host) guestGesture(ctx context.Context, link hubLink, c Command) error 
 func (h *Host) retrieveHub(ctx context.Context, link hubLink, t HubTrip) error {
 	type returnData struct {
 		HubTrip
-		Snapshot string   `json:"snapshot"`
-		Events   []string `json:"events"`
+		Snapshot    string            `json:"snapshot"`
+		Events      []string          `json:"events"`
+		Experiences []visitExperience `json:"experiences"`
 	}
 	var data returnData
 	if e := h.hubPost(ctx, link, link.Token, "return-data", map[string]any{"id": t.ID}, &data); e != nil {
 		return e
 	}
-	if data.ID != t.ID || data.Familiar != t.Familiar || data.Epoch < t.Epoch || len(data.Events) > 36 {
+	if data.ID != t.ID || data.Familiar != t.Familiar || data.Epoch < t.Epoch || len(data.Events) > 36 || len(data.Experiences) > 16 {
 		return errors.New("retrieval checkpoint did not match the trip")
 	}
 	var key string
@@ -513,6 +554,10 @@ func (h *Host) retrieveHub(ctx context.Context, link hubLink, t HubTrip) error {
 				f.remember("travel", text, "", "private")
 			}
 		}
+		if e := applyVisitExperiences(d, &f, t, data.Experiences); e != nil {
+			return e
+		}
+		recordGlobalVisit(&f, t.Destination, len(data.Experiences)+len(data.Events))
 		f.remember("arrival", "Returned from a visit to another household.", "", "private")
 		if !stateFits(d.Config, f) {
 			return errors.New("returned familiar exceeds this host’s state limit")
@@ -609,6 +654,22 @@ func (h *Host) maybeTravelGlobally(ctx context.Context, link hubLink) {
 	}
 	if h.hubPost(ctx, link, link.Token, "directory", nil, &dir) != nil {
 		return
+	}
+	if f, ok := h.resident(candidates[0]); ok {
+		var recent []VisitHistory
+		readPreference(f, visitHistoryKey, &recent)
+		preference := map[string]int{}
+		for _, v := range recent {
+			preference[v.Host] = min(8, v.Count)
+			if now()-v.Last < 6*3600 {
+				preference[v.Host] -= 20
+			}
+		}
+		if taste(f, "social") >= 30 {
+			sort.SliceStable(dir.Destinations, func(i, j int) bool {
+				return preference[dir.Destinations[i].Host] > preference[dir.Destinations[j].Host]
+			})
+		}
 	}
 	for _, d := range dir.Destinations {
 		if !d.Social {

@@ -25,6 +25,8 @@ class LocalTLS(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Relay)
         self.upstream = upstream
         self.drop = ""
+        self.limit = ""
+        self.limited = 0
         self.offline = False
         self.lock = threading.Lock()
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -47,6 +49,15 @@ class Relay(BaseHTTPRequestHandler):
         if self.server.offline:
             self.close_connection = True
             return
+        with self.server.lock:
+            if data and self.server.limit == json.loads(data)["op"]:
+                self.server.limited += 1
+                self.server.limit = ""
+                self.send_response(429)
+                self.send_header("Retry-After", "1")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         conn = http.client.HTTPConnection("127.0.0.1", self.server.upstream, timeout=5)
         try:
             headers = {}
@@ -174,6 +185,13 @@ def exercise_dashboard(args, home, guest, keys, url):
         expect(destination.locator("#hub-guests")).to_contain_text("Dashboard traveller · Visiting")
         expect(destination.locator("#hub-guests")).not_to_contain_text("Private dashboard fixture")
         expect(destination.get_by_role("button", name="Offer virtual keepsake")).to_be_visible()
+        destination.get_by_role("link", name="Interact in habitat").click()
+        expect(destination.locator("#guest-heading")).to_contain_text("Dashboard traveller")
+        destination.locator("#embedded-pet").click()
+        expect(destination.locator("#guest-controls")).to_be_visible()
+        destination.go_back()
+        destination.locator("#global-hub > summary").click() if not destination.locator("#global-hub").evaluate("e=>e.open") else None
+
 
         submit(owner, "#hub-sync", "global-sync")
         expect(owner.locator("#hub-owned")).to_contain_text("Dashboard traveller · Visiting")
@@ -234,7 +252,8 @@ def run(args):
         assert home.api("global-directory")[0]["host"] == guest.id
 
         proxy.drop = "depart"
-        expect_error(lambda: home.api("global-depart", ID=first, Target=guest.id, Value="15"), "Travel Hub HTTPS connection failed")
+        pending = home.api("global-depart", ID=first, Target=guest.id, Value="15")
+        assert pending["state"] == "pending" and pending["id"]
         assert first not in local_ids(home)
         assert home.api("global-status")["Pending"] == 1
         home.stop()
@@ -247,6 +266,33 @@ def run(args):
         assert first not in local_ids(home) | local_ids(guest)
         assert "Private checkpoint detail" not in json.dumps(guest_status)
         assert "Private checkpoint detail" not in (guest.path/"host.json").read_text()
+        projected = guest.api("status")["Guests"][0]
+        assert projected["ID"] == trip and projected["Guest"]["Familiar"] == first
+        assert guest.api("engage", ID=trip, Value="pet")
+        guest.api("world", ID=trip, Value="desktop-hold")
+        guest.api("world", ID=trip, Value="desktop-place", X=400, Y=780)
+        assert guest.api("status")["Guests"][0]["Position"] == [400, 780]
+        expect_error(lambda: guest.api("get", ID=trip), "requires the familiar’s home household")
+        carried = guest.api("world", Value="place", Name="ball", X=500, Y=840)["ID"]
+        keepsake = guest.api("world", Value="place", Name="wood", X=520, Y=850)["ID"]
+        for item in (carried, keepsake):
+            guest.api("global-visitor", ID=trip, Value="collect", Target=item)
+        proxy.drop = "experience"
+        expect_error(lambda: guest.api("global-sync"), "Travel Hub HTTPS connection failed")
+        sync(guest)
+        cargo = guest.api("status")["Guests"][0]["Guest"]["Cargo"]
+        assert {item["ID"] for item in cargo} == {carried, keepsake}
+        guest.api("global-visitor", ID=trip, Value="guest-offer", Target=carried, Other=guide)
+        guest.api("global-visitor", ID=trip, Value="guest-gift-accept", Other=guide)
+        sync(guest)
+        item = next(t for t in guest.api("status")["Objects"] if t["ID"] == carried)
+        assert item["Owner"] == guide
+        proxy.limit = "publish"
+        expect_error(lambda: guest.api("global-sync"), "HTTP 429")
+        expect_error(lambda: guest.api("global-sync"), "HTTP 429")
+        assert proxy.limited == 1 and guest.api("status")["Guests"][0]["ID"] == trip
+        time.sleep(2.1)
+
         guest.api("global-gesture", ID=trip, Other=guide, Value="souvenir")
         sync(guest)
         sync(guest)
@@ -268,7 +314,8 @@ def run(args):
         assert any(m["Kind"] == "travel" for m in returned["Memories"])
         recovered_items = json.dumps(returned["Preferences"])
         assert "Travel keepsake" in recovered_items
-        print("Dropped departure reply, restart, privacy, graceful surrender and offline-home recovery passed.")
+        assert keepsake in recovered_items and carried not in recovered_items
+        print("Dropped responses, rate backoff, visitor interactions, durable item ownership, graceful surrender and offline-home recovery passed.")
 
         sync(guest)
         second = home.api("global-depart", ID=first, Target=guest.id, Value="15")

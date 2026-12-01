@@ -6,7 +6,13 @@ if(low)document.body.classList.add('habitat-low');
 const hash=new URLSearchParams(location.hash.slice(1));
 if(hash.has('key')){sessionStorage.setItem('owner-key',hash.get('key'));history.replaceState(null,'',location.pathname+location.search);}
 const key=sessionStorage.getItem('owner-key')||'';
-let state;
+let state, guestFocus=params.get('guest'), drag;
+function companions(){return [...state?.Residents||[],...(state?.Guests||[]).filter(f=>f.Guest?.LeaseAt>Date.now())];}
+function selectedGuest(){return companions().find(r=>r.ID===by('embedded-resident').value&&r.Guest);}
+function updateGuestControls(){
+ const guest=selectedGuest();by('guest-controls').hidden=!guest;
+ if(guest){choice('guest-cargo',(guest.Guest.Cargo||[]).map(t=>[t.ID,tr(t.Kind)]));by('guest-heading').textContent=guest.Name+' · '+tr('Visiting familiar');const detail=by('guest-detail');if(detail.dataset.visitor!==guest.ID){detail.dataset.visitor=guest.ID;detail.textContent=tr(guest.Activity);}}
+}
 const pictures=new Map(),positions=new Map(),hits=[];
 const canvas=by('embedded-world'),ctx=canvas.getContext('2d');
 function link(query=''){return '/'+query+'#key='+encodeURIComponent(key);}
@@ -24,7 +30,7 @@ function asset(src){
  const img=pictures.get(src);return img.complete&&img.naturalWidth?img:null;
 }
 function portrait(f){
- const q=new URLSearchParams({portrait:f.Activity,species:f.Species,appearance:f.Appearance});
+ const q=new URLSearchParams({portrait:drag?.id===f.ID&&drag.moved?'carried':f.Activity,species:f.Species,appearance:f.Appearance});
  if(f.Collar?.Style&&f.Collar.Style!=='none')q.set('collar',JSON.stringify(f.Collar));
  if(f.Palette?.length===7&&f.Palette.every(v=>/^#[0-9a-f]{6}$/i.test(v)))for(const p of f.Palette)q.append('rgb',p.slice(1));
  return asset('/palette.png?'+q);
@@ -63,7 +69,7 @@ function paint(move){
   }
  }
  let index=0;
- for(const f of state.Residents||[]){
+ for(const f of companions()){
   const i=index++;
   if(f.Scene?.Inside)continue;
   const active=['walking','exploring','playing','running','approaching','collecting','carrying','settling','following'].includes(f.Activity);
@@ -71,12 +77,12 @@ function paint(move){
   const [x,y]=coordinates?.some(v=>v!==0)?coordinates:[150+i*120%700,850];
   const wander=!low&&active&&!state.WorldPaused&&!f.Scene?.HasTarget?Math.sin(Date.now()/3000+i*2)*28:0;
   const target={x:28+x*584/1000+wander,y:44+y*218/1000};
-  const current=positions.get(f.ID)||target;
-  if(move&&!low){current.x+=(target.x-current.x)*.16;current.y+=(target.y-current.y)*.16;}
+  const current=drag?.id===f.ID&&drag.moved?drag.point:(positions.get(f.ID)||target);
+  if(move&&!low&&drag?.id!==f.ID){current.x+=(target.x-current.x)*.16;current.y+=(target.y-current.y)*.16;}
   positions.set(f.ID,current);
   const img=portrait(f);
   if(img)ctx.drawImage(img,current.x-28,current.y-42,56,56);
-  sign(f.Name,current.x,current.y+9);
+  sign(f.Name+(f.Guest?' · '+tr('visiting'):''),current.x,current.y+9);
   hits.push({id:f.ID,x:current.x,y:current.y-12,r:28});
  }
 }
@@ -86,9 +92,13 @@ async function refreshHabitat(){
   if(state.Language&&state.Language!==uiLanguage)await initLocale(state.Language);
   by('habitat-host').textContent=state.Host.Name;
   by('habitat-status').textContent=state.Current+' '+tr(state.Current===1?'local resident':'local residents');
-  choice('embedded-resident',(state.Residents||[]).map(f=>[f.ID,f.Name+' · '+tr(f.Activity)]));
+  choice('embedded-resident',companions().map(f=>[f.ID,f.Name+' · '+tr(f.Guest?'visiting':f.Activity)]));
+  choice('guest-resident',(state.Residents||[]).map(f=>[f.ID,f.Name]));
+  choice('guest-object',(state.Objects||[]).filter(t=>!t.Structure&&!t.Hidden&&!t.Locked&&t.State==='available').map(t=>[t.ID,t.Name+' · '+(t.OwnerLabel||tr('unowned'))]));
+  if(guestFocus&&companions().some(r=>r.ID===guestFocus)){by('embedded-resident').value=guestFocus;guestFocus=null;}
+  updateGuestControls();
   choice('embedded-building',(state.Objects||[]).filter(t=>t.Building&&!t.Hidden&&t.Progress===100).map(t=>[t.ID,name(t)]));
-  const alive=new Set((state.Residents||[]).map(r=>r.ID));for(const id of positions.keys())if(!alive.has(id))positions.delete(id);
+  const alive=new Set(companions().map(r=>r.ID));for(const id of positions.keys())if(!alive.has(id))positions.delete(id);
   if(low)positions.clear();
   paint(true);
  }catch(e){by('habitat-status').textContent=tr(e.message)}
@@ -97,13 +107,28 @@ by('embedded-pet').onclick=async()=>{
  const ID=by('embedded-resident').value;if(!ID)return;
  try{await control('engage',{ID,Value:'pet'});await refreshHabitat()}catch(e){by('habitat-status').textContent=tr(e.message)}
 };
-by('embedded-inspect').onclick=()=>{const id=by('embedded-resident').value;if(id)location.assign(link('?id='+encodeURIComponent(id)))};
+by('embedded-resident').onchange=updateGuestControls;
+by('embedded-inspect').onclick=()=>{const id=by('embedded-resident').value;if(selectedGuest()){updateGuestControls();by('guest-controls').scrollIntoView();}else if(id)location.assign(link('?id='+encodeURIComponent(id)))};
 by('embedded-building-open').onclick=()=>{const id=by('embedded-building').value;if(id)location.assign(link('?house='+encodeURIComponent(id)))};
-canvas.onclick=e=>{
- const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)*canvas.width/r.width,y=(e.clientY-r.top)*canvas.height/r.height;
- const hit=[...hits].reverse().find(h=>Math.hypot(h.x-x,h.y-y)<h.r);
- if(hit){if(hit.building)location.assign(link('?house='+encodeURIComponent(hit.id)));else by('embedded-resident').value=hit.id;}
+function canvasPoint(e){const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height};}
+canvas.onpointerdown=e=>{
+ const p=canvasPoint(e),hit=[...hits].reverse().find(h=>Math.hypot(h.x-p.x,h.y-p.y)<h.r);
+ if(!hit)return;
+ if(hit.building){by('embedded-building').value=hit.id;return;}
+ by('embedded-resident').value=hit.id;updateGuestControls();
+ if(!selectedGuest()||low)return;
+ drag={id:hit.id,start:p,point:p,moved:false};canvas.setPointerCapture(e.pointerId);
 };
+canvas.onpointermove=e=>{if(!drag)return;const p=canvasPoint(e);if(!drag.moved&&Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>8){drag.moved=true;control('world',{Value:'desktop-hold',ID:drag.id}).catch(()=>{});}if(drag.moved){drag.point={x:Math.max(28,Math.min(612,p.x)),y:Math.max(46,Math.min(280,p.y))};paint(false);}};
+canvas.onpointerup=async()=>{if(!drag)return;const d=drag;drag=null;try{if(d.moved)await control('world',{ID:d.id,Value:'desktop-place',X:Math.round((d.point.x-28)*1000/584),Y:Math.round(Math.max(0,Math.min(218,d.point.y-44))*1000/218)});else await interaction('engage','pet');await refreshHabitat();}catch(e){by('guest-detail').textContent=tr(e.message);}};
+canvas.onpointercancel=canvas.onlostpointercapture=()=>{if(drag){control('world',{ID:drag.id,Value:'desktop-cancel'}).catch(()=>{});drag=null;}};
+async function interaction(action,value){
+ const g=selectedGuest();if(!g)return;
+ const object=by('guest-object').value,actor=by('guest-resident').value,building=by('embedded-building').value;
+ const res=await control(action,{ID:g.ID,Value:value,Other:action==='engage'?object:actor,Target:value==='guest-offer'?by('guest-cargo').value:['collect','gift-offer'].includes(value)?object:building});
+ by('guest-detail').textContent=tr(res||'Visitor interaction recorded.');await refreshHabitat();
+}
+for(const button of document.querySelectorAll('[data-guest-action], [data-guest-engage]'))button.onclick=async()=>{button.disabled=true;try{await interaction(button.dataset.guestAction?'global-visitor':'engage',button.dataset.guestAction||button.dataset.guestEngage);}catch(e){by('guest-detail').textContent=tr(e.message);}finally{button.disabled=false;}};
 localeReady.then(()=>refreshHabitat());
 setInterval(()=>{if(!document.hidden)refreshHabitat()},low?30000:2800);
 if(!low)setInterval(()=>{if(!document.hidden)paint(true)},125);

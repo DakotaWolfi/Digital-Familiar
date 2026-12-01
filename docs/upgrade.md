@@ -1,5 +1,11 @@
 # Upgrade an inhabited household
 
+## v0.4.8
+
+Finish active journeys before updating the Travel Hub and participating hosts when practical. Keep existing private runtime directories. This release adds optional visitor fields to the existing state and protocol. Update Android in place with the matching permanent signer and package ID from v0.4.7.2. For an older installation with a different signer, use the encrypted checkpoint recovery steps below.
+
+Portal administrators apply the additive visitor migration on the Travel Hub. Without its receipt store, ordinary travel and local visitor rendering work, and persistent visitor collections and gifts remain unavailable. Avoid downgrading an owner host with pending v0.4.8 visitor experiences or custody invites because earlier runtimes cannot reconcile the new visit journal.
+
 ## v0.4.7.2
 
 On Windows and Linux, use the v0.4.7.1 updater or install over the same state directory. Complete outstanding handovers first. A normal update preserves the host ID, familiar IDs, houses, inventories, memories and travel settings.

@@ -23,7 +23,7 @@ var menuActions = []string{"Pet", "Call here", "Offer cookie", "Offer toy", "Fet
 const menuRow = 18
 
 func (o *overlay) resident(id string) (familiar.Resident, bool) {
-	for _, f := range o.summary.Residents {
+	for _, f := range o.summary.Companions() {
 		if f.ID == id {
 			return f, true
 		}
@@ -202,7 +202,7 @@ func (o *overlay) menuAction(m *overlayMenu, slot int) {
 	var ball, house, project familiar.Toy
 	score := -1
 	var friend string
-	for _, v := range o.summary.Residents {
+	for _, v := range o.summary.Companions() {
 		if v.ID != id && (friend == "" || v.Scene.Inside != "" && house.ID == "") {
 			friend = v.ID
 		}
@@ -216,7 +216,7 @@ func (o *overlay) menuAction(m *overlayMenu, slot int) {
 		}
 		if t.IsHouse && t.Owner != id {
 			n := 0
-			for _, r := range o.summary.Residents {
+			for _, r := range o.summary.Companions() {
 				if r.Scene.Inside == t.ID && r.ID != id {
 					n = 2
 					break

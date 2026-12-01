@@ -88,3 +88,52 @@ func TestExpiredGlobalVisitorStopsRendering(t *testing.T) {
 		t.Fatal("lease deadline did not gate activity")
 	}
 }
+
+func TestVisitorHospitalityDoesNotGrantPropertyAccess(t *testing.T) {
+	h := machine(t, "Destination", "desktop")
+	f, err := h.create("Resident", "wolf")
+	require(t, err)
+	p := completeHouse(t, h, f, "den", 400, 600)
+	trip, visitor, item := id(), id(), id()
+	require(t, h.DB.update(func(d *Durable) error {
+		s := initHubState(d)
+		s.Link.Household, s.Link.Accepting = id(), true
+		s.Link.Realm = realm(d)
+		s.Visits[trip] = hubGuest{Epoch: 2, Instance: h.instance}
+		r := d.Residents[f.ID]
+		r.Relationships[visitor] = 4
+		d.Residents[f.ID] = r
+		worldInit(d)
+		d.Objects[item] = Toy{ID: item, Kind: "ball", Owner: f.ID, State: "available"}
+		return nil
+	}))
+	h.globalViewMu.Lock()
+	h.globalActivities = map[string]guestActivity{trip: {Trip: HubTrip{ID: trip, Familiar: visitor, Epoch: 2, Social: true, Experiences: true}, Deadline: time.Now().Add(time.Minute)}}
+	h.globalViewMu.Unlock()
+	action := func(value, target string) error {
+		_, e := h.Do(t.Context(), Command{Action: "global-visitor", ID: trip, Value: value, Target: target, Other: f.ID})
+		return e
+	}
+	if action("enter", p.ID) == nil || action("collect", item) == nil {
+		t.Fatal("visitor bypassed invitation or ownership")
+	}
+	require(t, action("invite", p.ID))
+	require(t, action("enter", p.ID))
+	if h.Summary().Guests[0].Scene.Inside != p.ID {
+		t.Fatal("invited visitor did not enter")
+	}
+	require(t, action("revoke", p.ID))
+	if h.Summary().Guests[0].Scene.Inside != "" {
+		t.Fatal("revoked visitor remained inside")
+	}
+	if action("collect", item) == nil {
+		t.Fatal("private item was collected")
+	}
+	h.globalMu.Lock()
+	_, err = h.Do(t.Context(), Command{Action: "global-settings", Value: "both", Reserve: false, Text: "true"})
+	h.globalMu.Unlock()
+	require(t, err)
+	if link := h.hubLink(); link.Accepting || !link.Automatic {
+		t.Fatal("saved settings were not atomic")
+	}
+}

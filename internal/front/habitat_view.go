@@ -44,12 +44,16 @@ func embeddedFrame(s familiar.Summary, width, height int) *image.Gray {
 		})
 		line(x, y+46, t.Building.Title)
 	}
-	for i, f := range s.Residents {
+	companions := s.Companions()
+	for i, f := range companions {
 		if i >= 8 {
 			break
 		}
 		x, y := 12+(i%4)*(width-15)/4, 40+i/4*30
 		name := f.Name
+		if f.Guest != nil {
+			name += " · visiting"
+		}
 		if f.Scene.Inside != "" {
 			name += " · indoors"
 		}
@@ -74,8 +78,8 @@ func embeddedFrame(s familiar.Summary, width, height int) *image.Gray {
 			}
 		}
 	}
-	if len(s.Residents) == 0 {
-		line(12, 40, "No local residents")
+	if len(companions) == 0 {
+		line(12, 40, "No companions here")
 	}
 	return frame
 }
