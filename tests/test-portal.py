@@ -61,7 +61,7 @@ def register(target, admin, name):
 def enroll(p, owner, realm, label, ready=True):
     h, k = token_hex(32), token_hex(32)
     p.api(owner, "enroll", host=h, host_key=k, label=label, realm=realm)
-    p.api(k, "publish", label=label, free=8, accepting=ready)
+    p.api(k, "publish", label=label, free=8, accepting=ready, saved_accepting=ready)
     return h, k
 
 
@@ -171,6 +171,11 @@ def main():
     assert p.api(ka, "poll")["owned"][0]["home_online"] is False
     assert p.api(outsider_key, "return-data", status=409, id=id_)["error"] == "custody-unavailable"
     web_a.form("recover-at", trip=id_, host=alternate)
+    p.api(alt_key,"publish",label="Legacy alternate",free=8,accepting=True)
+    assert p.api(alt_key,"return-data",status=409,id=id_)["error"]=="compatible-host-required"
+    assert p.api(alt_key,"commit-return",status=409,id=id_,epoch=3)["error"]=="compatible-host-required"
+    p.api(alt_key,"publish",label="Upgraded alternate",free=8,accepting=True,saved_accepting=True)
+
     data = p.api(alt_key, "return-data", id=id_)
     assert data["snapshot"] == snapshot and data["events"] == ["shared-play", "souvenir", "rested"]
     assert data["experiences"] == [

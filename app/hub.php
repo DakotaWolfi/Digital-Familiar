@@ -22,6 +22,12 @@ final class Hub
     }
     public function __construct(private PDO $db, private array $cfg) {}
 
+    private function supportsExperiences(string $host): bool
+    {
+        return $this->hasOptionalTable('host_admission') &&
+            $this->one("SELECT host FROM host_admission WHERE host=? AND reason LIKE 'v048:%'",[$host])!==null;
+    }
+
     private function one(string $sql, array $a=[]): ?array { return row($this->db,$sql,$a); }
     private function all(string $sql, array $a=[]): array { return rows($this->db,$sql,$a); }
     private function write(string $sql, array $a=[]): void { query($this->db,$sql,$a); }
@@ -173,7 +179,8 @@ final class Hub
             [$online,(int)($online>0 && $a['accepting']),$online>0 ? $free : 0,$title,$host['id']]);
         $saved=($a['saved_accepting'] ?? $a['accepting'])===true;
         $reported=$a['admission_reason'] ?? '';
-        $reason=is_string($reported) ? substr(preg_replace('/[^a-zA-Z0-9 .,_-]/',' ',$reported),0,160) : '';
+        $reason=is_string($reported) ? substr(preg_replace('/[^a-zA-Z0-9 .,_-]/',' ',$reported),0,155) : '';
+        if (isset($a['saved_accepting']) && is_bool($a['saved_accepting'])) { $reason='v048:' . $reason; }
         if ($this->hasOptionalTable('host_admission')) {
             $this->write('INSERT INTO host_admission(host,saved,reason) VALUES(?,?,?) ON DUPLICATE KEY UPDATE saved=VALUES(saved),reason=VALUES(reason)',
                 [$host['id'],(int)$saved,$reason]);
@@ -245,7 +252,7 @@ final class Hub
             $guestPolicy=$this->one('SELECT social,souvenirs FROM households WHERE id=?',[$t['destination_household']]);
             $view['social']=(bool)($guestPolicy['social'] ?? false);
             $view['souvenirs']=(bool)($guestPolicy['souvenirs'] ?? false);
-            if ($view['social'] && $t['ack_at']===null && $this->hasOptionalTable('visitor_receipts')) {
+            if ($view['social'] && $t['ack_at']===null && $this->hasOptionalTable('visitor_receipts') && $this->supportsExperiences($t['home'])) {
                 $view['familiar']=$t['familiar'];
                 $view['experiences']=true;
             }
@@ -429,7 +436,8 @@ final class Hub
         }
         $lease=$trip['state']==='visiting' && !$trip['recall'] && (int)$trip['lease']>$this->now &&
             $this->permitsHousehold($trip['destination_household'],$trip['owner']);
-        if ($op==='experience-status') { return ['recorded'=>false,'final'=>!$lease]; }
+        if ($op==='experience-status') { return ['recorded'=>false,'final'=>!$lease || !$this->supportsExperiences($trip['home'])]; }
+        if (!$this->supportsExperiences($trip['home'])) { reject(409,'compatible-host-required'); }
         if (!$lease || $trip['instance']!==ident($a['instance'] ?? null,32) ||
             (int)$trip['epoch']!==integer($a['epoch'] ?? null,1,9007199254740000)) { reject(409,'lease-fenced'); }
         $kind=$a['kind'] ?? '';
@@ -506,9 +514,17 @@ final class Hub
             $t['state']==='done' && $t['claimed_by']===$h['id'] && $t['ack_at']===null) { return $t; }
         reject(409,'custody-unavailable');
     }
+    private function requireCompatibleRecipient(array $t,array $h): void
+    {
+        if ($t['checkpoint']!==null && !$this->supportsExperiences($h['id']) &&
+            array_filter($this->unseal($t['checkpoint']),'is_array')) {
+            reject(409,'compatible-host-required');
+        }
+    }
     private function returnData(array $h,array $a): array
     {
         $t=$this->retrieval($h,$a);
+        $this->requireCompatibleRecipient($t,$h);
         $events=$t['checkpoint']===null ? [] : $this->unseal($t['checkpoint']);
         return $this->safeTrip($t,true)+['snapshot'=>$t['secret'],
             'events'=>array_values(array_filter($events,'is_string')),
@@ -517,6 +533,7 @@ final class Hub
     private function commitReturn(array $h,array $a): array
     {
         $t=$this->retrieval($h,$a);
+        $this->requireCompatibleRecipient($t,$h);
         $epoch=integer($a['epoch'] ?? null,1,9007199254740000);
         if ($t['state']==='waiting') {
             if ((int)$t['epoch']!==$epoch) { reject(409,'stale-revision'); }
@@ -617,7 +634,7 @@ final class Hub
             }
             if ($op!=='') { $o=$this->one('SELECT id,label,visibility,capacity,minutes,social,souvenirs FROM households WHERE id=?',[$id]); }
             $withAdmission=$this->hasOptionalTable('host_admission');
-            $admission=$withAdmission ? 'a.saved,a.reason' : 'NULL AS saved,NULL AS reason';
+            $admission=$withAdmission ? "a.saved,CASE WHEN LEFT(a.reason,5)='v048:' THEN SUBSTRING(a.reason,6) ELSE a.reason END AS reason" : 'NULL AS saved,NULL AS reason';
             $join=$withAdmission ? 'LEFT JOIN host_admission a ON a.host=h.id' : '';
             $h=$this->all("SELECT h.id,h.label,h.seen,h.accepting,h.free_slots,h.revoked,$admission,
                 (SELECT COUNT(*) FROM trips t WHERE t.destination=h.id AND t.state IN ('queued','visiting')) AS assigned
