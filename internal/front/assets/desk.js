@@ -109,8 +109,10 @@ async function renderFamiliarHome(f){
  $('permanent-home').textContent=name(f.Home)+' · '+tr(online?'Online':'Offline or unavailable');
  $('current-home-host').textContent=residence?.Host.Name||tr('Unavailable');
  const hub=await call('global-status');
+ if(residence&&hub.EnrolledHomes)$('current-home-host').textContent+=' · '+tr(hub.EnrolledHomes.includes(residence.Host.ID)?'Enrolled':'Not enrolled');
  $('home-eligibility').textContent=tr(!hub.Household?'Enroll this host in the Travel Hub.':!hub.EnrolledHomes?'Check Travel Hub enrollment to confirm the permanent home.':hub.EnrolledHomes.includes(f.Home)?'Permanent home is enrolled.':'Enroll the permanent home, reassign it here, or choose a temporary home for a visit.');
- chooseOptions($('home-target'),fleet.Online.map(s=>[s.Host.ID,s.Host.Name+(s.Host.ID===residence?.Host.ID?' · '+tr('current host'):''),
+ const hosts=[...fleet.Online].sort((a,b)=>Number(b.Host.ID===residence?.Host.ID)-Number(a.Host.ID===residence?.Host.ID));
+ chooseOptions($('home-target'),hosts.map(s=>[s.Host.ID,s.Host.Name+(s.Host.ID===residence?.Host.ID?' · '+tr('current host'):''),
    s.Draining||!!s.AdmissionIssue||(s.Host.ID!==residence?.Host.ID&&!s.Reserved?.includes(f.ID)&&s.Available<1)]));
  if(!$('home-target').selectedOptions[0]||$('home-target').selectedOptions[0].disabled)
    $('home-target').value=Array.from($('home-target').options).find(o=>!o.disabled)?.value||'';
