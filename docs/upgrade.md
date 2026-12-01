@@ -1,5 +1,13 @@
 # Upgrade an inhabited household
 
+## v0.4.7.2
+
+On Windows and Linux, use the v0.4.7.1 updater or install over the same state directory. Complete outstanding handovers first. A normal update preserves the host ID, familiar IDs, houses, inventories, memories and travel settings.
+
+Android releases now use the permanent owner signer. Compare the installed and published fingerprints. APKs signed with the same permanent key can update in place. For a previous fallback-signed app, evacuate residents to a verified paired host, settle transfers and export an encrypted empty-host checkpoint. Keep the checkpoint and password separately. If the alternate package ID is free, install the permanent release under that ID beside the old app. If both IDs are occupied, replace only an empty installation after confirming its stored data is backed up. Force-stop the source app before importing the checkpoint, restart the receiver and activate with a reachable paired witness. Confirm the restored host ID before returning residents or resuming Travel Hub activity. Leave the old copy stopped after activation. Use the same APK package ID and permanent key for future in-place upgrades.
+
+[Encrypted host identity recovery](embedded-habitats.md#back-up-or-recover-an-android-identity) · [Android signing](android-signing.md)
+
 ## v0.4.7.1
 
 The updater shipped in v0.4.7 only recognises three-part versions. Install the hotfix once from the [release downloads](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.7.1). Future checks on v0.4.7.1 recognise both three- and four-part versions.
@@ -107,7 +115,7 @@ The v0.1.0 public APK was signed with a runner-generated key. Its private signin
 
 A new Android host gets its own UUID and is paired once. A resident moves between installations through authenticated migration carrying its existing identity, memories and history. Keep the original application installed as long as it owns residents, outstanding transfers or home reservations. An organization that owns the original signing key can build a same-package update with `FAMILIAR_APPLICATION_ID=ch.collarpet.familiar`, `FAMILIAR_KEYSTORE`, `FAMILIAR_KEY_ALIAS` and `FAMILIAR_KEYPASS`. Use the same Android account/profile for in-place updates.
 
-Release CI can read a protected base64 keystore, signing password and alias from the repository's Actions secrets (`FAMILIAR_ANDROID_KEYSTORE_B64`, `FAMILIAR_ANDROID_SIGNING_PASSWORD` and `FAMILIAR_ANDROID_SIGNING_ALIAS`). When absent it signs an installable APK with a job-local debug key. The build prints the public certificate fingerprint. Preserve a private release signer for future in-place updates to the Living package.
+Starting with v0.4.7.2, release CI requires the owner keystore, password and alias from the repository's Actions secrets. See [Android release signing](android-signing.md) for setup and fingerprint verification.
 
 ## Linux, PT35 and Collar Pet
 

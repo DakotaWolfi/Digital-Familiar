@@ -147,8 +147,8 @@
 <p>Enroll the home host and any hosts you want to use for travel. The portal keeps an encrypted checkpoint during each trip.</p>
 <label>Travel portal HTTPS URL<input id="hub-url" type="url" value="https://df-travel-hub.famosindustries.ch"></label>
 <label>Portal household key<input id="hub-key" type="password" autocomplete="off" maxlength="64"></label>
-<div class="actions"><button id="hub-enroll">Enroll this host</button><button id="hub-sync">Refresh hub status</button></div>
-<p id="hub-status" role="status"></p>
+<div class="actions"><button id="hub-test">Test HTTPS connection</button><button id="hub-enroll">Enroll this host</button><button id="hub-sync">Refresh hub status</button></div>
+<p id="hub-status" role="status"></p><output id="hub-test-result" aria-live="polite"></output>
 <label><input id="hub-accept" type="checkbox"> Accept foreign guests on this host</label>
 <label><input id="hub-auto" type="checkbox"> Allow optional autonomous global travel</label>
 <button id="hub-save">Save global travel settings</button>

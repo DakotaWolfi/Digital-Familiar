@@ -123,7 +123,7 @@ python3 scripts/demo.py --binary ./familiar-demo
 python3 scripts/demo.py --binary ./familiar-demo --faults
 ```
 
-The Android build uses JDK 17+ and Android SDK platform 35 / build-tools 35.0.0. Run `scripts/build-android.sh` with `ANDROID_HOME` set. ARM64 is included by default. Setting `ANDROID_NDK_HOME` additionally builds the x86-64 emulator ABI on a Linux build machine. Set `FAMILIAR_KEYSTORE`, `FAMILIAR_KEY_ALIAS` and `FAMILIAR_KEYPASS` for your own signing identity. The supplied APK is development-signed.
+The Android build uses JDK 17+, Android SDK platform 35, build-tools 35.0.0 and Android NDK r28c on Linux x64. Set `ANDROID_HOME` and `ANDROID_NDK_HOME`, then run `scripts/build-android.sh`. Release APKs include ARM64 and require `FAMILIAR_KEYSTORE`, `FAMILIAR_KEY_ALIAS` and `FAMILIAR_KEYPASS`. Set `FAMILIAR_TEST_APK=1` to build a disposable test APK with the x86-64 emulator ABI. [Release signing](docs/android-signing.md)
 
 Read the [architecture and protocol](docs/architecture.md), [hardware notes](docs/hardware.md) and [v0.2 verification and limitations](docs/verification-v020.md).
 

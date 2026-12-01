@@ -64,6 +64,12 @@ func (h *Host) hubStatus() HubStatus {
 
 func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 	switch c.Action {
+	case "global-test":
+		target := c.Target
+		if target == "" {
+			target = h.hubLink().URL
+		}
+		return testTravelHub(ctx, h.hubClient(), target), nil
 	case "global-status":
 		return h.hubStatus(), nil
 	case "global-shutdown-default":

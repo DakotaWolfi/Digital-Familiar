@@ -36,20 +36,27 @@ class Relay(BaseHTTPRequestHandler):
     def log_message(self, *args):
         return
 
+    def do_GET(self):
+        assert self.headers.get("Authorization") is None
+        self.relay()
+
     def do_POST(self):
-        data = self.rfile.read(int(self.headers["Content-Length"]))
+        self.relay(self.rfile.read(int(self.headers["Content-Length"])))
+
+    def relay(self, data=None):
         if self.server.offline:
             self.close_connection = True
             return
         conn = http.client.HTTPConnection("127.0.0.1", self.server.upstream, timeout=5)
         try:
-            conn.request("POST", self.path, data, {
-                "Authorization": self.headers["Authorization"], "Content-Type": "application/json",
-            })
+            headers = {}
+            if data is not None:
+                headers = {"Authorization": self.headers["Authorization"], "Content-Type": "application/json"}
+            conn.request(self.command, self.path, data, headers)
             response = conn.getresponse()
             content = response.read()
             with self.server.lock:
-                if self.server.drop == json.loads(data)["op"]:
+                if data and self.server.drop == json.loads(data)["op"]:
                     self.server.drop = ""
                     self.close_connection = True
                     return
@@ -137,6 +144,8 @@ def exercise_dashboard(args, home, guest, keys, url):
             page.locator("#global-hub > summary").click()
             expect(page.locator("#hub-status")).to_contain_text("Host is not enrolled")
             page.locator("#hub-url").fill(url)
+            submit(page, "#hub-test", "global-test")
+            expect(page.locator("#hub-test-result")).to_have_text("Travel Hub HTTPS and API are ready.")
             page.locator("#hub-key").fill(keys[name])
             submit(page, "#hub-enroll", "global-enroll")
             expect(page.locator("#hub-status")).to_contain_text("Hub enrolled")
@@ -225,7 +234,7 @@ def run(args):
         assert home.api("global-directory")[0]["host"] == guest.id
 
         proxy.drop = "depart"
-        expect_error(lambda: home.api("global-depart", ID=first, Target=guest.id, Value="15"), "cannot reach")
+        expect_error(lambda: home.api("global-depart", ID=first, Target=guest.id, Value="15"), "Travel Hub HTTPS connection failed")
         assert first not in local_ids(home)
         assert home.api("global-status")["Pending"] == 1
         home.stop()
@@ -271,14 +280,14 @@ def run(args):
         guest.process.kill()
         guest.process.wait(5)
         guest.process = None
-        expect_error(lambda: home.api("global-sync"), "cannot reach")
+        expect_error(lambda: home.api("global-sync"), "Travel Hub HTTPS connection failed")
         assert local in local_ids(home) and first not in local_ids(home)
         proxy.offline = False
         sql = "UPDATE trips SET lease=UNIX_TIMESTAMP()-1 WHERE id='" + second["id"] + "'"
         subprocess.run([args.mysql, "--no-defaults", "-h127.0.0.1", f"-P{args.mysql_port}",
                         "-uroot", args.database, "-e", sql], check=True)
         proxy.drop = "commit-return"
-        expect_error(lambda: home.api("global-sync"), "cannot reach")
+        expect_error(lambda: home.api("global-sync"), "Travel Hub HTTPS connection failed")
         assert first not in local_ids(home)
         home.stop()
         home.start()

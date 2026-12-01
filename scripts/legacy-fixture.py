@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Fetch the released v0.1 fixture and verify its public checksum before execution."""
+"""Fetch a released fixture and verify its pinned checksum before execution."""
 import hashlib
 import io
 import os
 import platform
 from pathlib import Path
 import sys
+import time
+import urllib.error
 import urllib.request
+import uuid
 from zipfile import ZipFile
 
 windows=os.name=="nt"
 name="Windows-x64" if windows else "Linux"
 version=sys.argv[2] if len(sys.argv)>2 else "0.1.0"
 hashes={
+ "0.4.7.1":("dc676350f6a4c78f7c5fbe2f64ef475c3bf1062e845470c36e1e4884fbb17537","5e5bb4fa23a4ce8af965723222192ccf71e936c23c8b0d81c95619ba746f9daa"),
  "0.4.7":("62704805621f63c2013f7ad11a4729aca4d0c5491ab61a5e2a5ed92080c59d43","e6c75ec202eb1273919256c5be7b718e84c1e164e9a8c4cde037149bc07b0acc"),
  "0.4.6":("1b71449c594fb1833d32b06640eac2447be975f3179c1dcebf4a6968fbe64e0c","3bd1df4e58ec556f3511315979145b35faa5eb095d4faa0132bf832d7d470b8a"),
  "0.4.5":("4d59a606660e2e7e85327a69f631dedd78d02250465c13aba732089e0ecee70c","2ab64102877cd654e72354aabbedd37b1f074e7dd0dc96757c4ab31750366a0b"),
@@ -29,7 +33,16 @@ hashes={
 }
 expected=hashes[version][0 if windows else 1]
 url=f"https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v{version}/Digital-Familiar-{version}-{name}.zip"
-with urllib.request.urlopen(url,timeout=90) as response:data=response.read()
+for attempt in range(3):
+    # GitHub redirects to a short-lived URL. A cached redirect can outlive it.
+    try:
+        with urllib.request.urlopen(f"{url}?fixture={uuid.uuid4().hex}", timeout=90) as response:
+            data = response.read()
+        break
+    except urllib.error.HTTPError as error:
+        if attempt == 2 or error.code not in {502, 503, 504, 618}:
+            raise
+        time.sleep(2)
 if hashlib.sha256(data).hexdigest()!=expected:raise SystemExit("released fixture checksum mismatch")
 with ZipFile(io.BytesIO(data)) as archive:
     arch="arm64" if platform.machine().lower() in {"arm64","aarch64"} else "amd64"

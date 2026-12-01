@@ -1,9 +1,9 @@
-# Digital Familiar v0.4.7.1 · Global Travel Hotfix
+# Digital Familiar v0.4.7.2 · Android Connectivity and Signing
 
-- Serve the Global Travel JavaScript in the application dashboard. This restores enrolment, the destination directory, visit controls and recall. The fix is included from commit `93ebbd1`.
-- Support four-part maintenance versions in the application updater and the Windows upgrade helper. Existing v0.4.7 installations require one manual installation because that updater only recognises three-part versions.
-- Update both Android package versions. An optional side-by-side Android APK lets you keep an existing differently signed installation while restoring an exported encrypted host identity to the hotfix.
+- The Android native runtime uses the Android resolver for hostnames and loads active Android system trust anchors before connecting to the Travel Hub. HTTPS continues to verify the server name and chain.
+- **Test HTTPS connection** checks the hub without credentials and identifies DNS, TLS trust, timeout, refusal, HTTP and API problems without showing tokens or raw server responses.
+- Public Android release builds require the permanent signing key. The release identifies its public certificate and includes standard and side-by-side package options for migrating from a fallback-signed installation.
 
-Use the existing private data directory on Windows and Linux. Keep the original Android app stopped after activating a side-by-side copy of the same host. See the [v0.4.7.1 upgrade steps](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#v0471) and [verification report](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v0471.md).
+[Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#v0472) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v0472.md)
 
-MIT licence. Windows x64, Linux x64/ARM64 and Android ARM64 downloads are listed alongside their SHA-256 manifest. The Travel Hub deployment branch is independent of this application release.
+MIT licence.

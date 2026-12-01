@@ -1,7 +1,7 @@
 name: Verify and package Familiar
 on:
   push:
-    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047, feature/global-travel-hotfix-v0471]
+    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047, feature/global-travel-hotfix-v0471, feature/android-https-hotfix-v0472]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -51,12 +51,13 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./habitat-base.exe ./familiar-demo.exe same
       - run: python scripts/legacy-fixture.py travel-v047.exe 0.4.7
       - run: python scripts/upgrade-smoke.py ./travel-v047.exe ./familiar-demo.exe same
+      - run: python scripts/legacy-fixture.py hotfix-v0471.exe 0.4.7.1
+      - run: python scripts/upgrade-smoke.py ./hotfix-v0471.exe ./familiar-demo.exe same
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery
         run: |
-          go build -tags familiar_demo -ldflags="-X collar.pet/familiar.version=0.4.7" -o update-parser-fixture.exe ./cmd/familiar
-          python scripts/update-handoff-smoke.py ./update-parser-fixture.exe ./familiar-demo.exe
+          python scripts/update-handoff-smoke.py ./hotfix-v0471.exe ./familiar-demo.exe
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -69,7 +70,7 @@ jobs:
           $env:FAMILIAR_GUI_TEST_EXE = (Resolve-Path dist/Familiar.exe).Path
           go test -v -count=1 -run TestNativeDesktop ./internal/front
       - if: runner.os == 'Windows'
-        run: python scripts/windows-upgrade-smoke.py ./travel-v047.exe dist
+        run: python scripts/windows-upgrade-smoke.py ./hotfix-v0471.exe dist
       - if: runner.os == 'Linux'
         name: Check touch and owner controls at PT35 and phone sizes
         run: |
@@ -131,6 +132,8 @@ jobs:
           python3 scripts/upgrade-smoke.py ./legacy-fixture ./familiar-demo
           python3 scripts/legacy-fixture.py travel-v047 0.4.7
           python3 scripts/upgrade-smoke.py ./travel-v047 ./familiar-demo same
+          python3 scripts/legacy-fixture.py hotfix-v0471 0.4.7.1
+          python3 scripts/upgrade-smoke.py ./hotfix-v0471 ./familiar-demo same
           python3 scripts/demo.py --binary ./familiar-demo
           python3 scripts/demo.py --binary ./familiar-demo --faults
   android:
@@ -149,42 +152,49 @@ jobs:
         run: |
           sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)"
           test -x "$sdkmanager"
-          "$sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          "$sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-      - name: Build and verify ARM64 APK
-        env:
-          REQUIRE_SIGNER: ${{ vars.FAMILIAR_REQUIRE_ANDROID_SIGNER }}
-          RELEASE_KEYSTORE: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_KEYSTORE_B64 || '' }}
-          RELEASE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_SIGNING_PASSWORD || '' }}
-          RELEASE_ALIAS: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_SIGNING_ALIAS || '' }}
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Verify the release gate rejects missing keys
         run: |
-          if [ "$REQUIRE_SIGNER" = "true" ] && [ "$GITHUB_REF" = refs/heads/main ] && [ -z "$RELEASE_KEYSTORE" ]; then
-            echo 'Persistent Android signer is required but absent' >&2
+          if env -u FAMILIAR_ANDROID_KEYSTORE_B64 -u FAMILIAR_ANDROID_SIGNING_PASSWORD -u FAMILIAR_ANDROID_SIGNING_ALIAS sh scripts/check-android-signing.sh "$RUNNER_TEMP/should-not-exist.p12"; then
+            echo 'Signing gate incorrectly accepted missing credentials' >&2
             exit 1
           fi
-          if [ -n "$RELEASE_KEYSTORE" ]; then
-            test -n "$RELEASE_PASSWORD" && test -n "$RELEASE_ALIAS"
-            umask 077
-            export FAMILIAR_KEYSTORE="$RUNNER_TEMP/familiar-signing.jks"
-            printf '%s' "$RELEASE_KEYSTORE" | base64 -d > "$FAMILIAR_KEYSTORE"
-            export FAMILIAR_KEYPASS="$RELEASE_PASSWORD" FAMILIAR_KEY_ALIAS="$RELEASE_ALIAS"
-            trap 'rm -f "$FAMILIAR_KEYSTORE"' EXIT
+          test ! -e "$RUNNER_TEMP/should-not-exist.p12"
+      - name: Build Android release APKs with the owner key
+        id: android-release
+        env: &android-signing
+          FAMILIAR_ANDROID_KEYSTORE_B64: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_KEYSTORE_B64 || '' }}
+          FAMILIAR_ANDROID_SIGNING_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_SIGNING_PASSWORD || '' }}
+          FAMILIAR_ANDROID_SIGNING_ALIAS: ${{ github.event_name != 'pull_request' && secrets.FAMILIAR_ANDROID_SIGNING_ALIAS || '' }}
+          FAMILIAR_ANDROID_SIGNER_SHA256: ${{ vars.FAMILIAR_ANDROID_SIGNER_SHA256 }}
+        run: |
+          export FAMILIAR_KEYSTORE="$RUNNER_TEMP/familiar-release-signing.p12"
+          trap 'rm -f "$FAMILIAR_KEYSTORE" "$FAMILIAR_KEYSTORE.cer"' EXIT
+          if ! expected=$(sh scripts/check-android-signing.sh "$FAMILIAR_KEYSTORE"); then
+            if [ "$GITHUB_REF" = refs/heads/main ]; then exit 1; fi
+            echo 'Owner signing is unavailable. This branch will run emulator tests and produce no release APK.'
+            exit 0
           fi
-          env -u ANDROID_NDK_HOME scripts/build-android.sh
-          env -u ANDROID_NDK_HOME FAMILIAR_APPLICATION_ID=ch.collarpet.familiar.living.hotfix OUT="$RUNNER_TEMP/side-by-side" scripts/build-android.sh
+          export FAMILIAR_KEYPASS="$FAMILIAR_ANDROID_SIGNING_PASSWORD"
+          export FAMILIAR_KEY_ALIAS="$FAMILIAR_ANDROID_SIGNING_ALIAS"
+          scripts/build-android.sh
+          FAMILIAR_APPLICATION_ID=ch.collarpet.familiar.living.hotfix OUT="$RUNNER_TEMP/side-by-side" scripts/build-android.sh
           mv "$RUNNER_TEMP/side-by-side/Familiar-android.apk" dist/Familiar-android-side-by-side.apk
           bt="$ANDROID_HOME/build-tools/35.0.0"
           for variant in living living.hotfix; do
             apk=dist/Familiar-android.apk
             if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
             badging=$("$bt/aapt2" dump badging "$apk")
-            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='13' versionName='$(cat VERSION)'" <<< "$badging"
-            "$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}' > "dist/android-$variant-signer.txt"
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='14' versionName='$(cat VERSION)'" <<< "$badging"
+            actual=$("$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}')
+            test "$actual" = "$expected"
           done
-          cmp dist/android-living-signer.txt dist/android-living.hotfix-signer.txt
-          mv dist/android-living-signer.txt dist/android-signer.txt
-          test "$(wc -c < dist/android-signer.txt)" -eq 65
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          printf '%s\n' "$expected" > dist/android-signer.txt
+          echo signed=true >> "$GITHUB_OUTPUT"
+      - if: steps.android-release.outputs.signed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Familiar-Android
           path: |
@@ -222,8 +232,28 @@ jobs:
           git archive 85941c841e7003906ba19de723c3c45993a3ecba | tar -x -C "$previous"
           OUT="$PWD/dist/v047" FAMILIAR_TEST_APK=1 "$previous/scripts/build-android.sh"
           keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Disposable hotfix fixture"
-          FAMILIAR_KEYSTORE="$key" OUT="$PWD/dist/debug-side" FAMILIAR_TEST_APK=1 FAMILIAR_APPLICATION_ID=ch.collarpet.familiar.living.hotfix scripts/build-android.sh
+          FAMILIAR_KEYSTORE="$key" FAMILIAR_KEYPASS=android FAMILIAR_KEY_ALIAS=androiddebugkey OUT="$PWD/dist/debug-side" FAMILIAR_TEST_APK=1 FAMILIAR_APPLICATION_ID=ch.collarpet.familiar.living.hotfix scripts/build-android.sh
           rm -f "$key"
+      - name: Build same-signer upgrade pair for the emulator
+        env: *android-signing
+        run: |
+          export FAMILIAR_KEYSTORE="$RUNNER_TEMP/in-place-signing.p12"
+          trap 'rm -f "$FAMILIAR_KEYSTORE" "$FAMILIAR_KEYSTORE.cer"' EXIT
+          if [ "${{ steps.android-release.outputs.signed }}" = true ]; then
+            sh scripts/check-android-signing.sh "$FAMILIAR_KEYSTORE"
+            export FAMILIAR_KEYPASS="$FAMILIAR_ANDROID_SIGNING_PASSWORD"
+            export FAMILIAR_KEY_ALIAS="$FAMILIAR_ANDROID_SIGNING_ALIAS"
+          else
+            # Deliberately test signing mechanics with a disposable key. These
+            # APKs are never uploaded or used as release candidates.
+            keytool -genkeypair -keystore "$FAMILIAR_KEYSTORE" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable in-place test"
+            export FAMILIAR_KEYPASS=android FAMILIAR_KEY_ALIAS=androiddebugkey
+          fi
+          for code in 14 15; do
+            FAMILIAR_TEST_X86=1 FAMILIAR_TEST_VERSION_CODE="$code" OUT="$RUNNER_TEMP/in-place-$code" scripts/build-android.sh
+            manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
+            grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
+          done
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
@@ -231,7 +261,10 @@ jobs:
           api-level: 35
           arch: x86_64
           script: |
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-14/Familiar-android.apk" "$RUNNER_TEMP/in-place-15/Familiar-android.apk"
+            adb uninstall ch.collarpet.familiar.living
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
+            python3 scripts/android-https-smoke.py dist/debug/Familiar-android.apk
             adb uninstall ch.collarpet.familiar.living
             python3 scripts/android-hotfix-smoke.py dist/v047/Familiar-android.apk dist/debug-side/Familiar-android.apk dist/familiar
 
@@ -300,9 +333,12 @@ jobs:
           signer=$(cat dist/android-signer.txt)
           grep -Eq '^[a-f0-9]{64}$' dist/android-signer.txt
           printf '\nAndroid public signer SHA-256 %s.\n' "$signer" >> "$RUNNER_TEMP/familiar-release-notes.md"
-          if [ "$signer" = 97fb97290a548fddb83ab4c4b1c7c23631b4a13f50e6082f32294da31d12372d ]; then
-            printf '\nThe standard Android APK matches the v0.4.7 public signer.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
-          else
-            printf '\nThe standard Android APK uses a different signer from v0.4.7. Use the side-by-side APK and encrypted checkpoint procedure to keep the old app installed.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
-          fi
+          case "$signer" in
+            9f768b26f2b87fd3f9c2c475fc07a811b4e4a5eb5c87a67cf938a4ba1c4c3379)
+              printf '\nThe APKs match the v0.4.7.1 public signer. Update using the same package ID.\n' ;;
+            97fb97290a548fddb83ab4c4b1c7c23631b4a13f50e6082f32294da31d12372d)
+              printf '\nThe APKs match the v0.4.7 public signer. For v0.4.7.1 installations, follow the encrypted checkpoint migration guide.\n' ;;
+            *)
+              printf '\nFor older APKs with a different signer, follow the encrypted checkpoint migration guide.\n' ;;
+          esac >> "$RUNNER_TEMP/familiar-release-notes.md"
           gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*
