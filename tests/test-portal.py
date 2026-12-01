@@ -97,6 +97,7 @@ def main():
     web_b.form("settings", label="Fixture B", visibility="invitation", capacity="2", minutes="30", social="on", souvenirs="on")
     web_b.form("permission", household=a, rule="invite")
     if args.prepare_only:
+        web_a.form("settings", label="Fixture A", visibility="public", capacity="2", minutes="30", social="on", souvenirs="on")
         fd = os.fdopen(os.open(args.prepare_only, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w')
         with fd:
             json.dump({"owner_a": owner_a, "owner_b": owner_b}, fd)
