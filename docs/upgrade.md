@@ -1,5 +1,11 @@
 # Upgrade an inhabited household
 
+## Upgrading from v0.4.8.1 to v0.4.8.2
+
+On Windows and Linux use **About → Check for updates**, or stop the runtime before manually replacing its binaries and keep its existing private state directory. Keep the updater’s backup. Android users can install the v0.4.8.2 APK over v0.4.8.1 using the same package ID and permanent signing key. Keep the living and side-by-side APKs matched to their installed package IDs. The update requires no reset, recreation of familiar identities, or Travel Hub database change. Finish active approaches before restarting where practical. Existing travel custody and pending receipts remain durable. [Android signing](android-signing.md)
+
+If construction is waiting, open **Virtual workspace → Object accounting** and inspect the project. Retain the current size settings for the first run. Stored possessions no longer reduce loose capacity. A disabled material category, paused world, disabled discovery or disabled carrying can block some autonomous work. [Verification and troubleshooting](verification-v0482.md)
+
 ## v0.4.8
 
 Finish active journeys before updating the Travel Hub and participating hosts when practical. Keep existing private runtime directories. This release adds optional visitor fields to the existing state and protocol. Update Android in place with the matching permanent signer and package ID from v0.4.7.2. For an older installation with a different signer, use the encrypted checkpoint recovery steps below.

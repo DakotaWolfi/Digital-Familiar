@@ -1,5 +1,7 @@
 # Digital Familiar
 
+**Making Friends (v0.4.8.2)** adds resident–visitor encounters, proximity-checked gifts, and independent loose-object and storage budgets. [Release notes](docs/release-notes.md) · [Verification](docs/verification-v0482.md)
+
 [Global Travel Hub](docs/global-travel.md) supports opt-in cross-household visits, encrypted transit custody, and return after a destination outage. The PHP website is maintained separately on the `travel-portal` branch.
 
 A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a headless sanctuary. Each host can run several residents. A familiar carries its identity, relationships, memories, appearance and schedule when it moves. Any paired owner device can call it home.
