@@ -278,7 +278,7 @@ jobs:
         run: |
           portal="$RUNNER_TEMP/visitor-portal"
           git init -q "$portal"
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git b95997159d5dea36f8e6579961e89d7235449fb2
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git c13060c1743f484bf44c2e67c9a0a22901c56299
           git -C "$portal" checkout -q --detach FETCH_HEAD
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
@@ -318,7 +318,7 @@ jobs:
           portal="$RUNNER_TEMP/travel-portal"
           mkdir "$portal"
           git -C "$portal" init -q
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git b95997159d5dea36f8e6579961e89d7235449fb2
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git c13060c1743f484bf44c2e67c9a0a22901c56299
           git -C "$portal" checkout -q --detach FETCH_HEAD
           go build -tags familiar_demo -o "$RUNNER_TEMP/familiar-hub-smoke" ./cmd/familiar
           python3 -m pip install playwright==1.62.0

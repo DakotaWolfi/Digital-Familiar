@@ -155,7 +155,7 @@ func hubAPIReason(code string) string {
 	case "active-trip-limit", "authentication-required", "checkpoint-locked", "custody-unavailable",
 		"departure-cancelled", "destination-unavailable", "enroll-home-first", "familiar-already-travelling-or-stale",
 		"guest-interaction-cooldown", "guest-interaction-disabled", "guest-social-disabled", "host-already-enrolled",
-		"host-authentication-required", "host-limit", "household-already-bound", "hub-unavailable", "https-required",
+		"host-authentication-required", "host-limit", "household-already-bound", "hub-unavailable", "https-required", "compatible-host-required",
 		"invalid-admission", "invalid-checkpoint", "invalid-gesture", "invalid-guest-event", "invalid-identifier",
 		"invalid-json", "invalid-label", "invalid-number", "invalid-projection", "invalid-recovery-host", "json-required",
 		"lease-fenced", "offer-unavailable", "owner-authentication-required", "pair-household-hosts-first",

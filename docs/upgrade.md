@@ -4,7 +4,7 @@
 
 Finish active journeys before updating the Travel Hub and participating hosts when practical. Keep existing private runtime directories. This release adds optional visitor fields to the existing state and protocol. Update Android in place with the matching permanent signer and package ID from v0.4.7.2. For an older installation with a different signer, use the encrypted checkpoint recovery steps below.
 
-Portal administrators apply the additive visitor migration on the Travel Hub. Without its receipt store, ordinary travel and local visitor rendering work, and persistent visitor collections and gifts remain unavailable. Avoid downgrading an owner host with pending v0.4.8 visitor experiences or custody invites because earlier runtimes cannot reconcile the new visit journal.
+Portal administrators apply the additive visitor migration on the Travel Hub. Without its receipt store, ordinary travel and local visitor rendering work, and persistent visitor collections and gifts remain unavailable. For a trip with new visitor receipts, its home or recovery host must run v0.4.8 or later and publish a heartbeat first. The portal keeps those trips in custody until a compatible host retrieves them.
 
 ## v0.4.7.2
 
