@@ -84,18 +84,21 @@ def local_ids(host):
     return {v["ID"] for v in host.api("status")["Residents"]}
 
 
-def sync(host):
+def hub_api(host, operation, **args):
     # The host's background lease exchange can hold the client for up to 18 seconds.
     deadline = time.monotonic() + 22
     while time.monotonic() < deadline:
         try:
-            host.api("global-sync")
-            return
+            return host.api(operation, **args)
         except RuntimeError as err:
             if "communication in progress" not in str(err):
                 raise
             time.sleep(.2)
-    raise AssertionError("hub did not release its client lock within 22 seconds")
+    raise AssertionError(f"{operation}: hub did not release its client lock within 22 seconds")
+
+
+def sync(host):
+    return hub_api(host, "global-sync")
 
 
 def find(host, trip):

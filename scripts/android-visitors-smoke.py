@@ -15,8 +15,8 @@ from demo import Device, port
 android = runpy.run_path(str(Path(__file__).with_name('android-https-smoke.py')))
 adb, Phone, until, native_command = (android[name] for name in ('adb', 'Phone', 'until', 'native_command'))
 travel = runpy.run_path(str(Path(__file__).with_name('global-travel-smoke.py')))
-LocalTLS, sync, local_ids, quiet_world, current_guest, expect_guest_state = (
-    travel[name] for name in ('LocalTLS', 'sync', 'local_ids', 'quiet_world', 'current_guest', 'expect_guest_state')
+LocalTLS, sync, hub_api, local_ids, quiet_world, current_guest, expect_guest_state = (
+    travel[name] for name in ('LocalTLS', 'sync', 'hub_api', 'local_ids', 'quiet_world', 'current_guest', 'expect_guest_state')
 )
 
 
@@ -74,14 +74,14 @@ def run(args):
         assert pc.api('status')['Hardware']['OS'] == 'windows'
         for host, ip, owner in ((pc, '127.0.0.1', 'owner_a'), (phone, '10.0.2.2', 'owner_b')):
             address = f'https://{ip}:{proxy.server_port}'
-            host.api('global-enroll', Target=address, Text=keys[owner])
+            hub_api(host, 'global-enroll', Target=address, Text=keys[owner])
             host.api('global-settings', Value='hosting', Reserve=True)
             sync(host)
             quiet_world(host)
         for source, target in ((pc, phone), (phone, pc)):
             familiar = source.api('create', Name='Fixture traveller')['ID']
-            assert target.id in [d['host'] for d in source.api('global-directory')]
-            trip = source.api('global-depart', ID=familiar, Target=target.id, Value='12')['id']
+            assert target.id in [d['host'] for d in hub_api(source, 'global-directory')]
+            trip = hub_api(source, 'global-depart', ID=familiar, Target=target.id, Value='12')['id']
             sync(target)
             projected = next(g for g in target.api('status')['Guests'] if g['Guest']['Trip'] == trip)
             assert projected['Guest']['Familiar'] == familiar
@@ -99,7 +99,7 @@ def run(args):
             assert arriving['Scene']['Session']
             expect_guest_state(target, trip, 'playing')
             print(f'Shared play reached contact on {target.api("status")["Hardware"]["OS"]}.', flush=True)
-            source.api('global-recall', ID=trip)
+            hub_api(source, 'global-recall', ID=trip)
             sync(target)
             until('durable visitor return', lambda: (sync(source), familiar in local_ids(source))[1])
             assert familiar not in local_ids(target)
