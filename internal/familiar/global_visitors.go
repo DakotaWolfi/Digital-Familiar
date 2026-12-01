@@ -11,6 +11,7 @@ import (
 // A projection has no private state and cannot enter the resident ownership API.
 type GuestIdentity struct {
 	Trip, Familiar string
+	Origin         string `json:",omitempty"`
 	LeaseAt        int64
 	Cargo          []VisitCargo `json:",omitempty"`
 }
@@ -52,7 +53,7 @@ func projectGuest(a guestActivity) Resident {
 	}
 	return Resident{ID: guestSlot(a.Trip.ID), Name: p.Name, Species: p.Species, Appearance: p.Appearance, Palette: colors,
 		Activity: a.Name, Scene: a.Scene, Position: a.Position,
-		Guest: &GuestIdentity{Trip: a.Trip.ID, Familiar: a.Trip.Familiar, LeaseAt: a.Deadline.UnixMilli()}}
+		Guest: &GuestIdentity{Trip: a.Trip.ID, Familiar: a.Trip.Familiar, Origin: a.Trip.Origin, LeaseAt: a.Deadline.UnixMilli()}}
 }
 
 func (h *Host) visitingCompanions() []Resident {

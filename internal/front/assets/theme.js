@@ -19,7 +19,7 @@ themeMedia.addEventListener('change',applyTheme);
 addEventListener('storage',e=>{if(e.key===themeKey||e.key===null)applyTheme()});
 addEventListener('DOMContentLoaded',()=>{
  const picker=document.getElementById('theme-choice');
- picker.addEventListener('change',()=>{
+ picker?.addEventListener('change',()=>{
   localStorage.setItem(themeKey,picker.value);
   applyTheme();
  });

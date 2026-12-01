@@ -245,7 +245,7 @@ func (d *desk) selected() *choice {
 }
 func (d *desk) web(id string) { d.webPage(id, "") }
 func (d *desk) webPage(id, page string) {
-	addr := d.ep.URL + "/"
+	addr := "/"
 	if id != "" {
 		addr += "?id=" + url.QueryEscape(id)
 	}
@@ -257,7 +257,10 @@ func (d *desk) webPage(id, page string) {
 		}
 		addr += page
 	}
-	addr += "#key=" + url.QueryEscape(d.ep.Token)
+	d.openDashboardPath(addr)
+}
+func (d *desk) openDashboardPath(path string) {
+	addr := d.ep.URL + path + "#key=" + url.QueryEscape(d.ep.Token)
 	api(shell, "ShellExecuteW", d.main, ptr(u("open")), ptr(u(addr)), 0, 0, 1)
 }
 func (d *desk) action(id int) {

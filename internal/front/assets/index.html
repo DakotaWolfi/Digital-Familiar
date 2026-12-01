@@ -56,7 +56,7 @@
 <label>Speech bubbles<select id="speechmode"><option value="always">Always</option><option value="important">Important only</option><option value="interaction">On interaction</option><option value="disabled">Disabled</option></select></label>
 <label>Speech length<select id="speechlength"><option value="brief">Brief</option><option value="normal">Normal</option></select></label>
 <label>Seconds between spontaneous lines<input id="speechinterval" type="number" min="0" max="3600" value="0"></label><label><input id="savehistory" type="checkbox"> Keep recent conversation</label><button id="savemind">Save mind settings</button><details><summary>Inference diagnostics</summary><select id="diagnostic-language"><option value="">Familiar speech language</option><option value="de">Deutsch</option><option value="en">English</option></select><div class="actions"><button id="language-test">Test speech language</button><button id="refresh-diagnostic">Refresh diagnostics</button></div><output id="language-result"></output><pre id="diagnostic-output"></pre></details></details>
-<label>Destination<select id="destination"></select></label><div class="actions"><button id="move">Migrate</button><button id="sethome">Set and reserve home</button></div>
+<label>Destination<select id="destination"></select></label><div class="actions"><button id="move">Migrate</button></div>
 <label>Another resident<select id="other"></select></label><div class="actions"><select id="interaction"><option>greet</option><option>chase</option><option>tag</option><option>sit</option><option>play</option><option>explore</option><option>sleep</option><option>observe</option><option>share</option></select><button id="meet">Interact</button><button id="conversation">Start a conversation</button></div>
 <details id="personal-travel"><summary>Familiar travel permissions</summary>
 <label><input type="checkbox" id="personal-travel-enabled"> Allow this familiar to travel autonomously</label>
@@ -66,6 +66,11 @@
 <label>Allowed destinations (empty allows all trusted hosts)<select id="personal-travel-allowed" multiple size="4"></select></label>
 <button id="personal-travel-save">Save familiar travel permissions</button>
 <h3>Known habitats</h3><ul id="host-knowledge"></ul></details>
+<details id="familiar-home"><summary>Familiar home</summary>
+<dl><dt>Permanent home</dt><dd id="permanent-home"></dd><dt>Current host</dt><dd id="current-home-host"></dd><dt>Global travel</dt><dd id="home-eligibility"></dd></dl>
+<label>New permanent home<select id="home-target"></select></label>
+<div class="actions"><button id="sethome">Set and reserve home</button><button id="check-home-enrollment">Check Travel Hub enrollment</button></div>
+<p id="home-feedback" role="status"></p></details>
 <details id="familiarsettings"><summary>Familiar settings</summary><label>Name<input id="editname" maxlength="96"></label><button id="renamefamiliar">Rename familiar</button><label>Personality<input id="personality" maxlength="128"></label><button id="persona">Save personality</button>
 <details id="paletteeditor"><summary>Appearance editor</summary><canvas id="colourpreview" width="128" height="100" aria-label="Animated colour preview"></canvas><div id="presets" class="actions"></div><div id="palettefields"></div><label>Collar style<select id="collar-style"><option value="none">No collar</option><option value="classic">Classic collar</option><option value="studded">Studded collar</option><option value="cyber">Cyber collar</option><option value="fabric">Fabric collar</option></select></label><label>Collar tag<select id="collar-tag"><option value="none">No tag</option><option value="heart">Heart</option><option value="circle">Circle</option><option value="diamond">Diamond</option></select></label><div id="collar-fields" class="worldcoords"></div><div class="actions"><button id="resetpalette">Reset to original appearance</button><button id="cancelpalette">Cancel</button><button id="savepalette" class="primary">Save colours</button></div></details>
 <button id="deletefamiliar" class="danger">Delete Familiar…</button></details>
@@ -159,7 +164,7 @@
 <label>Shutdown default for this familiar<select id="hub-shutdown-default"><option value="">Use host default</option><option value="persist">Keep locally</option><option value="home">Return home</option><option value="fallback">Preferred fallback host</option><option value="portable">Portable device</option><option value="sanctuary">Sanctuary</option></select></label>
 <button id="hub-shutdown-save">Save this familiar’s shutdown default</button>
 <div class="actions"><button id="hub-directory">Find destinations</button><a href="https://df-travel-hub.famosindustries.ch" target="_blank" rel="noreferrer">Open Travel Hub website</a></div>
-<p id="hub-home"></p><p id="hub-directory-status"></p><label>Eligible foreign destinations<select id="hub-destination"></select></label>
+<p id="hub-home"></p><label><input id="hub-temporary-home" type="checkbox"> Use this host as the temporary return home for this visit</label><p id="hub-directory-status"></p><label>Eligible foreign destinations<select id="hub-destination"></select></label>
 <label>Visit duration (minutes)<input id="hub-minutes" type="number" min="1" max="240" value="30"></label>
 <button id="hub-depart">Start visit</button>
 <h3>Travellers and recovery</h3><ul id="hub-journals"></ul><ul id="hub-owned"></ul><h3>Guests here</h3><ul id="hub-guests"></ul></details>

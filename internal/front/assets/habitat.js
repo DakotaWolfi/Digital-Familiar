@@ -7,11 +7,13 @@ const hash=new URLSearchParams(location.hash.slice(1));
 if(hash.has('key')){sessionStorage.setItem('owner-key',hash.get('key'));history.replaceState(null,'',location.pathname+location.search);}
 const key=sessionStorage.getItem('owner-key')||'';
 let state, guestFocus=params.get('guest'), drag;
+const routedGuest=guestFocus;
 function companions(){return [...state?.Residents||[],...(state?.Guests||[]).filter(f=>f.Guest?.LeaseAt>Date.now())];}
-function selectedGuest(){return companions().find(r=>r.ID===by('embedded-resident').value&&r.Guest);}
+function selectedGuest(){return companions().find(r=>r.Guest&&(routedGuest?r.Guest.Trip===routedGuest:r.ID===by('embedded-resident').value));}
 function updateGuestControls(){
- const guest=selectedGuest();by('guest-controls').hidden=!guest;
- if(guest){choice('guest-cargo',(guest.Guest.Cargo||[]).map(t=>[t.ID,tr(t.Kind)]));by('guest-heading').textContent=guest.Name+' · '+tr('Visiting familiar');const detail=by('guest-detail');if(detail.dataset.visitor!==guest.ID){detail.dataset.visitor=guest.ID;detail.textContent=tr(guest.Activity);}}
+ const guest=selectedGuest();by('guest-controls').hidden=!guest;by('guest-unavailable').hidden=!routedGuest||!!guest;
+ if(routedGuest){by('embedded-resident').hidden=true;by('embedded-inspect').hidden=true;by('embedded-pet').disabled=!guest;}
+ if(guest){choice('guest-cargo',(guest.Guest.Cargo||[]).map(t=>[t.ID,tr(t.Kind)]));by('guest-heading').textContent=[guest.Name,tr('Visiting familiar'),guest.Guest.Origin].filter(Boolean).join(' · ');const detail=by('guest-detail');if(detail.dataset.visitor!==guest.ID){detail.dataset.visitor=guest.ID;detail.textContent=tr(guest.Activity);}}
 }
 const pictures=new Map(),positions=new Map(),hits=[];
 const canvas=by('embedded-world'),ctx=canvas.getContext('2d');
@@ -53,8 +55,8 @@ function sign(text,x,y){
 }
 function paint(move){
  if(!state)return;
- ctx.fillStyle=low?'#f4f4f4':'#dce9ce';ctx.fillRect(0,0,canvas.width,canvas.height);
- ctx.fillStyle=low?'#ccc':'#b7d1a6';ctx.fillRect(0,canvas.height-48,canvas.width,48);
+ ctx.fillStyle=low?'#f4f4f4':document.documentElement.dataset.theme==='dark'?'#24332a':'#dce9ce';ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.fillStyle=low?'#ccc':document.documentElement.dataset.theme==='dark'?'#304737':'#b7d1a6';ctx.fillRect(0,canvas.height-48,canvas.width,48);
  ctx.font='12px system-ui';ctx.imageSmoothingEnabled=false;hits.length=0;
  for(const t of state.Objects||[]){
   if(t.Hidden||['stored','carried','buried'].includes(t.State))continue;
@@ -96,7 +98,7 @@ async function refreshHabitat(){
   choice('guest-resident',(state.Residents||[]).map(f=>[f.ID,f.Name]));
   choice('guest-object',(state.Objects||[]).filter(t=>!t.Structure&&!t.Hidden&&!t.Locked&&t.State==='available').map(t=>[t.ID,t.Name+' · '+(t.OwnerLabel||tr('unowned'))]));
   const requested=guestFocus&&companions().find(r=>r.Guest?.Trip===guestFocus);
-  if(requested){by('embedded-resident').value=requested.ID;guestFocus=null;}
+  if(requested)by('embedded-resident').value=requested.ID;
   updateGuestControls();
   choice('embedded-building',(state.Objects||[]).filter(t=>t.Building&&!t.Hidden&&t.Progress===100).map(t=>[t.ID,name(t)]));
   const alive=new Set(companions().map(r=>r.ID));for(const id of positions.keys())if(!alive.has(id))positions.delete(id);
@@ -105,7 +107,7 @@ async function refreshHabitat(){
  }catch(e){by('habitat-status').textContent=tr(e.message)}
 }
 by('embedded-pet').onclick=async()=>{
- const ID=by('embedded-resident').value;if(!ID)return;
+ const ID=routedGuest?selectedGuest()?.ID:by('embedded-resident').value;if(!ID)return;
  try{await control('engage',{ID,Value:'pet'});await refreshHabitat()}catch(e){by('habitat-status').textContent=tr(e.message)}
 };
 by('embedded-resident').onchange=updateGuestControls;
@@ -116,6 +118,7 @@ canvas.onpointerdown=e=>{
  const p=canvasPoint(e),hit=[...hits].reverse().find(h=>Math.hypot(h.x-p.x,h.y-p.y)<h.r);
  if(!hit)return;
  if(hit.building){by('embedded-building').value=hit.id;return;}
+ if(routedGuest&&hit.id!==selectedGuest()?.ID)return;
  by('embedded-resident').value=hit.id;updateGuestControls();
  if(!selectedGuest()||low)return;
  drag={id:hit.id,start:p,point:p,moved:false};canvas.setPointerCapture(e.pointerId);
@@ -133,3 +136,5 @@ for(const button of document.querySelectorAll('[data-guest-action], [data-guest-
 localeReady.then(()=>refreshHabitat());
 setInterval(()=>{if(!document.hidden)refreshHabitat()},low?30000:2800);
 if(!low)setInterval(()=>{if(!document.hidden)paint(true)},125);
+
+addEventListener('familiar-theme',()=>paint(false));

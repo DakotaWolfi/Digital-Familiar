@@ -50,6 +50,7 @@ type hubDirectory struct {
 }
 
 type HubTrip struct {
+	Origin       string          `json:"origin_label,omitempty"`
 	ID           string          `json:"id"`
 	Familiar     string          `json:"familiar"`
 	Source       string          `json:"source"`
@@ -79,10 +80,11 @@ type hubPoll struct {
 }
 
 type hubDeparture struct {
-	Familiar Familiar
-	Target   string
-	Minutes  int
-	Snapshot string
+	Familiar     Familiar
+	Target       string
+	Minutes      int
+	Snapshot     string
+	RecoveryHome string `json:",omitempty"`
 }
 type hubGuest struct {
 	Epoch, Serial uint64
@@ -129,8 +131,9 @@ type HubAdmission struct {
 	PublishedAt    int64
 }
 type hubCheckpoint struct {
-	Trip, ID string
-	Familiar Familiar
+	Trip, ID     string
+	Familiar     Familiar
+	RecoveryHome string `json:",omitempty"`
 }
 type hubOperationError struct {
 	Code   int
@@ -267,12 +270,12 @@ func hubCipher(realmKey string) (cipher.AEAD, error) {
 	}
 	return cipher.NewGCM(block)
 }
-func sealHubCheckpoint(key, trip string, f Familiar) (string, error) {
+func sealHubCheckpoint(key, trip string, f Familiar, recoveryHome string) (string, error) {
 	a, err := hubCipher(key)
 	if err != nil {
 		return "", err
 	}
-	plain, err := json.Marshal(hubCheckpoint{trip, f.ID, f})
+	plain, err := json.Marshal(hubCheckpoint{Trip: trip, ID: f.ID, Familiar: f, RecoveryHome: recoveryHome})
 	if err != nil || len(plain) > 1280000 {
 		return "", errors.New("familiar checkpoint is too large for global travel")
 	}
@@ -300,10 +303,17 @@ func openHubCheckpoint(key string, t HubTrip, snapshot string) (Familiar, error)
 	defer clear(raw)
 	if json.Unmarshal(raw, &p) != nil || p.Trip != t.ID || p.ID != t.Familiar || p.Familiar.ID != t.Familiar ||
 		p.Familiar.Owner != digest([]byte(key)) || p.Familiar.Epoch == 0 || p.Familiar.Epoch >= t.Epoch ||
-		p.Familiar.Home != t.Home || p.Familiar.Preferences == nil || p.Familiar.Relationships == nil {
+		!checkpointHomeMatches(p, t) || p.Familiar.Preferences == nil || p.Familiar.Relationships == nil {
 		return Familiar{}, errors.New("checkpoint identity or ownership does not match the trip")
 	}
 	return p.Familiar, nil
+}
+
+func checkpointHomeMatches(p hubCheckpoint, t HubTrip) bool {
+	if p.RecoveryHome != "" {
+		return hubIdentifier(p.RecoveryHome, 64) && p.RecoveryHome == t.Source && p.RecoveryHome == t.Home
+	}
+	return p.Familiar.Home == t.Home
 }
 
 func hubAppearance(f Familiar) guestAppearance {
@@ -432,6 +442,10 @@ func globalMinutes(raw string) (int, error) {
 
 func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip, error) {
 	var t HubTrip
+	if _, busy := h.activeJobs.LoadOrStore(c.ID, true); busy {
+		return t, errors.New("another owner operation is in progress")
+	}
+	defer h.activeJobs.Delete(c.ID)
 	minutes, err := globalMinutes(c.Value)
 	if err != nil {
 		return t, err
@@ -453,6 +467,11 @@ func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip,
 	if !found {
 		return t, errors.New("destination is not accepting this household")
 	}
+	// An explicit per-trip choice binds the portal's recovery route without
+	// editing the permanent home in the sealed familiar snapshot.
+	if c.Other != "" && (c.Other != h.ID || !contains(dir.Homes, h.ID)) {
+		return t, errors.New("temporary travel home must be the current host enrolled in this household")
+	}
 	tx := id()
 	var j hubDeparture
 	err = h.DB.update(func(d *Durable) error {
@@ -466,22 +485,22 @@ func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip,
 			active.Phase == "Travelling" || active.Phase == "Visiting" || active.Phase == "Returning" || localTrip {
 			return errors.New("finish local travel and enable hosting before departure")
 		}
-		if !hubIdentifier(f.Home, 64) || d.Revoked[f.Home].ID != "" ||
-			(f.Home != h.ID && d.Peers[f.Home].ID == "") {
-			return errors.New("choose a trusted home before global travel")
+		if c.Other == "" && (!hubIdentifier(f.Home, 64) || d.Revoked[f.Home].ID != "" ||
+			(f.Home != h.ID && d.Peers[f.Home].ID == "")) {
+			return errors.New("open Familiar home to set a trusted permanent home or choose a temporary travel home")
 		}
-		if dir.Homes != nil && !contains(dir.Homes, f.Home) {
-			return errors.New("enroll-home-first: enroll the designated home in this household or set a different trusted home")
+		if c.Other == "" && dir.Homes != nil && !contains(dir.Homes, f.Home) {
+			return errors.New("enroll-home-first: open Familiar home to enroll or reassign the permanent home, or choose a temporary travel home")
 		}
 		if len(d.Global.Out) >= 16 {
 			return errors.New("finish pending global handoffs first")
 		}
 		f.setLife(globalDepartureLife(f))
-		checkpoint, e := sealHubCheckpoint(d.RealmKey, tx, f)
+		checkpoint, e := sealHubCheckpoint(d.RealmKey, tx, f, c.Other)
 		if e != nil {
 			return e
 		}
-		j = hubDeparture{f, c.Target, minutes, checkpoint}
+		j = hubDeparture{Familiar: f, Target: c.Target, Minutes: minutes, Snapshot: checkpoint, RecoveryHome: c.Other}
 		initHubState(d).Out[tx] = j
 		h.desktopHolds.Delete(f.ID)
 		cancelDialogue(d, f.ID)
@@ -520,7 +539,11 @@ func globalDepartureLife(f Familiar) Life {
 func (h *Host) flushDeparture(ctx context.Context, link hubLink, tx string, j hubDeparture) (HubTrip, error) {
 	var t HubTrip
 	f := j.Familiar
-	err := h.hubPost(ctx, link, link.Token, "depart", map[string]any{"id": tx, "familiar": f.ID, "home": f.Home,
+	home := j.RecoveryHome
+	if home == "" {
+		home = f.Home
+	}
+	err := h.hubPost(ctx, link, link.Token, "depart", map[string]any{"id": tx, "familiar": f.ID, "home": home,
 		"epoch": f.Epoch, "destination": j.Target, "minutes": j.Minutes, "appearance": hubAppearance(f), "snapshot": j.Snapshot}, &t)
 	if err != nil {
 		var reject hubOperationError

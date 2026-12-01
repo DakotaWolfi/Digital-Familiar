@@ -19,7 +19,13 @@ async function loadHospitality(){
  $('hub-hospitality').replaceChildren();
  for(const field of Object.keys(hospitalityOptions)){const input=node('input');input.type='checkbox';input.id='hospitality-'+field;input.checked=cfg[field];const label=node('label');label.append(input,document.createTextNode(' '+tr(hospitalityOptions[field])));$('hub-hospitality').append(label);}
 }
-function hubHome(){const f=hubLocal?.Residents?.find(r=>r.ID===$('hub-familiar').value);$('hub-home').textContent=f?tr('Designated home')+' · '+name(f.Home)+'. '+tr(hubHomes?.includes(f.Home)?'Home is enrolled.':'Enroll that host in this household, or explicitly set a different trusted home in familiar settings.'):'';}
+function hubHome(){
+ const f=hubLocal?.Residents?.find(r=>r.ID===$('hub-familiar').value), line=$('hub-home');
+ line.textContent=f?tr('Designated home')+' · '+name(f.Home)+'. '+tr(hubHomes?.includes(f.Home)?'Home is enrolled.':'Check or change the home in Familiar home.'):'';
+ if(f){const link=node('a','Familiar home');link.href='/?id='+encodeURIComponent(f.ID)+'&home=1';line.append(document.createTextNode(' '),link);}
+ const box=$('hub-temporary-home');box.disabled=!hubHomes?.includes(hubLocal?.Host.ID);
+ if(box.disabled)box.checked=false;
+}
 async function refreshHub(){
  const request=++hubReading;
  const [s,localStatus]=await Promise.all([hubSend('global-status'),call('status')]);
@@ -127,8 +133,10 @@ wire('hub-directory',()=>hubAction('Finding destinations…',async()=>{await hub
 wire('hub-depart',async()=>{
  const ID=$('hub-familiar').value,Target=$('hub-destination').value;
  if(!ID||!Target)throw Error('Select a familiar and a destination first.');
- if(!confirm(tr('Start an external visit for this familiar?')))return;
- await hubAction('Starting visit…',async()=>{let trip;try{trip=await hubSend('global-depart',{ID,Target,Value:$('hub-minutes').value});}catch(e){if(e.message.includes('enroll-home-first'))return 'The designated home must enroll first. Enroll that host or set a different trusted home.';throw e;}
+ const Other=$('hub-temporary-home').checked?hubLocal.Host.ID:'';
+ if(!confirm(tr(Other?'Start this visit and return to this host without changing the permanent home?':'Start an external visit for this familiar?')))return;
+ await hubAction('Starting visit…',async()=>{let trip;try{trip=await hubSend('global-depart',{ID,Target,Other,Value:$('hub-minutes').value});}catch(e){if(e.message.includes('enroll-home-first'))return 'Open Familiar home to enroll or reassign the permanent home, or choose a temporary travel home.';throw e;}
+  $('hub-temporary-home').checked=false;
   const receipt=trip.state==='pending'?'Departure recorded locally. Awaiting hub confirmation.':'Departure confirmed by the hub.';
   hubFeedback(receipt);
   try{await refreshHub();await refresh();}catch{}

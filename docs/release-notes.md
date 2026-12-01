@@ -1,9 +1,7 @@
-# Digital Familiar v0.4.8 · A World Without Borders
+# Digital Familiar v0.4.8.1 · A Warm Welcome
 
-- Global Travel saves hosting and automatic travel together. The dashboard shows saved and effective admission, the designated home, and pending or confirmed departure. The runtime honors HTTP 429 Retry-After with bounded jitter and uses journal IDs for safe retries.
-- Lease-backed visitors use the familiar companion renderers. Visit the interactive habitat on Android, PT35 or a desktop browser to pet, carry, play, and manage hospitality.
-- Resident hosts can grant and revoke invitations. Visitors can use shared toys, collect permitted unowned resources, exchange consensual gifts and help maintain communal buildings. The hub checkpoints bounded experiences and supported item identities while private familiar state remains encrypted.
+- Active visitors appear in the familiar list and open their own theme-aware inspector. Departed links show visitor availability.
+- Familiar home has its own controls, with an explicit confirmation for permanent reassignment.
+- An enrolled current host can be selected as the return home for one global visit. The familiar retains its permanent home.
 
-[Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#v048) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v048.md) · [Travel and hospitality](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/global-travel.md)
-
-MIT license.
+MIT license. Android packages use the existing permanent signer.

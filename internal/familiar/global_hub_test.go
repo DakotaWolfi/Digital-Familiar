@@ -14,7 +14,7 @@ func TestGlobalCheckpointOwnershipAndConfidentiality(t *testing.T) {
 		Home: id() + id(), Epoch: 8, Preferences: map[string][]string{}, Relationships: map[string]int{}}
 	f.remember("private", "Confidential travel diary", "", "private")
 	setInventory(&f, []Toy{{ID: id(), Kind: "book", Name: "Travel journal", Owner: f.ID, State: "stored"}})
-	sealed, err := sealHubCheckpoint(key, trip, f)
+	sealed, err := sealHubCheckpoint(key, trip, f, "")
 	require(t, err)
 	encoded, err := base64.StdEncoding.DecodeString(sealed)
 	require(t, err)
@@ -35,6 +35,26 @@ func TestGlobalCheckpointOwnershipAndConfidentiality(t *testing.T) {
 	if _, err = openHubCheckpoint(key, other, sealed); err == nil {
 		t.Fatal("checkpoint accepted under a different trip")
 	}
+	recovery := id() + id()
+	temporary, err := sealHubCheckpoint(key, trip, f, recovery)
+	require(t, err)
+	status.Home, status.Source = recovery, recovery
+	got, err = openHubCheckpoint(key, status, temporary)
+	require(t, err)
+	if got.Home != f.Home {
+		t.Fatal("temporary return rewrote permanent home")
+	}
+	status.Home = f.Home
+	if _, err := openHubCheckpoint(key, status, temporary); err == nil {
+		t.Fatal("checkpoint accepted with a different recovery home")
+	}
+	status.Home = recovery
+	status.Source = id() + id()
+	if _, err := openHubCheckpoint(key, status, temporary); err == nil {
+		t.Fatal("checkpoint accepted from a different source")
+	}
+	status.Home = f.Home
+
 	encoded[len(encoded)-1] ^= 1
 	if _, err = openHubCheckpoint(key, status, base64.StdEncoding.EncodeToString(encoded)); err == nil {
 		t.Fatal("tampered checkpoint accepted")

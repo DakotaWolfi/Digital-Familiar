@@ -73,3 +73,11 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 
 #house-exterior{image-rendering:pixelated}
 .embedded-habitat main{max-width:680px;padding:6px 8px 12px}.embedded-habitat .habitat{margin:6px 0}.embedded-habitat .actions{margin:8px 0}.embedded-habitat .actions select{max-width:195px}.habitat-low{filter:grayscale(1)}
+
+.card.visiting-card{background:var(--inset);border-inline-start:3px solid var(--accent)}
+.visitor-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:10px}
+.visitor-panel{padding:10px;min-width:0;border:1px solid var(--divider);border-radius:8px;background:var(--panel)}
+.visitor-panel h3{margin:0 0 6px}
+.visitor-panel button,.visitor-panel select{padding:5px 8px;max-width:100%;overflow-wrap:anywhere}
+.visitor-panel label{min-width:0;max-width:100%;margin:0}
+.embedded-habitat [hidden]{display:none}

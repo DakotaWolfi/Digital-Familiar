@@ -122,7 +122,7 @@ def expect_error(fn, text):
 
 
 
-def exercise_dashboard(args, home, guest, keys, url):
+def exercise_dashboard(args, home, guest, keys, url, proxy):
     from playwright.sync_api import expect, sync_playwright
 
     def submit(page, selector, action):
@@ -168,6 +168,13 @@ def exercise_dashboard(args, home, guest, keys, url):
         traveller = home.api("create", Name="Dashboard traveller")["ID"]
         guest.api("create", Name="Dashboard guide")
         home.api("remember", ID=traveller, Text="Private dashboard fixture", Value="private")
+        with tempfile.TemporaryDirectory() as offline_dir:
+            old_home = Device(Path(offline_dir),"Unenrolled home","desktop",home.command)
+            try:
+                old_home.api("join",Invitation=home.api("invite"))
+                home.api("set-home", ID=traveller, Target=old_home.id)
+            finally:
+                old_home.close()
         original = home.api("get", ID=traveller)
         destination.locator("#hub-accept").check()
         submit(destination, "#hub-save", "global-settings")
@@ -179,17 +186,33 @@ def exercise_dashboard(args, home, guest, keys, url):
         expect(owner.locator("#hub-destination")).to_have_value(guest.id)
         owner.locator("#hub-familiar").select_option(traveller)
         owner.locator("#hub-minutes").fill("15")
+        expect_error(lambda: home.api("global-depart", ID=traveller, Target=guest.id), "enroll-home-first")
+        expect_error(lambda: home.api("global-depart", ID=traveller, Target=guest.id, Other=original["Home"]), "temporary travel home")
+        owner.locator("#hub-temporary-home").check()
+        proxy.drop = "depart"
         submit(owner, "#hub-depart", "global-depart")
+        expect(owner.locator("#hub-feedback")).to_contain_text("Awaiting hub confirmation")
+        sync(home)
         assert traveller not in local_ids(home)
         submit(destination, "#hub-sync", "global-sync")
         expect(destination.locator("#hub-guests")).to_contain_text("Dashboard traveller · Visiting")
         expect(destination.locator("#hub-guests")).not_to_contain_text("Private dashboard fixture")
         expect(destination.get_by_role("button", name="Offer virtual keepsake")).to_be_visible()
-        destination.get_by_role("link", name="Interact in habitat").click()
+        destination.locator("#refresh").click()
+        expect(destination.locator(".visiting-card")).to_contain_text("Dashboard traveller")
+        expect(destination.locator(".visiting-card")).to_contain_text("Fixture A")
+        assert destination.locator(".visiting-card .card-destination").count()==0
+        trip = guest.api("status")["Guests"][0]["Guest"]["Trip"]
+        destination.evaluate("localStorage.setItem('familiar-theme','dark')")
+        destination.goto(guest.ep["URL"]+"/?guest="+trip)
+        expect(destination.locator("html")).to_have_attribute("data-theme","dark")
+        assert destination.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        destination.evaluate("localStorage.setItem('familiar-theme','light');applyTheme()")
+        expect(destination.locator("html")).to_have_attribute("data-theme","light")
         expect(destination.locator("#guest-heading")).to_contain_text("Dashboard traveller")
         destination.locator("#embedded-pet").click()
         expect(destination.locator("#guest-controls")).to_be_visible()
-        destination.go_back()
+        destination.goto(guest.ep["URL"]+"/")
         destination.locator("#global-hub > summary").click() if not destination.locator("#global-hub").evaluate("e=>e.open") else None
 
 
@@ -206,6 +229,20 @@ def exercise_dashboard(args, home, guest, keys, url):
         assert returned["Epoch"] > original["Epoch"]
         assert returned["Memories"][:len(original["Memories"])] == original["Memories"]
         assert traveller not in local_ids(guest)
+        assert returned["Home"] == original["Home"]
+        destination.locator("#refresh").click()
+        expect(destination.locator(".visiting-card")).to_have_count(0)
+        destination.goto(guest.ep["URL"]+"/habitat.html?guest="+trip)
+        expect(destination.locator("#guest-unavailable")).to_be_visible()
+        expect(destination.locator("#embedded-pet")).to_be_disabled()
+        owner.goto(home.ep["URL"]+"/?id="+traveller+"&home=1")
+        expect(owner.locator("#permanent-home")).to_contain_text("Unenrolled home")
+        expect(owner.locator("#home-target")).to_have_value(home.id)
+        owner.once("dialog",lambda dialog:dialog.accept())
+        owner.locator("#sethome").click()
+        expect(owner.locator("#permanent-home")).to_contain_text("Online")
+        assert home.api("get",ID=traveller)["Home"]==home.id
+        assert traveller in home.api("status")["Reserved"]
         assert not errors, errors
         browser.close()
     print("Chromium dashboard verified JavaScript loading, enrolment, hosting, directory, departure, recall and durable return.")
@@ -234,7 +271,7 @@ def run(args):
             close.callback(host.close)
         alt.api("join", Invitation=home.api("invite"))
         if args.dashboard:
-            exercise_dashboard(args, home, guest, keys, url)
+            exercise_dashboard(args, home, guest, keys, url, proxy)
             enroll = ((alt, "owner_a"),)
         else:
             enroll = ((home, "owner_a"), (alt, "owner_a"), (guest, "owner_b"))

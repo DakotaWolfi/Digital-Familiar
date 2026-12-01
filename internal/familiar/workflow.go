@@ -539,13 +539,40 @@ func (h *Host) onResident(ctx context.Context, c Command) (any, error) {
 		if _, e := h.resolve(ctx, c.Target); e != nil {
 			return nil, e
 		}
-		if c.Reserve {
-			if e := h.slot(ctx, c.Target, c.ID, true); e != nil {
+		if h.revokedPeer(c.Target) || h.routes.contact(c.Target).Conflict {
+			return nil, errors.New("the selected home is retired or has a conflicting identity")
+		}
+		if c.Reserve && c.Target == h.ID {
+			hw := h.Probe.get()
+			if e := h.DB.update(func(d *Durable) error {
+				v, ok := d.Residents[c.ID]
+				if !ok {
+					return errAbsent
+				}
+				if _, exists := d.Reservations[c.ID]; !exists {
+					if e := capacity(d, hw, c.ID); e != nil {
+						return e
+					}
+					d.Reservations[c.ID] = realm(d)
+				}
+				v.Home = h.ID
+				if !stateFits(d.Config, v) {
+					return errors.New("state quota reached")
+				}
+				d.Residents[c.ID] = v
+				return nil
+			}); e != nil {
 				return nil, e
 			}
-		}
-		if e := h.withFamiliar(c.ID, func(v *Familiar) error { v.Home = c.Target; return nil }); e != nil {
-			return nil, e
+		} else {
+			if c.Reserve {
+				if e := h.slot(ctx, c.Target, c.ID, true); e != nil {
+					return nil, e
+				}
+			}
+			if e := h.withFamiliar(c.ID, func(v *Familiar) error { v.Home = c.Target; return nil }); e != nil {
+				return nil, e
+			}
 		}
 		if f.Home != "" && f.Home != c.Target && !h.revokedPeer(f.Home) {
 			if e := h.slot(ctx, f.Home, c.ID, false); e != nil {

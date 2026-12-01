@@ -67,3 +67,10 @@ A lease-backed visitor can appear beside residents in the Windows desktop compan
 The local owner sets hospitality as a household policy. A resident owner can choose to invite a visitor based on its personality and relationship. Explicit house privacy and capacity take precedence. Revoking a grant ends access. Guests can use permitted shared toys, but only unowned, unreserved portable objects can be collected. Exchanges require an offer and acceptance. A confirmed transfer keeps the same virtual object ID. The destination journals pending items, and the owner host applies the visit checkpoint when it retrieves its resident. Retention and quotas limit what a visit carries. If an ownership receipt is uncertain, the item remains pending until it can be reconciled.
 
 HTTP 429 records the next retry time and does not create a replacement trip. A visit with an uncertain departure reply appears in local travel journals. The dashboard reports confirmation separately from subsequent refreshes. If no eligible hosts appear, check the destination’s heartbeat, hosting setting, capacity and household permissions. The directory cannot reveal private destinations. The familiar’s designated home must be enrolled with its own household before departure.
+
+
+## Familiar home
+
+Open a resident’s inspector and expand **Familiar home** to see its permanent home, current host, and Travel Hub enrollment. Select a reachable trusted host and explicitly confirm **Set and reserve home** to change the permanent assignment. If the previous host is offline, its old reservation is retained and can be released when it reconnects.
+
+For a single visit from an enrolled current host, choose **Use this host as the temporary return home for this visit**. The trip uses that already-enrolled host for return and recall, including waiting in hub custody if it goes offline. The familiar’s permanent home stays in its encrypted checkpoint. Upgrade the receiving or recovery host to v0.4.8.1 before retrieving a temporary-home trip. Earlier builds reject a mismatch between the permanent home in the checkpoint and the trip’s return address.

@@ -1,7 +1,7 @@
 name: Verify and package Familiar
 on:
   push:
-    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047, feature/global-travel-hotfix-v0471, feature/android-https-hotfix-v0472, feature/world-without-borders-v048]
+    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047, feature/global-travel-hotfix-v0471, feature/android-https-hotfix-v0472, feature/world-without-borders-v048, feature/visitor-polish-v0481]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -51,13 +51,13 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./habitat-base.exe ./familiar-demo.exe same
       - run: python scripts/legacy-fixture.py travel-v047.exe 0.4.7
       - run: python scripts/upgrade-smoke.py ./travel-v047.exe ./familiar-demo.exe same
-      - run: python scripts/legacy-fixture.py hotfix-v0472.exe 0.4.7.2
-      - run: python scripts/upgrade-smoke.py ./hotfix-v0472.exe ./familiar-demo.exe same
+      - run: python scripts/legacy-fixture.py warm-base.exe 0.4.8
+      - run: python scripts/upgrade-smoke.py ./warm-base.exe ./familiar-demo.exe same
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery
         run: |
-          python scripts/update-handoff-smoke.py ./hotfix-v0472.exe ./familiar-demo.exe
+          python scripts/update-handoff-smoke.py ./warm-base.exe ./familiar-demo.exe
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -70,7 +70,7 @@ jobs:
           $env:FAMILIAR_GUI_TEST_EXE = (Resolve-Path dist/Familiar.exe).Path
           go test -v -count=1 -run TestNativeDesktop ./internal/front
       - if: runner.os == 'Windows'
-        run: python scripts/windows-upgrade-smoke.py ./hotfix-v0472.exe dist
+        run: python scripts/windows-upgrade-smoke.py ./warm-base.exe dist
       - if: runner.os == 'Linux'
         name: Check touch and owner controls at PT35 and phone sizes
         run: |
@@ -132,8 +132,8 @@ jobs:
           python3 scripts/upgrade-smoke.py ./legacy-fixture ./familiar-demo
           python3 scripts/legacy-fixture.py travel-v047 0.4.7
           python3 scripts/upgrade-smoke.py ./travel-v047 ./familiar-demo same
-          python3 scripts/legacy-fixture.py hotfix-v0472 0.4.7.2
-          python3 scripts/upgrade-smoke.py ./hotfix-v0472 ./familiar-demo same
+          python3 scripts/legacy-fixture.py warm-base 0.4.8
+          python3 scripts/upgrade-smoke.py ./warm-base ./familiar-demo same
           python3 scripts/demo.py --binary ./familiar-demo
           python3 scripts/demo.py --binary ./familiar-demo --faults
   android:
@@ -195,7 +195,7 @@ jobs:
             apk=dist/Familiar-android.apk
             if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
             badging=$("$bt/aapt2" dump badging "$apk")
-            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='15' versionName='$(cat VERSION)'" <<< "$badging"
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='16' versionName='$(cat VERSION)'" <<< "$badging"
             actual=$("$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}')
             test "$actual" = "$expected"
           done
@@ -264,13 +264,13 @@ jobs:
             keytool -genkeypair -keystore "$FAMILIAR_KEYSTORE" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable in-place test"
             export FAMILIAR_KEYPASS=android FAMILIAR_KEY_ALIAS=androiddebugkey
           fi
-          previous="$RUNNER_TEMP/android-v0472-source"
+          previous="$RUNNER_TEMP/android-v048-source"
           mkdir -p "$previous"
-          git fetch --depth 1 origin tag v0.4.7.2
-          git archive v0.4.7.2 | tar -x -C "$previous"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-14" "$previous/scripts/build-android.sh"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-15" scripts/build-android.sh
-          for code in 14 15; do
+          git fetch --depth 1 origin tag v0.4.8
+          git archive v0.4.8 | tar -x -C "$previous"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-15" "$previous/scripts/build-android.sh"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-16" scripts/build-android.sh
+          for code in 15 16; do
             manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
             grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
           done
@@ -278,7 +278,7 @@ jobs:
         run: |
           portal="$RUNNER_TEMP/visitor-portal"
           git init -q "$portal"
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git c13060c1743f484bf44c2e67c9a0a22901c56299
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 281574e9f8d53b9665ebd93eec4f450abdc91e1f
           git -C "$portal" checkout -q --detach FETCH_HEAD
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
@@ -287,7 +287,7 @@ jobs:
           api-level: 35
           arch: x86_64
           script: |
-            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-14/Familiar-android.apk" "$RUNNER_TEMP/in-place-15/Familiar-android.apk"
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-15/Familiar-android.apk" "$RUNNER_TEMP/in-place-16/Familiar-android.apk"
             adb uninstall ch.collarpet.familiar.living
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
             python3 scripts/android-https-smoke.py dist/debug/Familiar-android.apk
@@ -318,7 +318,7 @@ jobs:
           portal="$RUNNER_TEMP/travel-portal"
           mkdir "$portal"
           git -C "$portal" init -q
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git c13060c1743f484bf44c2e67c9a0a22901c56299
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 281574e9f8d53b9665ebd93eec4f450abdc91e1f
           git -C "$portal" checkout -q --detach FETCH_HEAD
           go build -tags familiar_demo -o "$RUNNER_TEMP/familiar-hub-smoke" ./cmd/familiar
           python3 -m pip install playwright==1.62.0
