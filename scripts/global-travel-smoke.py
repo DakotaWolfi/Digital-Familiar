@@ -141,6 +141,53 @@ def expect_error(fn, text):
         raise AssertionError("expected an actionable failure")
 
 
+def exercise_dashboard_connections(page, host, proxy):
+    from playwright.sync_api import expect
+
+    sync(host)
+    portal_status = page.locator("#hub-status")
+    local_status = page.locator("#hub-local-status")
+    heartbeat = page.locator("#hub-admission")
+    # Leave focus in an input. Status updates must continue while editing.
+    address = page.locator("#hub-url")
+    address.focus()
+    expect(portal_status).to_contain_text("Travel Hub connection confirmed", timeout=10000)
+    expect(heartbeat).to_contain_text("Last published heartbeat")
+    assert host.api("global-status")["LastSync"]
+
+    heartbeat_before = heartbeat.inner_text()
+    proxy.offline = True
+    try:
+        expect_error(lambda: sync(host), "Travel Hub HTTPS connection failed")
+        expect(portal_status).to_contain_text("Showing last known trip status", timeout=10000)
+        expect(local_status).to_be_hidden()
+        expect(heartbeat).to_have_text(heartbeat_before)
+        expect(portal_status).to_contain_text("Next automatic sync", timeout=10000)
+    finally:
+        proxy.offline = False
+    expect(portal_status).to_contain_text("Travel Hub connection confirmed", timeout=23000)
+    expect(portal_status).not_to_contain_text("Showing last known trip status")
+    expect(address).to_be_focused()
+
+    saved_settings = host.api("global-status")
+    before = host.ep.copy()
+    host.stop()
+    page.locator("#hub-test").click()
+    expect(page.locator("#hub-test-result")).to_contain_text("local Familiar runtime could not be reached")
+    page.locator("#hub-sync").click()
+    expect(page.locator("#hub-feedback")).to_contain_text("local Familiar runtime could not be reached")
+    expect(local_status).to_contain_text("Read local Travel Hub status")
+    expect(portal_status).to_contain_text("Live Travel Hub connectivity is unknown")
+    expect(heartbeat).to_contain_text("Last published heartbeat")
+    host.start()
+    assert host.ep == before
+    expect(local_status).to_be_hidden(timeout=12000)
+    expect(portal_status).to_contain_text("Travel Hub connection confirmed", timeout=24000)
+    assert page.url == before["URL"] + "/"
+    recovered = host.api("global-status")
+    assert all(recovered[key] == saved_settings[key] for key in ("Household", "Accepting", "Automatic"))
+    print("Chromium verified distinct portal and local API failures, historical heartbeat, and automatic recovery in the same tab.")
+
 
 def exercise_dashboard(args, home, guest, keys, url, proxy):
     from playwright.sync_api import expect, sync_playwright
@@ -185,6 +232,7 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
             pages.append(page)
 
         owner, destination = pages
+        exercise_dashboard_connections(owner, home, proxy)
         traveller = home.api("create", Name="Dashboard traveller")["ID"]
         guide = guest.api("create", Name="Dashboard guide")["ID"]
         quiet_world(guest)

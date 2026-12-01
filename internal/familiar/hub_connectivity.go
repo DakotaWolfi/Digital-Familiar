@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"runtime"
 	"syscall"
+	"time"
 )
 
 type HubConnection struct {
@@ -20,6 +21,41 @@ type HubConnection struct {
 	Message  string
 	HTTP     int
 	Protocol int
+}
+
+const hubStatusFreshFor = 45 * time.Second
+const hubDirectoryFreshFor = 80 * time.Second
+
+func (h *Host) recordHubOperation(operation string, start time.Time, err error) {
+	h.globalViewMu.Lock()
+	defer h.globalViewMu.Unlock()
+	s := &h.globalView
+	if s.Operations == nil {
+		s.Operations = make(map[string]HubOperationStatus)
+	}
+	report := s.Operations[operation]
+	report.LastAttempt = start.Unix()
+	report.Category, report.Message, report.HTTP = "", "", 0
+	if err == nil {
+		report.LastSuccess, report.HTTP = time.Now().Unix(), http.StatusOK
+	} else {
+		problem := hubProblem(err)
+		report.Category, report.Message, report.HTTP = problem.Category, problem.Message, problem.HTTP
+	}
+	s.Operations[operation] = report
+	if operation == "sync" {
+		s.Syncing = false
+		s.Failure = report.Message
+		s.LastSync = report.LastSuccess
+	}
+	if operation == "sync" || operation == "enroll" || contains([]string{"request-rejected", "reconciliation", "cancelled"}, report.Category) {
+		return
+	}
+	s.Connection = report.Category
+	h.globalConnectionAt = time.Now()
+	if err == nil {
+		s.Connection = "connected"
+	}
 }
 
 // Neither transport errors, which can include a URL, nor server response bodies

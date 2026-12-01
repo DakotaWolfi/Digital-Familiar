@@ -113,16 +113,26 @@ type HubJournal struct{ ID, Name, Phase string }
 type HubStatus struct {
 	URL, Household, Failure string
 	Accepting, Automatic    bool
-	LastContact             int64
+	Connection              string
+	LastContact, LastSync   int64
+	StatusFresh, Syncing    bool
 	Pending                 int
 	Owned, Guests           []HubTrip
 	Destinations            []HubDestination
 	GuestActivities         map[string]string
 	Journals                []HubJournal
 	Admission               HubAdmission
-	RetryAt                 int64
+	RetryAt, NextSyncAt     int64
 	DirectoryChecked        bool
+	DirectoryAt             int64
+	DirectoryFresh          bool
 	EnrolledHomes           []string
+	Operations              map[string]HubOperationStatus
+}
+type HubOperationStatus struct {
+	LastAttempt, LastSuccess int64
+	Category, Message        string
+	HTTP                     int
 }
 type HubAdmission struct {
 	Accepting      bool
@@ -201,13 +211,54 @@ func hubRetryAfter(header string, current time.Time) time.Duration {
 	return 15 * time.Second
 }
 
-func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation string, values map[string]any, out any) error {
+type hubConnectionError struct{ HubConnection }
+
+func (e hubConnectionError) Error() string { return e.Message }
+
+func hubResponseError(category, message string) error {
+	return hubConnectionError{HubConnection{Category: category, Message: message}}
+}
+
+func hubProblem(err error) HubConnection {
+	var connection hubConnectionError
+	var rate hubRateLimited
+	var operation hubOperationError
+	switch {
+	case errors.As(err, &connection):
+		return connection.HubConnection
+	case errors.As(err, &rate):
+		return HubConnection{Category: "rate-limit", Message: rate.Error(), HTTP: http.StatusTooManyRequests}
+	case errors.As(err, &operation):
+		category, message := "request-rejected", operation.Error()
+		switch {
+		case operation.Code == http.StatusUnauthorized || contains([]string{"host-authentication-required", "owner-authentication-required", "authentication-required"}, operation.Reason):
+			category, message = "authentication", operation.Error()+" Check the enrollment with the household owner."
+		case operation.Code >= 500:
+			category, message = "api-unavailable", operation.Error()+" The hub will be checked again automatically."
+		case operation.Reason == "protocol-mismatch":
+			category, message = "protocol", operation.Error()+" Check the runtime and portal versions."
+		case operation.Code >= 300 && operation.Code < 400:
+			category, message = "redirect", operation.Error()+" Enter the final HTTPS portal address."
+		case operation.Code == http.StatusForbidden && operation.Reason == "":
+			category, message = "access-denied", operation.Error()+" Check the portal address and access with the household owner."
+		case operation.Reason == "":
+			category, message = "api", operation.Error()+" Check the HTTPS portal address and try the connection test."
+		}
+		return HubConnection{Category: category, Message: message, HTTP: operation.Code}
+	default:
+		return HubConnection{Category: "reconciliation", Message: "Travel reconciliation needs attention. Check the operation details and local journals."}
+	}
+}
+
+func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation string, values map[string]any, out any) (err error) {
 	if link.URL == "" || !hubIdentifier(token, 64) {
 		return errors.New("enroll this host in the travel hub")
 	}
 	if retry := time.Unix(0, h.globalRetryUntil.Load()); time.Now().Before(retry) {
 		return hubRateLimited{retry}
 	}
+	start := time.Now()
+	defer func() { h.recordHubOperation(operation, start, err) }()
 	payload := map[string]any{"v": globalHubVersion, "op": operation}
 	for k, v := range values {
 		payload[k] = v
@@ -224,7 +275,7 @@ func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation strin
 	req.Header.Set("Content-Type", "application/json")
 	res, err := h.hubClient().Do(req)
 	if err != nil {
-		return errors.New(hubNetworkError(err).Message)
+		return hubConnectionError{hubNetworkError(err)}
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusTooManyRequests {
@@ -248,16 +299,25 @@ func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation strin
 		if reason != "" {
 			return hubOperationError{res.StatusCode, reason}
 		}
-		return errors.New((hubOperationError{Code: res.StatusCode}).Error())
+		return hubConnectionError{hubProblem(hubOperationError{Code: res.StatusCode})}
 	}
 	if !valid {
 		if err != nil {
-			return errors.New(hubNetworkError(err).Message)
+			problem := hubNetworkError(err)
+			problem.HTTP = res.StatusCode
+			return hubConnectionError{problem}
 		}
-		return errors.New("HTTPS works. The server did not return a valid Travel Hub API response.")
+		if reply.Version != 0 && reply.Version != globalHubVersion {
+			return hubResponseError("protocol", "Travel Hub API protocol is incompatible with this app.")
+		}
+		return hubResponseError("api", "HTTPS works. The server did not return a valid Travel Hub API response.")
 	}
-	if out != nil && json.Unmarshal(reply.Data, out) != nil {
-		return errors.New("invalid travel hub response")
+	if len(reply.Data) == 0 || bytes.Equal(reply.Data, []byte("null")) || reply.Error != "" ||
+		out != nil && json.Unmarshal(reply.Data, out) != nil {
+		return hubResponseError("api", "Travel Hub returned an incomplete API response. Check the HTTPS connection and retry.")
+	}
+	if poll, ok := out.(*hubPoll); ok && (poll.Owned == nil || poll.Offers == nil) {
+		return hubResponseError("api", "Travel Hub returned an incomplete trip list. Local travel custody was retained.")
 	}
 	return nil
 }
