@@ -79,18 +79,18 @@ def run(args):
             assert target.id in [d['host'] for d in source.api('global-directory')]
             trip = source.api('global-depart', ID=familiar, Target=target.id, Value='12')['id']
             sync(target)
-            projected = next(g for g in target.api('status')['Guests'] if g['ID'] == trip)
+            projected = next(g for g in target.api('status')['Guests'] if g['Guest']['Trip'] == trip)
             assert projected['Guest']['Familiar'] == familiar
             assert familiar not in local_ids(source) | local_ids(target)
             assert target.api('engage', ID=trip, Value='pet')
             target.api('world', ID=trip, Value='desktop-hold')
             target.api('world', ID=trip, Value='desktop-place', X=440, Y=800)
-            assert next(g for g in target.api('status')['Guests'] if g['ID'] == trip)['Position'] == [440, 800]
+            assert next(g for g in target.api('status')['Guests'] if g['Guest']['Trip'] == trip)['Position'] == [440, 800]
             source.api('global-recall', ID=trip)
             sync(target)
             until('durable visitor return', lambda: (sync(source), familiar in local_ids(source))[1])
             assert familiar not in local_ids(target)
-            assert trip not in [g['ID'] for g in target.api('status').get('Guests', [])]
+            assert trip not in [g['Guest']['Trip'] for g in target.api('status').get('Guests', [])]
         print('Two-way Windows and Android APK visits, petting, pickup, recall and exclusive return passed.')
 
 

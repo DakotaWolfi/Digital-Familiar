@@ -118,6 +118,25 @@ func TestVisitorHospitalityDoesNotGrantPropertyAccess(t *testing.T) {
 		t.Fatal("visitor bypassed invitation or ownership")
 	}
 	require(t, action("invite", p.ID))
+	require(t, h.DB.update(func(d *Durable) error {
+		q := d.Projects[p.ID]
+		cfg := houseSettings(q)
+		cfg.Visitors = "owner"
+		q.House = &cfg
+		d.Projects[p.ID] = q
+		return nil
+	}))
+	if action("enter", p.ID) == nil {
+		t.Fatal("invitation overrode owners-only privacy")
+	}
+	require(t, h.DB.update(func(d *Durable) error {
+		q := d.Projects[p.ID]
+		cfg := houseSettings(q)
+		cfg.Visitors = "friends"
+		q.House = &cfg
+		d.Projects[p.ID] = q
+		return nil
+	}))
 	require(t, action("enter", p.ID))
 	if h.Summary().Guests[0].Scene.Inside != p.ID {
 		t.Fatal("invited visitor did not enter")

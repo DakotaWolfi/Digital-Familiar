@@ -226,12 +226,30 @@ func (h *Host) publishHub(ctx context.Context, link hubLink, offline bool) error
 	default:
 		admission.Accepting = true
 	}
+	var result struct {
+		Admission *HubAdmission `json:"admission"`
+	}
 	err := h.hubPost(ctx, link, link.Token, "publish", map[string]any{
 		"label": s.Host.Name, "free": min(64, s.Available+visits),
 		"accepting": link.Accepting && !s.Draining && s.AdmissionIssue == "", "offline": offline || s.Draining,
 		"saved_accepting": link.Accepting, "admission_reason": admission.Reason,
-	}, nil)
+	}, &result)
 	if err == nil {
+		if result.Admission != nil {
+			admission.Accepting = result.Admission.Accepting
+			admission.Free = min(admission.Free, max(0, result.Admission.Free))
+			if admission.Reason == "" {
+				// Only locally defined reason text is displayed. The response has a stable code.
+				switch result.Admission.Reason {
+				case "household-private":
+					admission.Reason = "The portal household does not admit foreign visitors."
+				case "household-full":
+					admission.Reason = "The portal household has no guest slots free."
+				case "host-full":
+					admission.Reason = "No guest slots are currently free."
+				}
+			}
+		}
 		h.globalViewMu.Lock()
 		h.globalView.Admission = admission
 		h.globalViewMu.Unlock()

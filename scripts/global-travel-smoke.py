@@ -267,7 +267,7 @@ def run(args):
         assert "Private checkpoint detail" not in json.dumps(guest_status)
         assert "Private checkpoint detail" not in (guest.path/"host.json").read_text()
         projected = guest.api("status")["Guests"][0]
-        assert projected["ID"] == trip and projected["Guest"]["Familiar"] == first
+        assert projected["Guest"]["Trip"] == trip and projected["Guest"]["Familiar"] == first
         assert guest.api("engage", ID=trip, Value="pet")
         guest.api("world", ID=trip, Value="desktop-hold")
         guest.api("world", ID=trip, Value="desktop-place", X=400, Y=780)
@@ -290,7 +290,7 @@ def run(args):
         proxy.limit = "publish"
         expect_error(lambda: guest.api("global-sync"), "HTTP 429")
         expect_error(lambda: guest.api("global-sync"), "HTTP 429")
-        assert proxy.limited == 1 and guest.api("status")["Guests"][0]["ID"] == trip
+        assert proxy.limited == 1 and guest.api("status")["Guests"][0]["Guest"]["Trip"] == trip
         time.sleep(2.1)
 
         guest.api("global-gesture", ID=trip, Other=guide, Value="souvenir")

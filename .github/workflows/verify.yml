@@ -272,7 +272,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends php-cli php-mysql
           portal="$RUNNER_TEMP/visitor-portal"
           git init -q "$portal"
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 2e1daf4392b5da896284a5b0ff1d91aac66d4d82
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git b95997159d5dea36f8e6579961e89d7235449fb2
           git -C "$portal" checkout -q --detach FETCH_HEAD
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
@@ -312,7 +312,7 @@ jobs:
           portal="$RUNNER_TEMP/travel-portal"
           mkdir "$portal"
           git -C "$portal" init -q
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 2e1daf4392b5da896284a5b0ff1d91aac66d4d82
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git b95997159d5dea36f8e6579961e89d7235449fb2
           git -C "$portal" checkout -q --detach FETCH_HEAD
           go build -tags familiar_demo -o "$RUNNER_TEMP/familiar-hub-smoke" ./cmd/familiar
           python3 -m pip install playwright==1.62.0

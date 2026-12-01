@@ -25,7 +25,8 @@ def api(op,**kw):
         headers={"Authorization":"Bearer "+endpoint["Token"],"Content-Type":"application/json"})
     with urllib.request.urlopen(request,timeout=15) as response:return json.load(response)["Data"]
 def dashboard(fid=''):
-    webbrowser.open(endpoint["URL"]+"/?id="+fid+"#key="+endpoint["Token"])
+    page="/habitat.html?guest="+fid[6:] if fid.startswith('guest-') else "/?id="+fid
+    webbrowser.open(endpoint["URL"]+page+"#key="+endpoint["Token"])
 
 root=tk.Tk();root.title("Digital Familiar");root.geometry("380x235")
 frame=ttk.Frame(root,padding=12);frame.pack(fill="both",expand=True)
@@ -143,8 +144,11 @@ def sync():
         pets[f["ID"]]=[win,float(pos),label,rng,pos,0,None,True,exterior]
 def animate():
     now=time.monotonic();fps=max(1,settings["fps"].get());width=max(1,root.winfo_screenwidth()-64)
-    for fid,p in pets.items():
+    for fid,p in list(pets.items()):
         f=next((v for v in residents if v["ID"]==fid),None)
+        if f and f.get("Guest") and f["Guest"]["LeaseAt"]<=time.time()*1000:
+            pets.pop(fid)[0].destroy()
+            continue
         if not f:continue
         height=max(0,root.winfo_screenheight()-88)
         exterior=p[8]

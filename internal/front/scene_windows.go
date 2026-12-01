@@ -73,7 +73,7 @@ func (d *desk) petMenu(p *companion) {
 }
 func (d *desk) inspectCompanion(f familiar.Resident) {
 	if f.Guest != nil {
-		d.webPage("", "guest="+f.ID)
+		d.webPage("", "guest="+f.Guest.Trip)
 		return
 	}
 	d.web(f.ID)

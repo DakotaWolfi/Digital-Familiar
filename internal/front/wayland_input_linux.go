@@ -16,6 +16,7 @@ type overlayMenu struct {
 	here    spot
 	box     image.Rectangle
 	expires time.Time
+	labels  []string
 }
 
 var menuActions = []string{"Pet", "Call here", "Offer cookie", "Offer toy", "Fetch", "Activity", "Rest", "Visit friend", "Help project", "Open details"}
@@ -100,13 +101,18 @@ func (o *overlay) contextMenu() {
 		o.detail("", h.id)
 		return
 	}
-	if _, ok := o.resident(h.id); !ok {
+	resident, ok := o.resident(h.id)
+	if !ok {
 		return
 	}
+	labels := menuActions
+	if resident.Guest != nil {
+		labels = []string{"Pet", "Play", "Talk", "Rest", "Inspect visitor"}
+	}
 	p := o.localCursor()
-	w, height := 114, menuRow*len(menuActions)
+	w, height := 114, menuRow*len(labels)
 	x, y := max(0, min(o.current.width-w, p.X)), max(0, min(o.current.height-height, p.Y))
-	o.menu = &overlayMenu{out: o.current, id: h.id, here: o.cursor, box: image.Rect(x, y, x+w, y+height), expires: time.Now().Add(12 * time.Second)}
+	o.menu = &overlayMenu{out: o.current, id: h.id, here: o.cursor, box: image.Rect(x, y, x+w, y+height), expires: time.Now().Add(12 * time.Second), labels: labels}
 }
 func (o *overlay) press() {
 	if o.menu != nil {
@@ -198,6 +204,15 @@ func (o *overlay) menuAction(m *overlayMenu, slot int) {
 	}
 	id := f.ID
 	engage := familiar.Command{Action: "engage", ID: id}
+	if f.Guest != nil {
+		if slot >= 0 && slot < 4 {
+			engage.Value = []string{"pet", "play", "talk", "rest"}[slot]
+			o.queue(engage)
+		} else if slot == 4 {
+			o.detail(id, "")
+		}
+		return
+	}
 	worldCmd := familiar.Command{Action: "world", ID: id}
 	var ball, house, project familiar.Toy
 	score := -1
@@ -325,7 +340,7 @@ func (p *overlayImage) label(x, y int, text string) {
 func (o *overlay) drawMenu(p *overlayImage) {
 	m := o.menu
 	p.fill(m.box, inkBack)
-	for i, label := range menuActions {
+	for i, label := range m.labels {
 		y := m.box.Min.Y + i*menuRow
 		r := image.Rect(m.box.Min.X+1, y+1, m.box.Max.X-1, y+menuRow-1)
 		if o.current == m.out && o.localCursor().In(r) {

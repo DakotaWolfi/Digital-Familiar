@@ -95,7 +95,8 @@ async function refreshHabitat(){
   choice('embedded-resident',companions().map(f=>[f.ID,f.Name+' · '+tr(f.Guest?'visiting':f.Activity)]));
   choice('guest-resident',(state.Residents||[]).map(f=>[f.ID,f.Name]));
   choice('guest-object',(state.Objects||[]).filter(t=>!t.Structure&&!t.Hidden&&!t.Locked&&t.State==='available').map(t=>[t.ID,t.Name+' · '+(t.OwnerLabel||tr('unowned'))]));
-  if(guestFocus&&companions().some(r=>r.ID===guestFocus)){by('embedded-resident').value=guestFocus;guestFocus=null;}
+  const requested=guestFocus&&companions().find(r=>r.Guest?.Trip===guestFocus);
+  if(requested){by('embedded-resident').value=requested.ID;guestFocus=null;}
   updateGuestControls();
   choice('embedded-building',(state.Objects||[]).filter(t=>t.Building&&!t.Hidden&&t.Progress===100).map(t=>[t.ID,name(t)]));
   const alive=new Set(companions().map(r=>r.ID));for(const id of positions.keys())if(!alive.has(id))positions.delete(id);
@@ -119,9 +120,9 @@ canvas.onpointerdown=e=>{
  if(!selectedGuest()||low)return;
  drag={id:hit.id,start:p,point:p,moved:false};canvas.setPointerCapture(e.pointerId);
 };
-canvas.onpointermove=e=>{if(!drag)return;const p=canvasPoint(e);if(!drag.moved&&Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>8){drag.moved=true;control('world',{Value:'desktop-hold',ID:drag.id}).catch(()=>{});}if(drag.moved){drag.point={x:Math.max(28,Math.min(612,p.x)),y:Math.max(46,Math.min(280,p.y))};paint(false);}};
-canvas.onpointerup=async()=>{if(!drag)return;const d=drag;drag=null;try{if(d.moved)await control('world',{ID:d.id,Value:'desktop-place',X:Math.round((d.point.x-28)*1000/584),Y:Math.round(Math.max(0,Math.min(218,d.point.y-44))*1000/218)});else await interaction('engage','pet');await refreshHabitat();}catch(e){by('guest-detail').textContent=tr(e.message);}};
-canvas.onpointercancel=canvas.onlostpointercapture=()=>{if(drag){control('world',{ID:drag.id,Value:'desktop-cancel'}).catch(()=>{});drag=null;}};
+canvas.onpointermove=e=>{if(!drag)return;const p=canvasPoint(e);if(!drag.moved&&Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>8){drag.moved=true;drag.hold=control('world',{Value:'desktop-hold',ID:drag.id}).catch(()=>{});}if(drag.moved){drag.point={x:Math.max(28,Math.min(612,p.x)),y:Math.max(46,Math.min(280,p.y))};paint(false);}};
+canvas.onpointerup=async()=>{if(!drag)return;const d=drag;drag=null;try{if(d.moved){await d.hold;await control('world',{ID:d.id,Value:'desktop-place',X:Math.round((d.point.x-28)*1000/584),Y:Math.round(Math.max(0,Math.min(218,d.point.y-44))*1000/218)});}else await interaction('engage','pet');await refreshHabitat();}catch(e){by('guest-detail').textContent=tr(e.message);}};
+canvas.onpointercancel=canvas.onlostpointercapture=()=>{if(drag){const d=drag;drag=null;if(d.moved)Promise.resolve(d.hold).then(()=>control('world',{ID:d.id,Value:'desktop-cancel'})).catch(()=>{});}};
 async function interaction(action,value){
  const g=selectedGuest();if(!g)return;
  const object=by('guest-object').value,actor=by('guest-resident').value,building=by('embedded-building').value;

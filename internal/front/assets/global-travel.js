@@ -1,5 +1,5 @@
 'use strict';
-let hubURL='', hubSettingsDirty=false, hubReading=0, hubLocal;
+let hubURL='', hubSettingsDirty=false, hubReading=0, hubLocal, hubHomes;
 const guestFocus=new URLSearchParams(location.search).get('guest');
 function hubSend(Action,fields){return call(Action,fields)}
 function hubOption(sel,value,text){const el=document.createElement('option');el.value=value;el.textContent=text;sel.append(el)}
@@ -19,12 +19,12 @@ async function loadHospitality(){
  $('hub-hospitality').replaceChildren();
  for(const field of Object.keys(hospitalityOptions)){const input=node('input');input.type='checkbox';input.id='hospitality-'+field;input.checked=cfg[field];const label=node('label');label.append(input,document.createTextNode(' '+tr(hospitalityOptions[field])));$('hub-hospitality').append(label);}
 }
-function hubHome(){const f=hubLocal?.Residents?.find(r=>r.ID===$('hub-familiar').value);$('hub-home').textContent=f?tr('Designated home')+' · '+name(f.Home)+'. '+tr('Enroll that host in this household, or explicitly set a different trusted home in familiar settings.'):'';}
+function hubHome(){const f=hubLocal?.Residents?.find(r=>r.ID===$('hub-familiar').value);$('hub-home').textContent=f?tr('Designated home')+' · '+name(f.Home)+'. '+tr(hubHomes?.includes(f.Home)?'Home is enrolled.':'Enroll that host in this household, or explicitly set a different trusted home in familiar settings.'):'';}
 async function refreshHub(){
  const request=++hubReading;
  const [s,localStatus]=await Promise.all([hubSend('global-status'),call('status')]);
  if(request!==hubReading)return;
- hubLocal=localStatus;
+ hubLocal=localStatus;hubHomes=s.EnrolledHomes;
  if(s.URL&&s.URL!==hubURL&&document.activeElement!==$('hub-url')){$('hub-url').value=s.URL;hubURL=s.URL;}
  if(!hubSettingsDirty){$('hub-accept').checked=s.Accepting;$('hub-auto').checked=s.Automatic;}
  const ad=s.Admission||{};
@@ -108,8 +108,9 @@ for(const id of ['hub-accept','hub-auto'])$(id).onchange=()=>{hubSettingsDirty=t
 $('hub-familiar').onchange=hubHome;
 wire('hub-hospitality-save',()=>hubAction('Saving hospitality…',async()=>{const cfg={};for(const field of Object.keys(hospitalityOptions))cfg[field]=$('hospitality-'+field).checked;await hubSend('global-hospitality',{Text:JSON.stringify(cfg)});return 'Visitor hospitality saved.';}));
 wire('hub-save',()=>hubAction('Saving travel settings…',async()=>{
- await hubSend('global-settings',{Value:'both',Reserve:$('hub-accept').checked,Text:String($('hub-auto').checked)});
- hubSettingsDirty=false;await refreshHub();
+ const accepting=$('hub-accept').checked, automatic=$('hub-auto').checked;
+ await hubSend('global-settings',{Value:'both',Reserve:accepting,Text:String(automatic)});
+ if($('hub-accept').checked===accepting&&$('hub-auto').checked===automatic)hubSettingsDirty=false;await refreshHub();
  try{await hubSend('global-sync');await refreshHub();return 'Travel settings saved and published.';}catch(e){return 'Travel settings saved locally. '+e.message;}
 }));
 wire('hub-personal-save',async()=>{

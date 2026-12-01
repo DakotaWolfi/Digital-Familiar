@@ -452,13 +452,19 @@ func (o *overlay) reportOutputs() {
 }
 func (o *overlay) detail(id, house string) {
 	q := url.Values{}
+	page := "/"
 	if id != "" {
-		q.Set("id", id)
+		if f, ok := o.resident(id); ok && f.Guest != nil {
+			q.Set("guest", f.Guest.Trip)
+			page = "/habitat.html"
+		} else {
+			q.Set("id", id)
+		}
 	}
 	if house != "" {
 		q.Set("house", house)
 	}
-	cmd := exec.Command("xdg-open", o.ep.URL+"/?"+q.Encode()+"#key="+url.QueryEscape(o.ep.Token))
+	cmd := exec.Command("xdg-open", o.ep.URL+page+"?"+q.Encode()+"#key="+url.QueryEscape(o.ep.Token))
 	cmd.Stderr = os.Stderr
 	if e := cmd.Start(); e != nil {
 		o.announce(e.Error())
