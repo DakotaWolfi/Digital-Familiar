@@ -102,6 +102,9 @@ try {
 <ul><?php foreach ($view['permissions'] as $v): ?><li><code><?= e($v['origin']) ?></code> · <?= e($v['rule']) ?></li><?php endforeach ?></ul></section>
 <section><h2>Enrolled hosts</h2><ul><?php foreach ($view['hosts'] as $h): ?>
 <li><strong><?= e($h['label']) ?></strong> · <?= $h['revoked']?'Revoked':((int)$h['seen']>$view['now']-80?'Online':'Offline') ?> · <?= e(date_utc($h['seen'])) ?><br><code><?= e($h['id']) ?></code>
+<?php $free=max(0,(int)$h['free_slots']-(int)$h['assigned']);
+$effective=(int)$h['seen']>$view['now']-80 && !$h['revoked'] && $h['accepting'] && $free>0 && $house['visibility']!=='private' && (int)$house['capacity']>count($view['guests']); ?>
+<p>Saved hosting <?= $h['saved']===null?'unknown':($h['saved']?'on':'off') ?> · <?= $effective?'Accepting eligible visitors':'Unavailable for arrivals' ?> · <?= e($free) ?> host slots free · <?= e($h['assigned']) ?> queued or visiting. <?= e($h['reason'] ?? '') ?></p>
 <?php if (!$h['revoked']): ?><form method="post"><?php hidden('revoke') ?><input type="hidden" name="host" value="<?= e($h['id']) ?>"><label><input type="checkbox" required> Confirm revocation</label><button>Revoke host</button></form><?php endif ?>
 </li><?php endforeach ?></ul></section>
 <section><h2>Travellers</h2><?php if (!$view['owned']): ?><p>No trips yet.</p><?php endif ?>

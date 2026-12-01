@@ -35,6 +35,7 @@ PY
 # The fixed test schema name deliberately makes this fail on a reused database.
 "${mysql[@]}" < "$df_temp/fixture.sql"
 "${mysql[@]}" travel_v047 < database/001-travel.sql
+"${mysql[@]}" travel_v047 < database/002-visitor-experiences.sql
 export DF_TRAVEL_CONFIG="$df_temp/fixture.php"
 PHP_CLI_SERVER_WORKERS=3 "$df_php_bin" -S "127.0.0.1:$df_php_port" -t public >"$df_temp/php.log" 2>&1 &
 df_child=$!

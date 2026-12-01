@@ -112,5 +112,5 @@ function rate(PDO $db, array $cfg, string $who, int $limit): void
     query($db,'INSERT INTO rate_windows(id,bucket,attempts) VALUES (?,?,1)
         ON DUPLICATE KEY UPDATE attempts=IF(bucket=VALUES(bucket),attempts+1,1),bucket=VALUES(bucket)',[$id,$bucket]);
     $v = row($db,'SELECT attempts FROM rate_windows WHERE id=?',[$id]);
-    if ((int)$v['attempts'] > $limit) { header('Retry-After: 60'); reject(429, 'rate-limit'); }
+    if ((int)$v['attempts'] > $limit) { header('Retry-After: ' . max(1, ($bucket + 1) * 60 - time())); reject(429, 'rate-limit'); }
 }

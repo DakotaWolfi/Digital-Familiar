@@ -30,3 +30,7 @@ bash tests/local.sh
 ```
 
 Set `DF_MYSQL_PORT` and `DF_PHP_PORT` to match isolated test ports. For the Go integration test, see the application’s Global Travel manual. On Plesk, a real HTTPS certificate, FastCGI authorization forwarding, session storage, PHP/database limits and deployment directory still require owner verification.
+
+## Visitor experiences (v0.4.8)
+
+Back up the full Travel Hub database before deployment, including all new tables once installed. Import `database/002-visitor-experiences.sql` with the migration account. It is additive and can be applied before or after deploying the PHP update. Existing hosting and travel continue before the migration. The portal advertises transferable visitor experiences only when the receipt table exists. Keep both new tables with custody data during backup and restore, and follow the existing recovery-hold procedure.

@@ -78,7 +78,7 @@ def main():
     with urlopen(args.base + "/health.php", timeout=5) as response:
         assert json.load(response)["travel_ready"]
     admin = Portal(args.base)
-    for target in ("/app/hub.php", "/config/config.php", "/database/001-travel.sql", "/.git/config"):
+    for target in ("/app/hub.php", "/config/config.php", "/database/001-travel.sql", "/database/002-visitor-experiences.sql", "/.git/config"):
         try:
             urlopen(args.base + target, timeout=5)
         except HTTPError as err:
@@ -121,7 +121,8 @@ def main():
     assert p.api(ka, "depart", **depart)["revision"] == 1
     assert p.api(ka, "depart", status=409, **(depart | {"id": token_hex(16)}))["error"] == "familiar-already-travelling-or-stale"
     view = p.api(kb, "poll")["offers"][0]
-    assert "familiar" not in view and "source" not in view and "snapshot" not in view
+    assert view["familiar"] == fid and view["experiences"]
+    assert "source" not in view and "snapshot" not in view
     assert p.api(kb, "return-data", status=404, id=id_)["error"] == "unknown-trip"
     assert p.api(kb, "recall", status=404, id=id_)["error"] == "unknown-trip"
     instance = token_hex(16)
@@ -138,6 +139,14 @@ def main():
     assert p.api(kb, "gesture", **gift)["recorded"]
     assert p.api(kb, "gesture", **gift)["recorded"]
     assert p.api(kb, "gesture", status=409, **(gift | {"event_id":token_hex(16)}))["error"] == "guest-interaction-cooldown"
+    found = dict(id=id_, epoch=2, instance=instance, event_id=token_hex(16), kind="collected", item=token_hex(16), type="ball")
+    assert p.api(ka, "experience", status=404, **found)["error"] == "unknown-trip"
+    assert p.api(kb, "experience", status=400, **(found | {"type":"private-memory"}))["error"] == "invalid-guest-event"
+    assert p.api(kb, "experience", **found)["recorded"]
+    assert p.api(kb, "experience", **found)["recorded"]
+    assert p.api(kb, "experience", status=409, **(found | {"event_id":token_hex(16)}))["error"] == "duplicate-visit-item"
+    assert p.api(kb, "experience-status", id=id_, event_id=found["event_id"])["recorded"]
+
 
     p.api(ka, "publish", label="Source", free=0, accepting=False, offline=True)
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -149,6 +158,7 @@ def main():
     web_a.form("recover-at", trip=id_, host=alternate)
     data = p.api(alt_key, "return-data", id=id_)
     assert data["snapshot"] == snapshot and data["events"] == ["shared-play", "souvenir", "rested"]
+    assert data["experiences"] == [{"id":found["event_id"],"kind":"collected","item":found["item"],"type":"ball"}]
     assert p.api(ka, "commit-return", status=409, id=id_, epoch=3)["error"] == "custody-unavailable"
     with ThreadPoolExecutor(max_workers=3) as pool:
         commits = list(pool.map(lambda _: p.api(alt_key, "commit-return", id=id_, epoch=3), range(3)))

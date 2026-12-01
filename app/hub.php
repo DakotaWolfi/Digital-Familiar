@@ -5,6 +5,21 @@ require_once __DIR__ . '/bootstrap.php';
 final class Hub
 {
     private int $now;
+    private array $optionalTables=[];
+
+    private function hasOptionalTable(string $name): bool
+    {
+        if (!array_key_exists($name,$this->optionalTables)) {
+            try {
+                $this->one('SELECT 1 FROM ' . $name . ' LIMIT 0');
+                $this->optionalTables[$name]=true;
+            } catch (PDOException $error) {
+                if ($error->getCode()!=='42S02') { throw $error; }
+                $this->optionalTables[$name]=false;
+            }
+        }
+        return $this->optionalTables[$name];
+    }
     public function __construct(private PDO $db, private array $cfg) {}
 
     private function one(string $sql, array $a=[]): ?array { return row($this->db,$sql,$a); }
@@ -88,7 +103,8 @@ final class Hub
             if (!$host || $host['revoked']) { reject(401,'host-authentication-required'); }
             return match($op) {
                 'publish' => $this->publish($host,$a),
-                'directory' => ['destinations'=>$this->directory($host['household'])],
+                'directory' => $this->directoryView($host['household']),
+                'experience','experience-status' => $this->experience($host,$op,$a),
                 'poll' => $this->poll($host),
                 'depart' => $this->depart($host,$a),
                 'cancel' => $this->cancel($host,$a),
@@ -155,7 +171,19 @@ final class Hub
         $online=($a['offline'] ?? null)===true ? 0 : $this->now;
         $this->write('UPDATE hosts SET seen=?,accepting=?,free_slots=?,label=? WHERE id=?',
             [$online,(int)($online>0 && $a['accepting']),$online>0 ? $free : 0,$title,$host['id']]);
+        $saved=($a['saved_accepting'] ?? $a['accepting'])===true;
+        $reported=$a['admission_reason'] ?? '';
+        $reason=is_string($reported) ? substr(preg_replace('/[^a-zA-Z0-9 .,_-]/',' ',$reported),0,160) : '';
+        if ($this->hasOptionalTable('host_admission')) {
+            $this->write('INSERT INTO host_admission(host,saved,reason) VALUES(?,?,?) ON DUPLICATE KEY UPDATE saved=VALUES(saved),reason=VALUES(reason)',
+                [$host['id'],(int)$saved,$reason]);
+        }
         return ['now'=>$this->now];
+    }
+    private function directoryView(string $owner): array
+    {
+        $homes=$this->all('SELECT id FROM hosts WHERE household=? AND revoked=0 ORDER BY id',[$owner]);
+        return ['destinations'=>$this->directory($owner),'homes'=>array_column($homes,'id')];
     }
     private function admits(array $dest,string $origin): bool
     {
@@ -199,6 +227,10 @@ final class Hub
             $guestPolicy=$this->one('SELECT social,souvenirs FROM households WHERE id=?',[$t['destination_household']]);
             $view['social']=(bool)($guestPolicy['social'] ?? false);
             $view['souvenirs']=(bool)($guestPolicy['souvenirs'] ?? false);
+            if ($view['social'] && $t['ack_at']===null && $this->hasOptionalTable('visitor_receipts')) {
+                $view['familiar']=$t['familiar'];
+                $view['experiences']=true;
+            }
         }
         if ($owner) {
             $view+=['familiar'=>$t['familiar'],'source'=>$t['source'],'home'=>$t['home'],
@@ -321,7 +353,11 @@ final class Hub
             reject(403,'guest-social-disabled');
         }
         $events=$trip['checkpoint']!==null ? $this->unseal($trip['checkpoint']) : [];
-        if (count($events)<($gesture ? 36 : 30) && ($events[count($events)-1] ?? '')!==$event) { $events[]=$event; }
+        if (count(array_filter($events,'is_string'))<($gesture ? 36 : 30) && ($events[count($events)-1] ?? '')!==$event) { $events[]=$event; }
+        return $this->sealEvents($events);
+    }
+    private function sealEvents(array $events): string
+    {
         $nonce=random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         return base64_encode($nonce.sodium_crypto_secretbox(js($events),$nonce,hex2bin($this->cfg['encryption_key'])));
     }
@@ -346,7 +382,7 @@ final class Hub
         if ($last && $last['action']===$kind) {
             return ['recorded'=>true,'revision'=>(int)$t['revision']];
         }
-        if ($t['state']!=='visiting' || $t['recall'] || $t['instance']!==$instance ||
+        if ($t['state']!=='visiting' || $t['recall'] || (int)$t['lease']<=$this->now || $t['instance']!==$instance ||
             (int)$t['epoch']!==integer($a['epoch'] ?? null,1,9007199254740000)) { reject(409,'lease-fenced'); }
         $policy=$this->one('SELECT social,souvenirs FROM households WHERE id=?',[$t['destination_household']]);
         if (!$policy[$kind==='souvenir'?'souvenirs':'social']) { reject(403,'guest-interaction-disabled'); }
@@ -358,6 +394,51 @@ final class Hub
         $this->write('INSERT INTO gestures(trip,id,action,stamp) VALUES(?,?,?,?)',[$t['id'],$event,$kind,$this->now]);
         $this->write('UPDATE trips SET checkpoint=?,last_sync=?,revision=revision+1 WHERE id=?',[$checkpoint,$this->now,$t['id']]);
         return ['recorded'=>true,'revision'=>(int)$t['revision']+1];
+    }
+
+    private function experience(array $host,string $op,array $a): array
+    {
+        $trip=$this->trip($a);
+        if ($trip['destination']!==$host['id']) { reject(404,'unknown-trip'); }
+        $id=ident($a['event_id'] ?? null,32);
+        if (!$this->hasOptionalTable('visitor_receipts')) { reject(503,'schema-required'); }
+        if ($this->one('SELECT id FROM visitor_receipts WHERE trip=? AND id=?',[$trip['id'],$id])) {
+            return ['recorded'=>true,'final'=>true];
+        }
+        $lease=$trip['state']==='visiting' && !$trip['recall'] && (int)$trip['lease']>$this->now;
+        if ($op==='experience-status') { return ['recorded'=>false,'final'=>!$lease]; }
+        if (!$lease || $trip['instance']!==ident($a['instance'] ?? null,32) ||
+            (int)$trip['epoch']!==integer($a['epoch'] ?? null,1,9007199254740000)) { reject(409,'lease-fenced'); }
+        $kind=$a['kind'] ?? '';
+        if (!in_array($kind,['met','played','hosted','collected','gift','gift-out','maintained'],true)) { reject(400,'invalid-guest-event'); }
+        $policy=$this->one('SELECT social,souvenirs FROM households WHERE id=?',[$trip['destination_household']]);
+        if (!$policy['social'] || in_array($kind,['gift','gift-out'],true) && !$policy['souvenirs']) { reject(403,'guest-interaction-disabled'); }
+        $entry=['id'=>$id,'kind'=>$kind];
+        if (in_array($kind,['met','played','hosted','gift','gift-out'],true)) { $entry['peer']=ident($a['peer'] ?? null,32); }
+        if (in_array($kind,['collected','gift','gift-out'],true)) {
+            $entry['item']=ident($a['item'] ?? null,32);
+            $type=$a['type'] ?? '';
+            if (!in_array($type,['ball','toy','puzzle','ornament','component','wood','cloth','metal','wire','paper','crystal'],true)) { reject(400,'invalid-guest-event'); }
+            $entry['type']=$type;
+        }
+        $events=$trip['checkpoint']!==null ? $this->unseal($trip['checkpoint']) : [];
+        $structured=array_filter($events,'is_array');
+        $items=0;
+        $owned=false;
+        foreach ($structured as $previous) {
+            if (isset($previous['item']) && $previous['kind']!=='gift-out') { $items++; }
+            if (isset($entry['item']) && $entry['item']===($previous['item'] ?? '')) {
+                if ($kind!=='gift-out') { reject(409,'duplicate-visit-item'); }
+                $owned=$previous['kind']!=='gift-out' && $entry['type']===$previous['type'];
+            }
+        }
+        if ($kind==='gift-out' && !$owned) { reject(409,'guest-item-unavailable'); }
+        if (count($structured)>=16 || isset($entry['item']) && $kind!=='gift-out' && $items>=4) { reject(409,'visit-journal-full'); }
+        $events[]=$entry;
+        $this->write('INSERT INTO visitor_receipts(trip,id) VALUES(?,?)',[$trip['id'],$id]);
+        $this->write('UPDATE trips SET checkpoint=?,last_sync=?,revision=revision+1 WHERE id=?',
+            [$this->sealEvents($events),$this->now,$trip['id']]);
+        return ['recorded'=>true,'final'=>true];
     }
 
     private function leaseView(array $t): array
@@ -405,8 +486,10 @@ final class Hub
     private function returnData(array $h,array $a): array
     {
         $t=$this->retrieval($h,$a);
+        $events=$t['checkpoint']===null ? [] : $this->unseal($t['checkpoint']);
         return $this->safeTrip($t,true)+['snapshot'=>$t['secret'],
-            'events'=>$t['checkpoint']===null ? [] : $this->unseal($t['checkpoint'])];
+            'events'=>array_values(array_filter($events,'is_string')),
+            'experiences'=>array_values(array_filter($events,'is_array'))];
     }
     private function commitReturn(array $h,array $a): array
     {
@@ -510,7 +593,12 @@ final class Hub
                     reject(400,'invalid-action');
             }
             if ($op!=='') { $o=$this->one('SELECT id,label,visibility,capacity,minutes,social,souvenirs FROM households WHERE id=?',[$id]); }
-            $h=$this->all('SELECT id,label,seen,accepting,revoked FROM hosts WHERE household=? ORDER BY label',[$id]);
+            $withAdmission=$this->hasOptionalTable('host_admission');
+            $admission=$withAdmission ? 'a.saved,a.reason' : 'NULL AS saved,NULL AS reason';
+            $join=$withAdmission ? 'LEFT JOIN host_admission a ON a.host=h.id' : '';
+            $h=$this->all("SELECT h.id,h.label,h.seen,h.accepting,h.free_slots,h.revoked,$admission,
+                (SELECT COUNT(*) FROM trips t WHERE t.destination=h.id AND t.state IN ('queued','visiting')) AS assigned
+                FROM hosts h $join WHERE h.household=? ORDER BY h.label",[$id]);
             $owned=$this->all('SELECT * FROM trips WHERE owner=? ORDER BY state=\'done\',last_sync DESC LIMIT 80',[$id]);
             $guests=$this->all("SELECT * FROM trips WHERE destination_household=? AND state IN ('queued','visiting') ORDER BY last_sync DESC LIMIT 48",[$id]);
             return ['owner'=>$o,'hosts'=>$h,'owned'=>array_map(fn($t)=>$this->safeTrip($t,true),$owned),
