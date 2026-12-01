@@ -69,7 +69,7 @@ def run(args):
         os.environ['WINEPREFIX'] = str(folder / 'wine')
         cleanup.callback(subprocess.run, ['wineserver', '-k'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         windows_cert = 'Z:' + str(cert).replace('/', '\\')
-        subprocess.run([args.wine, str(args.windows_root.resolve()), windows_cert], check=True)
+        subprocess.run([args.wine, str(args.windows_root.resolve()), windows_cert], check=True, timeout=70)
 
         pc = Device(folder, 'Windows visitor habitat', 'desktop', [args.wine, str(args.windows.resolve())])
         cleanup.callback(pc.close)

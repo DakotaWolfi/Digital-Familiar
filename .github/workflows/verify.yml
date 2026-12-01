@@ -209,11 +209,18 @@ jobs:
             dist/Familiar-android.apk
             dist/Familiar-android-side-by-side.apk
             dist/android-signer.txt
-      - name: Prepare interoperability fixtures
+      - name: Install Android fixture tooling
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends wine wine64 xvfb xauth
-          xvfb-run -a wine cmd.exe /c ver
+          options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          sudo apt-get "${options[@]}" update -q
+          sudo apt-get "${options[@]}" install -y --no-install-recommends wine wine64 xvfb xauth php-cli php-mysql
+      - name: Initialize Windows emulation
+        timeout-minutes: 2
+        run: timeout -k 10s 75s xvfb-run -a wine cmd.exe /c ver
+      - name: Build interoperability fixtures
+        timeout-minutes: 5
+        run: |
           go build -o dist/familiar ./cmd/familiar
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/familiar-cli.exe ./cmd/familiar
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/fixture-root.exe" ./scripts/fixtures/windows-root.go
@@ -270,7 +277,6 @@ jobs:
           done
       - name: Prepare the disposable visitor portal
         run: |
-          sudo apt-get install -y --no-install-recommends php-cli php-mysql
           portal="$RUNNER_TEMP/visitor-portal"
           git init -q "$portal"
           git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git b95997159d5dea36f8e6579961e89d7235449fb2
