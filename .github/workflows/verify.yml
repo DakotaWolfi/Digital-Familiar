@@ -216,6 +216,7 @@ jobs:
           xvfb-run -a wine cmd.exe /c ver
           go build -o dist/familiar ./cmd/familiar
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/familiar-cli.exe ./cmd/familiar
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/fixture-root.exe" ./scripts/fixtures/windows-root.go
           OUT="$PWD/dist/debug" FAMILIAR_TEST_APK=1 scripts/build-android.sh
       - name: Build the unmodified original Android package for a co-install test
         run: |
@@ -288,7 +289,7 @@ jobs:
             adb uninstall ch.collarpet.familiar.living
             python3 scripts/android-hotfix-smoke.py dist/v047/Familiar-android.apk dist/debug-side/Familiar-android.apk dist/familiar
             adb uninstall ch.collarpet.familiar.living
-            xvfb-run -a bash "$RUNNER_TEMP/visitor-portal/tests/local.sh" python3 "$PWD/scripts/android-visitors-smoke.py" --apk "$PWD/dist/debug/Familiar-android.apk" --windows "$PWD/dist/familiar-cli.exe"
+            xvfb-run -a bash "$RUNNER_TEMP/visitor-portal/tests/local.sh" python3 "$PWD/scripts/android-visitors-smoke.py" --apk "$PWD/dist/debug/Familiar-android.apk" --windows "$PWD/dist/familiar-cli.exe" --windows-root "$RUNNER_TEMP/fixture-root.exe"
 
   global-hub:
     runs-on: ubuntu-latest

@@ -64,7 +64,13 @@ def run(args):
         threading.Thread(target=proxy.serve_forever, daemon=True).start()
         cleanup.callback(proxy.server_close)
         cleanup.callback(proxy.shutdown)
-        os.environ['SSL_CERT_FILE'] = str(cert)
+        # Windows uses its own certificate store. Import only into an isolated
+        # per-run Wine prefix to keep its normal TLS verification enabled.
+        os.environ['WINEPREFIX'] = str(folder / 'wine')
+        cleanup.callback(subprocess.run, ['wineserver', '-k'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        windows_cert = 'Z:' + str(cert).replace('/', '\\')
+        subprocess.run([args.wine, str(args.windows_root.resolve()), windows_cert], check=True)
+
         pc = Device(folder, 'Windows visitor habitat', 'desktop', [args.wine, str(args.windows.resolve())])
         cleanup.callback(pc.close)
         phone = android_host(args.apk, cert, cleanup)
@@ -98,6 +104,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apk', required=True, type=Path)
     parser.add_argument('--windows', required=True, type=Path)
+    parser.add_argument('--windows-root', required=True, type=Path)
     parser.add_argument('--wine', default='wine')
     parser.add_argument('--keys', required=True, type=Path)
     parser.add_argument('--php-port', required=True, type=int)
