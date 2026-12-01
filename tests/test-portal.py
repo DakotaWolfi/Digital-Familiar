@@ -128,7 +128,7 @@ def main():
     assert p.api(ka, "depart", status=409, **(depart | {"id": token_hex(16)}))["error"] == "familiar-already-travelling-or-stale"
     view = p.api(kb, "poll")["offers"][0]
     assert view["familiar"] == fid and view["experiences"]
-    assert "source" not in view and "snapshot" not in view
+    assert "source" not in view and "snapshot" not in view and "origin_label" not in view
     assert p.api(kb, "return-data", status=404, id=id_)["error"] == "unknown-trip"
     assert p.api(kb, "recall", status=404, id=id_)["error"] == "unknown-trip"
     instance = token_hex(16)

@@ -249,6 +249,9 @@ final class Hub
             'epoch'=>(int)$t['epoch'],'last_sync'=>(int)$t['last_sync'],'now'=>$this->now,'until'=>(int)$t['visit_until'],
             'recall'=>(bool)$t['recall'],'appearance'=>$public,'acknowledged'=>$t['ack_at']!==null];
         if (!$owner) {
+            // The profile is optional. Only share a publicly listed origin label.
+            $origin=$this->one("SELECT label FROM households WHERE id=? AND visibility='public'",[$t['owner']]);
+            if ($origin) { $view['origin_label']=$origin['label']; }
             $guestPolicy=$this->one('SELECT social,souvenirs FROM households WHERE id=?',[$t['destination_household']]);
             $view['social']=(bool)($guestPolicy['social'] ?? false);
             $view['souvenirs']=(bool)($guestPolicy['souvenirs'] ?? false);
