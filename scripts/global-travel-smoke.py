@@ -85,15 +85,17 @@ def local_ids(host):
 
 
 def sync(host):
-    for _ in range(12):
+    # The host's background lease exchange can hold the client for up to 18 seconds.
+    deadline = time.monotonic() + 22
+    while time.monotonic() < deadline:
         try:
             host.api("global-sync")
             return
         except RuntimeError as err:
             if "communication in progress" not in str(err):
                 raise
-            time.sleep(.12)
-    raise AssertionError("hub did not release its client lock")
+            time.sleep(.2)
+    raise AssertionError("hub did not release its client lock within 22 seconds")
 
 
 def find(host, trip):

@@ -98,6 +98,7 @@ def run(args):
             arriving = current_guest(target, trip)
             assert arriving['Scene']['Session']
             expect_guest_state(target, trip, 'playing')
+            print(f'Shared play reached contact on {target.api("status")["Hardware"]["OS"]}.', flush=True)
             source.api('global-recall', ID=trip)
             sync(target)
             until('durable visitor return', lambda: (sync(source), familiar in local_ids(source))[1])
