@@ -55,7 +55,7 @@ func portableVisitKind(kind string) bool {
 
 func availableVisitObject(t Toy) bool {
 	return hubIdentifier(t.ID, 32) && portableVisitKind(t.Kind) && !t.Hidden && !t.Locked && !t.Structure && t.House == "" &&
-		t.Actor == "" && t.ReservedFor == "" && t.Improvement == nil && (t.State == "available" || t.State == "placed" || t.State == "dropped")
+		t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" && !t.Favourite && t.Improvement == nil && (t.State == "available" || t.State == "placed" || t.State == "dropped")
 }
 
 func queueVisitEvent(d *Durable, a guestActivity, kind, peer string, escrow *Toy) error {
@@ -176,13 +176,16 @@ func (h *Host) flushVisitorEvents(ctx context.Context, link hubLink) error {
 					return errors.New("unresolved visitor gift identity conflict")
 				}
 				worldInit(d)
-				d.Objects[v.Item] = Toy{ID: v.Item, Kind: v.Type, Name: v.Type, Owner: v.Peer, State: "available", Created: now(), Durability: 100, X: 500, Y: 850}
+				at, display := residentLocation(d, v.Peer)
+				d.Objects[v.Item] = Toy{ID: v.Item, Kind: v.Type, Owner: v.Peer, Created: now(), Display: display, X: at[0], Y: at[1]}.normal(h.ID)
 				delete(d.Global.Cargo[pending.Trip], v.Item)
 			}
 			delete(d.Global.Events, id)
 			return nil
 		}); err != nil {
 			first = errors.Join(first, err)
+		} else {
+			h.showVisitorReceipt(e, receipt.Recorded)
 		}
 	}
 	return first
@@ -249,4 +252,37 @@ func applyVisitExperiences(d *Durable, f *Familiar, trip HubTrip, entries []visi
 	}
 	setInventory(f, items)
 	return nil
+}
+
+func availableGuestCargo(d *Durable, trip, item string) visitExperience {
+	for _, pending := range d.Global.Events {
+		if pending.Trip == trip && pending.Experience.Kind == "gift-out" && pending.Experience.Item == item {
+			return visitExperience{}
+		}
+	}
+	return d.Global.Cargo[trip][item]
+}
+
+func (h *Host) showVisitorReceipt(e visitEvent, recorded bool) {
+	if !contains([]string{"gift", "gift-out", "collected", "maintained"}, e.Experience.Kind) {
+		return
+	}
+	h.globalViewMu.Lock()
+	defer h.globalViewMu.Unlock()
+	a := h.globalActivities[e.Trip]
+	if !a.active() || a.Trip.Epoch != e.Epoch || a.Encounter.Kind != "" && a.Encounter.Complete == 0 {
+		return
+	}
+	if !recorded {
+		a.Feedback = "The Travel Hub declined the interaction. No item changed hands."
+	} else {
+		a.Feedback = map[string]string{"gift": "Gift received by the visitor.", "gift-out": "Gift received by the resident.", "collected": "The visitor collected the object.", "maintained": "The visitor helped maintain the building."}[e.Experience.Kind]
+		if e.Experience.Kind == "gift" || e.Experience.Kind == "gift-out" {
+			a.Scene.Speech, a.Scene.SpokenAt = "Thank you!", now()
+			if a.Encounter.Complete != 0 {
+				a.Name = "greeting"
+			}
+		}
+	}
+	h.globalActivities[e.Trip] = a
 }

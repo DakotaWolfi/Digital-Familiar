@@ -128,7 +128,7 @@ func TestUnattendedCompanionship(t *testing.T) {
 					}
 				}
 			}
-			if len(d.Objects)+len(d.Projects) > worldSettings(d).Limit {
+			if count, _ := looseUsage(d, ""); count > looseLimit(d) || len(d.Projects) > worldSettings(d).Limit {
 				t.Fatal("unbounded objects")
 			}
 		}

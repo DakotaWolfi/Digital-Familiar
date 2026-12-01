@@ -115,9 +115,16 @@ func resourceOffers(d *Durable) []ResourceOffer {
 }
 
 func resourceDraw(d *Durable, kind string, position [2]int, host, finder string) (Toy, bool) {
+	if !canCreateObject(d, kind) {
+		return Toy{}, false
+	}
+	return drawResourceStock(d, kind, position, host, finder)
+}
+
+func drawResourceStock(d *Durable, kind string, position [2]int, host, finder string) (Toy, bool) {
 	cfg := resourceProfile(d)
 	rule, ok := cfg.Rules[kind]
-	if !ok || !canCreateObject(d, kind) || !posValid(position[0], position[1]) {
+	if !ok || !posValid(position[0], position[1]) {
 		return Toy{}, false
 	}
 	st := stockAt(d, kind, rule)

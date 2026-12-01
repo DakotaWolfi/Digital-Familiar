@@ -848,10 +848,17 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 		if c.Action == "world" && c.ID == "" {
 			return h.world(c)
 		}
+		if c.Action == "interact" && h.isGlobalVisitor(c.Other) {
+			c.ID, c.Other = c.Other, c.ID
+			return h.visitorInteraction(c)
+		}
 		if _, ok := h.resident(c.ID); ok {
 			return h.onResident(ctx, c)
 		}
 		if h.isGlobalVisitor(c.ID) {
+			if c.Action == "interact" {
+				return h.visitorInteraction(c)
+			}
 			return h.visitCommand(c)
 		}
 		s, _, e := locate(h.Fleet(ctx), c.ID)

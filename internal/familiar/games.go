@@ -26,7 +26,7 @@ func startFetch(d *Durable, c Command, host string) (FetchGame, error) {
 	if mode == "fetch" && ball.Kind != "ball" || mode == "puzzle" && ball.Kind != "puzzle" {
 		return game, errors.New("select the right object for this game")
 	}
-	if ball.ID == "" || ball.Hidden || ball.Locked || ball.State != "available" || ball.Actor != "" || (ball.Owner != "" && ball.Owner != c.ID && !ball.Shared) {
+	if ball.ID == "" || ball.Hidden || ball.Locked || ball.State != "available" || ball.Actor != "" || ball.SupplyFor != "" || ball.ReservedFor != "" || (ball.Owner != "" && ball.Owner != c.ID && !ball.Shared) {
 		return game, errors.New("choose an available game object")
 	}
 	if worldSettings(d).Paused || worldSettings(d).Carry == 0 {

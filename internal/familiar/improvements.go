@@ -266,7 +266,7 @@ func improvementCommand(d *Durable, p Project, c Command) (any, error) {
 	return nil, nil
 }
 func startMaterial(d *Durable, p Project, f *Familiar, t Toy, explicit bool) error {
-	if p.Improvement == nil || remainingImprovement(d, p)[t.Kind] <= 0 || !eligibleHomeMaterial(d, t, f.ID) || len(contentsOf(d, t.ID)) > 0 {
+	if p.Improvement == nil || remainingImprovement(d, p)[t.Kind] <= 0 || !projectMaterial(d, t, f.ID, p.ID) || len(contentsOf(d, t.ID)) > 0 {
 		return errors.New("this material is not available for the improvement")
 	}
 	if d.Work[f.ID].Kind != "" || f.life().Session != "" {
@@ -416,7 +416,7 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 	}
 	var items []Toy
 	for _, t := range d.Objects {
-		if need[t.Kind] > 0 && eligibleHomeMaterial(d, t, f.ID) {
+		if need[t.Kind] > 0 && projectMaterial(d, t, f.ID, p.ID) {
 			items = append(items, t)
 		}
 	}
@@ -432,9 +432,9 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 			return true
 		}
 	}
-	if fitsObject(d) {
+	{
 		for i, t := range inventory(*f) {
-			if need[t.Kind] <= 0 || t.Favourite || t.Locked {
+			if need[t.Kind] <= 0 || t.Favourite || t.Locked || !looseRoom(d, t.Kind, "") {
 				continue
 			}
 			t.X, t.Y = d.Positions[f.ID][0], d.Positions[f.ID][1]
@@ -450,9 +450,6 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 	missing := missingKinds(need)
 	if auto && f.ID == lead && len(missing) > 0 {
 		recruitRepairHelper(d, p, *f, need)
-		if worldSettings(d).Discovery > 0 && worldSettings(d).Carry > 0 && l.Cooldown["house supply"] <= now() {
-			return startRepairSearch(d, p, f, l, missing)
-		}
 	}
 	return false
 }
@@ -464,7 +461,7 @@ func eligibleHomeMaterial(d *Durable, t Toy, f string) bool {
 func hasImprovementMaterials(d *Durable, p Project, f string, need map[string]int) bool {
 	have := map[string]int{}
 	for _, t := range d.Objects {
-		if eligibleHomeMaterial(d, t, f) || t.ReservedFor == p.ID {
+		if projectMaterial(d, t, f, p.ID) || t.ReservedFor == p.ID {
 			have[t.Kind]++
 		}
 	}
@@ -565,7 +562,7 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 				delete(d.Objects, id)
 			}
 		}
-		if furniture != "" && fitsObject(d) && storedRoom(d, p.ID) {
+		if furniture != "" && storedRoom(d, p.ID) {
 			t := Toy{ID: id(), Kind: furniture, Owner: p.Owner, House: p.ID, State: "stored", Created: now(), CraftedBy: f.Name, X: p.X, Y: p.Y}.normal(p.Host)
 			item := installedState(t)
 			item.Creator, item.Contributors = f.ID, append([]string(nil), a.Contributors...)
@@ -636,7 +633,7 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 		return
 	}
 	// Keep the donated object reserved in the house until the job finishes.
-	t.Actor, t.ReservedFor = "", p.ID
+	t.Actor, t.ReservedFor, t.SupplyFor, t.SupplyCache = "", p.ID, "", false
 	if storedRoomReplacing(d, p.ID, w.ReturnHouse) {
 		t.House, t.State = p.ID, "stored"
 	} else {

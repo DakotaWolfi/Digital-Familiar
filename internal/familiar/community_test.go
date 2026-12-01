@@ -156,7 +156,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 			for _, f := range d.Residents {
 				ordinary = ordinary || contains([]string{"sleeping", "playing", "resting", "socialising"}, f.Schedule.Activity)
 			}
-			if len(d.Objects)+len(d.Projects) > worldSettings(d).Limit {
+			if count, _ := looseUsage(d, ""); count > looseLimit(d) || len(d.Projects) > worldSettings(d).Limit {
 				t.Error("world exceeded configured bounds")
 			}
 		})

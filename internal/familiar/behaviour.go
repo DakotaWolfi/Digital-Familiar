@@ -123,6 +123,7 @@ func (h *Host) tick() {
 func (h *Host) advanceResidents(d *Durable, hw Hardware) []Familiar {
 	var observations []Familiar
 	perf := resources(d.Config, hw)
+	replenishProjects(d, h.ID)
 	ids := make([]string, 0, len(d.Residents))
 	for k := range d.Residents {
 		ids = append(ids, k)
@@ -212,8 +213,8 @@ func (h *Host) maintenance() {
 		case <-h.ctx.Done():
 			return
 		case <-tick.C:
-			h.tick()
 			h.updateVisitors()
+			h.tick()
 		case <-wear.C:
 			active := false
 			h.DB.view(func(d *Durable) {

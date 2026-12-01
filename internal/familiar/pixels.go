@@ -8,8 +8,11 @@ import (
 
 func placePixel(d *Durable, c Command, host string) (Toy, error) {
 	var t Toy
-	if !posValid(c.X, c.Y) || !canCreateObject(d, "pixel") {
-		return t, errors.New("choose a valid location or free space for another object")
+	if !posValid(c.X, c.Y) {
+		return t, errors.New("Choose a valid fragment location.")
+	}
+	if err := looseCapacity(d, "pixel", ""); err != nil {
+		return t, err
 	}
 	n := map[string]int{"4": 4, "8": 8, "16": 16, "32": 32}[c.Name]
 	if n == 0 {

@@ -107,7 +107,7 @@ func worstRepair(d *Durable, p Project) (string, int) {
 }
 
 func canMaintain(d *Durable, p Project, f Familiar) bool {
-	if p.Owner == f.ID || communal(p) {
+	if p.Owner == f.ID {
 		return true
 	}
 	switch houseSettings(p).Maintenance {
@@ -164,7 +164,7 @@ func recruitRepairHelper(d *Durable, p Project, f Familiar, need map[string]int)
 }
 
 func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
-	if worldSettings(d).Carry == 0 || communal(p) {
+	if worldSettings(d).Carry == 0 {
 		return ""
 	}
 	for _, q := range d.Projects {
@@ -185,7 +185,8 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 			visits++
 		}
 	}
-	if c.Level < 4 && (stored >= max(2, inside.Storage/2) || max(visits, inside.Visits) >= c.Level*2 || hasImprovementMaterials(d, p, f.ID, levelPlans[c.Level])) {
+	communalDemand := communal(p) && c.Level == 1 && len(d.Residents) >= 3 && now()-p.Finished >= 120
+	if c.Level < 4 && (communalDemand || stored >= max(2, inside.Storage/2) || max(visits, inside.Visits) >= c.Level*2 || hasImprovementMaterials(d, p, f.ID, levelPlans[c.Level])) {
 		return "expand"
 	}
 	for _, feature := range []string{"workshop area", "lighting", "sleeping area", "shelves"} {
@@ -216,30 +217,6 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 	return ""
 }
 
-func startRepairSearch(d *Durable, p Project, f *Familiar, l *Life, missing []string) bool {
-	var local []string
-	for _, kind := range missing {
-		if !expeditionResource(kind) || resourceProfile(d).Rules[kind].Capacity > 0 {
-			local = append(local, kind)
-		}
-	}
-	if len(local) == 0 {
-		return false
-	}
-	key := seedOf(f.ID, now())
-	kind := local[key%uint32(len(local))]
-	if !canCreateObject(d, kind) && repairSpaceCandidate(d, kind) == "" {
-		l.Cooldown["house supply"] = now() + 45
-		return false
-	}
-	l.Cooldown["house supply"] = now() + 20
-	at := d.Positions[f.ID]
-	leaveHouse(d, f.ID)
-	d.Work[f.ID] = Work{Project: p.ID, Kind: "maintenance search", Phase: "dig-approach", Source: kind, X: at[0], Y: at[1], ToX: 140 + int(key%700), ToY: 310 + int(key/700%540)}
-	taskActivity(f, l, "exploring", "find "+kind+" for "+p.Name, "I am looking for a material the project still needs.")
-	return true
-}
-
 func repairSpaceCandidate(d *Durable, kind string) string {
 	limits := clutter(d)
 	group := objectCategory(kind)
@@ -248,7 +225,7 @@ func repairSpaceCandidate(d *Durable, kind string) string {
 	}
 	var oldest Toy
 	for _, t := range d.Objects {
-		if t.Discovered == 0 || t.House != "" || t.Kind == kind || t.PixelSize > 0 || t.CraftedBy != "" || protectedObject(d, t) {
+		if t.Discovered == 0 || t.House != "" || t.Kind == kind || t.PixelSize > 0 || len(contentsOf(d, t.ID)) != 0 || t.CraftedBy != "" || protectedObject(d, t) {
 			continue
 		}
 		if !looseRoom(d, kind, t.ID) {
@@ -266,58 +243,6 @@ func repairSpaceCandidate(d *Durable, kind string) string {
 		}
 	}
 	return oldest.ID
-}
-
-func tickRepairSearch(d *Durable, f *Familiar, l *Life, w Work, host string) {
-	p := d.Projects[w.Project]
-	if p.Improvement == nil || !improvementAccess(p, f.ID) || p.Hidden || remainingImprovement(d, p)[w.Source] <= 0 {
-		delete(d.Work, f.ID)
-		return
-	}
-	if w.Phase != "digging" {
-		var x, y bool
-		w.X, x = approach(w.X, w.ToX)
-		w.Y, y = approach(w.Y, w.ToY)
-		d.Positions[f.ID] = [2]int{w.X, w.Y}
-		if x && y {
-			w.Phase = "digging"
-			taskActivity(f, l, "digging", "search for "+w.Source, "I am checking this spot for construction supplies.")
-		}
-		d.Work[f.ID] = w
-		return
-	}
-	delete(d.Work, f.ID)
-	cfg := worldSettings(d)
-	if cfg.Discovery == 0 || seedOf(f.ID, now()+int64(l.Turns))%100 >= uint32(min(100, cfg.Discovery+35)) {
-		taskActivity(f, l, "looking around", "check another location", "I did not find the material here.")
-		return
-	}
-	if !canCreateObject(d, w.Source) {
-		recycle := repairSpaceCandidate(d, w.Source)
-		if recycle == "" {
-			return
-		}
-		logHouse(d, p.ID, f.ID, "recycled", d.Objects[recycle].Name)
-		delete(d.Objects, recycle)
-	}
-	var t Toy
-	if expeditionResource(w.Source) {
-		if !suppliesAdvertised(visitorResources(d, ""), map[string]int{w.Source: 1}) {
-			return
-		}
-		var ok bool
-		t, ok = resourceDraw(d, w.Source, [2]int{w.X, w.Y}, host, f.Name)
-		if !ok {
-			return
-		}
-	} else {
-		t = Toy{ID: id(), Kind: w.Source, Discovered: now(), Created: now(), FoundBy: f.Name, X: w.X, Y: w.Y}.normal(host)
-		d.Objects[t.ID] = t
-	}
-	f.remember("discovery", "Found "+t.Name+" for "+p.Name+".", t.ID, "private")
-	if startMaterial(d, p, f, t, false) == nil {
-		*l = f.life()
-	}
 }
 
 const skillsKey = "digital-familiar/construction-skills/1"
@@ -340,7 +265,7 @@ func awardSkill(f *Familiar, category string) {
 type MaintenanceStatus struct {
 	Current, Target, Materials, Progress int
 	Goal, Urgency, Phase, Blocked, Lead  string
-	Need, Missing                        map[string]int
+	Need, Missing, Available, Reserved   map[string]int
 	Helpers                              []string
 	Contributions                        map[string]int
 }
@@ -365,6 +290,12 @@ func maintenanceStatus(d *Durable, p Project) MaintenanceStatus {
 	}
 	v.Goal = repairLabel(d, a.Goal)
 	v.Missing, v.Need = remainingImprovement(d, p), copyState(a.Need)
+	var assigned map[string]int
+	v.Available, v.Reserved, assigned = projectStock(d, p, supplyWorkers(d, p))
+	for kind, n := range assigned {
+		v.Reserved[kind] += n
+		v.Available[kind] -= n
+	}
 	v.Helpers, v.Contributions = append([]string(nil), a.Helpers...), copyState(a.Contributions)
 	v.Lead = a.Lead
 	if v.Lead == "" {
@@ -397,7 +328,15 @@ func maintenanceStatus(d *Durable, p Project) MaintenanceStatus {
 		case worldSettings(d).Carry == 0:
 			v.Blocked = "Carrying is disabled"
 		case !hasImprovementMaterials(d, p, v.Lead, a.Need):
-			v.Blocked = "Waiting for supplies"
+			outstanding := map[string]int{}
+			for kind, n := range v.Missing {
+				if n > v.Available[kind]+v.Reserved[kind] {
+					outstanding[kind] = n - v.Available[kind] - v.Reserved[kind]
+				}
+			}
+			if len(outstanding) > 0 {
+				v.Blocked = supplyBlock(d, outstanding)
+			}
 		}
 	}
 	return v

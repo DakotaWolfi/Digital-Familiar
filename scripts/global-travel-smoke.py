@@ -103,13 +103,28 @@ def find(host, trip):
     return states[0]
 
 
-def wait_value(fn):
-    for _ in range(18):
+def wait_value(fn, seconds=4):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
         result = fn()
         if result:
             return result
         time.sleep(.2)
     raise AssertionError("expected local state was not reached")
+
+
+def quiet_world(host):
+    host.api("world", Value="settings", Text=json.dumps({
+        "Limit": 48, "Discovery": 0, "Carry": 1, "Storage": 16, "Autonomous": False,
+    }))
+
+
+def current_guest(host, trip):
+    return next(v for v in host.api("status")["Guests"] if v["Guest"]["Trip"] == trip)
+
+
+def expect_guest_state(host, trip, activity, seconds=40):
+    return wait_value(lambda: current_guest(host, trip)["Activity"] == activity, seconds)
 
 
 def expect_error(fn, text):
@@ -166,7 +181,8 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
 
         owner, destination = pages
         traveller = home.api("create", Name="Dashboard traveller")["ID"]
-        guest.api("create", Name="Dashboard guide")
+        guide = guest.api("create", Name="Dashboard guide")["ID"]
+        quiet_world(guest)
         home.api("remember", ID=traveller, Text="Private dashboard fixture", Value="private")
         with tempfile.TemporaryDirectory() as offline_dir:
             old_home = Device(Path(offline_dir),"Unenrolled home","desktop",home.command)
@@ -210,8 +226,17 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
         destination.evaluate("localStorage.setItem('familiar-theme','light');applyTheme()")
         expect(destination.locator("html")).to_have_attribute("data-theme","light")
         expect(destination.locator("#guest-heading")).to_contain_text("Dashboard traveller")
-        destination.locator("#embedded-pet").click()
         expect(destination.locator("#guest-controls")).to_be_visible()
+        guest.api("engage", ID=guide, Value="attention")
+        guest.api("world", ID=guide, Value="desktop-place", X=710, Y=820)
+        guest.api("world", ID=trip, Value="desktop-place", X=185, Y=620)
+        submit(destination, '[data-guest-action="play-together"]', "global-visitor")
+        expect(destination.locator("#guest-detail")).to_contain_text("Approaching")
+        moving = current_guest(guest, trip)
+        resident = next(f for f in guest.api("status")["Residents"] if f["ID"] == guide)
+        assert moving["Scene"]["Session"] == resident["Scene"]["Session"] != ""
+        expect(destination.locator("#guest-activity")).to_contain_text("playing", timeout=42000)
+        expect(destination.locator("#guest-detail")).to_contain_text("Interaction completed")
         destination.goto(guest.ep["URL"]+"/")
         destination.locator("#global-hub > summary").click() if not destination.locator("#global-hub").evaluate("e=>e.open") else None
 
@@ -283,6 +308,7 @@ def run(args):
         first = home.api("create", Name="Traveller")["ID"]
         local = home.api("create", Name="Housemate")["ID"]
         guide = guest.api("create", Name="Local guide")["ID"]
+        quiet_world(guest)
         home.api("remember", ID=first, Text="Private checkpoint detail", Value="private")
         home.api("interact", ID=first, Other=local, Value="greet")
         original = home.api("get", ID=first)
@@ -312,15 +338,26 @@ def run(args):
         expect_error(lambda: guest.api("get", ID=trip), "requires the familiar’s home household")
         carried = guest.api("world", Value="place", Name="ball", X=500, Y=840)["ID"]
         keepsake = guest.api("world", Value="place", Name="wood", X=520, Y=850)["ID"]
-        for item in (carried, keepsake):
-            guest.api("global-visitor", ID=trip, Value="collect", Target=item)
+        guest.api("global-visitor", ID=trip, Value="collect", Target=carried)
+        assert any(t["ID"] == carried for t in guest.api("status")["Objects"])
+        expect_guest_state(guest, trip, "inspecting object")
         proxy.drop = "experience"
         expect_error(lambda: guest.api("global-sync"), "Travel Hub HTTPS connection failed")
         sync(guest)
-        cargo = guest.api("status")["Guests"][0]["Guest"]["Cargo"]
+        wait_value(lambda: current_guest(guest, trip)["Scene"]["Session"] == "", 25)
+        guest.api("global-visitor", ID=trip, Value="collect", Target=keepsake)
+        expect_guest_state(guest, trip, "inspecting object")
+        sync(guest)
+        cargo = current_guest(guest, trip)["Guest"]["Cargo"]
         assert {item["ID"] for item in cargo} == {carried, keepsake}
+        wait_value(lambda: current_guest(guest, trip)["Scene"]["Session"] == "", 25)
+        guest.api("engage", ID=guide, Value="attention")
+        guest.api("world", ID=guide, Value="desktop-place", X=805, Y=805)
+        guest.api("world", ID=trip, Value="desktop-place", X=210, Y=755)
         guest.api("global-visitor", ID=trip, Value="guest-offer", Target=carried, Other=guide)
         guest.api("global-visitor", ID=trip, Value="guest-gift-accept", Other=guide)
+        assert not any(t["ID"] == carried for t in guest.api("status")["Objects"])
+        expect_guest_state(guest, trip, "greeting")
         sync(guest)
         item = next(t for t in guest.api("status")["Objects"] if t["ID"] == carried)
         assert item["Owner"] == guide

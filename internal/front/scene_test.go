@@ -160,3 +160,21 @@ func TestHeadFirstLocomotionAndMirroredMouth(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+func TestVisitorRendezvousKeepsVisibleContact(t *testing.T) {
+	w := world{Screens: []area{{0, 0, 640, 480}}, Size: 64, Rate: 1}
+	guest := familiar.Resident{ID: "guest", Activity: "approaching", Scene: familiar.Scene{X: 640, Y: 800, HasTarget: true, Rendezvous: true, Session: "visit-1", Partner: "resident"}}
+	resident := familiar.Resident{ID: "resident", Activity: "approaching", Scene: familiar.Scene{X: 750, Y: 800, HasTarget: true, Rendezvous: true, Session: "visit-1", Partner: "guest"}}
+	a, b := motion{Pos: spot{24, 80}}, motion{Pos: spot{550, 340}}
+	for i := range 850 {
+		if i == 520 {
+			guest.Activity, resident.Activity = "playing", "playing"
+		}
+		w.Others = map[string]spot{"guest": a.Pos, "resident": b.Pos}
+		a.step(guest, w, float64(i)/30, 1./30)
+		b.step(resident, w, float64(i)/30, 1./30)
+	}
+	if distance(a.Pos, b.Pos) < 48 || distance(a.Pos, b.Pos) > 80 || !hitSafe(a, w) || !hitSafe(b, w) || a.Pose != "playing" || b.Pose != "playing" {
+		t.Fatal(a, b)
+	}
+}

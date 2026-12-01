@@ -172,7 +172,7 @@ func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 	case !manual && (cfg.Source == "procedural" && f.Schedule.Activity != "exploring" || !contains([]string{"exploring", "observing", "observing hardware", "sitting", "standing", "looking around", "thinking", "idle", "happy"}, f.Schedule.Activity)):
 		return fail("Waiting for a suitable activity.")
 	case !canCreateObject(d, "pixel"):
-		return fail("The fragment or world limit has been reached.")
+		return fail(looseCapacity(d, "pixel", "").Error())
 	}
 	for _, w := range d.Work {
 		if w.Kind == "pixel-collect" {
@@ -240,7 +240,7 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	delete(d.Work, f.ID)
 	cfg := pixelCollection(d)
 	if !canCreateObject(d, "pixel") {
-		d.PixelStatus.Reason = "The fragment or world limit has been reached."
+		d.PixelStatus.Reason = looseCapacity(d, "pixel", "").Error()
 		return
 	}
 	if w.Source != "" && cfg.Source != w.Source {

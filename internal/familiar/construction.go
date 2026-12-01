@@ -20,17 +20,30 @@ func worldScene(d *Durable, f Familiar, host string) Scene {
 		s.Exit = &e
 	}
 	s.DirtParticles = habitatSettings(d).Particles
+	if visitorSession(s.Session) {
+		at, display := residentLocation(d, f.ID)
+		s.X, s.Y, s.TargetDisplay, s.HasTarget, s.Rendezvous = at[0], at[1], display, true, true
+	}
+	if s.Session == "" && s.Inside == "" && d.Work[f.ID].Phase == "" {
+		for _, gift := range d.Work {
+			if gift.Kind == "gift" && gift.Project == f.ID && contains([]string{"gift-carry", "gift-ready", "offered"}, gift.Phase) {
+				at, display := residentLocation(d, f.ID)
+				s.X, s.Y, s.TargetDisplay, s.HasTarget, s.Rendezvous = at[0], at[1], display, true, true
+				break
+			}
+		}
+	}
 	if w, ok := d.Work[f.ID]; ok {
 		s.Work = w.Project + "/" + w.Object + "/" + w.Phase
-		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Phase == "pixel-approach" || w.Phase == "gift-carry" || w.Phase == "visit-approach" || w.Phase == "visit-pickup" || w.Kind == "fetch" && w.Phase == "return" {
+		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Phase == "pixel-approach" || (w.Phase == "gift-carry" || w.Phase == "gift-ready" || w.Phase == "offered") || w.Phase == "visit-approach" || w.Phase == "visit-pickup" || w.Kind == "fetch" && w.Phase == "return" {
 			s.HasTarget = true
 			s.X, s.Y = w.ToX, w.ToY
 			if w.Phase == "approach" || w.Phase == "visit-pickup" {
 				if t, ok := d.Objects[w.Object]; ok {
 					s.X, s.Y, s.TargetDisplay = t.X, t.Y, t.Display
 				}
-			} else if w.Phase == "gift-carry" {
-				s.TargetDisplay = d.Projects[d.HouseOccupants[w.Project]].Display
+			} else if w.Kind == "gift" {
+				s.TargetDisplay, s.Rendezvous = w.Display, true
 			} else if p, ok := d.Projects[w.Project]; ok {
 				s.X, s.Y, s.TargetDisplay = p.X, p.Y, p.Display
 			}
@@ -77,7 +90,7 @@ func wantedMaterials(p Project, r Recipe) map[string]int {
 	return need
 }
 func canWork(d *Durable, fid string, p Project) bool {
-	if p.Workshop != "" && !houseAccess(d.Projects[p.Workshop], fid) || p.Paused || p.Finished != 0 || !(p.Owner == fid || contains(p.Helpers, fid)) {
+	if p.Hidden || p.Workshop != "" && !houseAccess(d.Projects[p.Workshop], fid) || p.Paused || p.Finished != 0 || !(p.Owner == fid || contains(p.Helpers, fid)) {
 		return false
 	}
 	_, active := d.Residents[p.Owner]
@@ -163,7 +176,8 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		return
 	}
 	if w.Kind == "maintenance search" {
-		tickRepairSearch(d, f, l, w, host)
+		// Legacy searches yield to the shared supply scheduler.
+		delete(d.Work, f.ID)
 		return
 	}
 	if w.Kind == "home improvement" {
@@ -418,16 +432,16 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	}
 }
 
-func planConstruction(d *Durable, f *Familiar, l *Life, host string) bool {
+func planConstruction(d *Durable, f *Familiar, l *Life, host, only string) bool {
 	var ids []string
 	for id, p := range d.Projects {
-		if canWork(d, f.ID, p) {
+		if (only == "" || id == only) && canWork(d, f.ID, p) {
 			ids = append(ids, id)
 		}
 	}
 	sort.Slice(ids, func(i, j int) bool {
-		if ci, cj := communal(d.Projects[ids[i]]), communal(d.Projects[ids[j]]); ci != cj {
-			return ci
+		if ownI, ownJ := d.Projects[ids[i]].Owner == f.ID, d.Projects[ids[j]].Owner == f.ID; ownI != ownJ {
+			return ownI
 		}
 		return ids[i] < ids[j]
 	})
@@ -482,7 +496,7 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 		var candidates []string
 		for key, t := range d.Objects {
-			if need[t.Kind] > 0 && (t.House == "" || t.State == "stored" && houseAccess(d.Projects[t.House], f.ID)) {
+			if need[t.Kind] > 0 && projectMaterial(d, t, f.ID, p.ID) {
 				candidates = append(candidates, key)
 			}
 		}
@@ -492,28 +506,17 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host string) bool {
 				return true
 			}
 		}
-		if fitsObject(d) {
-			items := inventory(*f)
-			for i, t := range items {
-				if need[t.Kind] <= 0 {
-					continue
-				}
-				t.X, t.Y = d.Positions[f.ID][0], d.Positions[f.ID][1]
-				t.Host, t.State, t.Owner = host, "stored", f.ID
-				if beginWork(d, f, l, t, p.ID, "deliver") == nil {
-					setInventory(f, append(items[:i], items[i+1:]...))
-					return true
-				}
+		items := inventory(*f)
+		for i, t := range items {
+			if need[t.Kind] <= 0 || t.Favourite || t.Locked || !looseRoom(d, t.Kind, "") {
+				continue
 			}
-		}
-		if worldSettings(d).Discovery == 0 || worldSettings(d).Carry == 0 || l.Cooldown["construction supply"] > now() {
-			continue
-		}
-		l.Cooldown["construction supply"] = now() + 27
-		preferred := missingKinds(need)
-		if discover(d, f, host, d.Config.Role, preferred) {
-			taskActivity(f, l, "exploring", "find materials for "+p.Name, "I found a resource to bring to the project.")
-			return true
+			t.X, t.Y = d.Positions[f.ID][0], d.Positions[f.ID][1]
+			t.Host, t.State, t.Owner = host, "available", f.ID
+			if beginWork(d, f, l, t, p.ID, "deliver") == nil {
+				setInventory(f, append(items[:i], items[i+1:]...))
+				return true
+			}
 		}
 	}
 	return false
@@ -543,25 +546,10 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if planExpeditionSearch(d, f, l, host) {
 		return true
 	}
-	if !urgentOwnedMaintenance(d, f.ID) {
-		for _, p := range d.Projects {
-			if communal(p) && contains(p.Helpers, f.ID) && canWork(d, f.ID, p) && planConstruction(d, f, l, host) {
-				return true
-			}
-		}
-	}
-	if planImprovement(d, f, l, host) {
+	if personal := personalConstruction(d, f.ID); personal != "" && !urgentOwnedMaintenance(d, f.ID) && planConstruction(d, f, l, host, personal) {
 		return true
 	}
-	for _, p := range d.Projects {
-		if communal(p) && canWork(d, f.ID, p) && planConstruction(d, f, l, host) {
-			return true
-		}
-	}
-	if planCommunity(d, f, l, host) {
-		return true
-	}
-	if planConstruction(d, f, l, host) {
+	if planImprovement(d, f, l, host) || planConstruction(d, f, l, host, "") || planCommunity(d, f, l, host) {
 		return true
 	}
 	if organiseHouse(d, f, l) {

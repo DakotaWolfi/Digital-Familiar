@@ -32,6 +32,8 @@ type Toy struct {
 	Improvement                    *InstalledImprovement `json:",omitempty"`
 	Interior                       *InteriorPlacement    `json:",omitempty"`
 	ReservedFor                    string                `json:",omitempty"`
+	SupplyFor                      string                `json:",omitempty"`
+	SupplyCache                    bool                  `json:",omitempty"`
 	Condition                      map[string]int        `json:",omitempty"`
 	FoundBy, CraftedBy             string                `json:",omitempty"`
 
@@ -58,7 +60,7 @@ type Scene struct {
 	DirtParticles                                 bool          `json:",omitempty"`
 	TargetDisplay                                 string        `json:",omitempty"`
 	X, Y                                          int
-	HasTarget                                     bool
+	HasTarget, Rendezvous                         bool
 	Work                                          string
 	Carry                                         *Toy
 	Since, Until, SpokenAt                        int64
@@ -323,7 +325,7 @@ func (h *Host) inspect(f Familiar) Inspection {
 	var budget ResidentBudget
 	h.DB.view(func(d *Durable) { budget = d.Config.budgetFor(f.ID) })
 	raw, _ := json.Marshal(f)
-	return Inspection{WorldPaused: s.WorldPaused, Familiar: f, Life: f.life(), Residence: s.Host, Performance: s.Performance, Budget: budget, StateBytes: len(raw), Objects: s.Objects, LocalResidents: s.Residents}
+	return Inspection{WorldPaused: s.WorldPaused, Familiar: f, Life: f.life(), Residence: s.Host, Performance: s.Performance, Budget: budget, StateBytes: len(raw), Objects: s.Objects, LocalResidents: s.Companions()}
 }
 func (h *Host) engage(c Command) (string, error) {
 	var reply string

@@ -3,6 +3,7 @@ package familiar
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -53,27 +54,62 @@ func (v Clutter) cap(group string) int {
 	}
 }
 func isLoose(t Toy) bool { return t.State != "stored" && t.State != "buried" && t.State != "installed" }
-func looseRoom(d *Durable, kind, ignore string) bool {
-	limits := clutter(d)
-	group := objectCategory(kind)
-	all, category := 0, 0
-	for _, t := range d.Objects {
-		if t.ID == ignore || !isLoose(t) {
-			continue
-		}
-		all++
-		if objectCategory(t.Kind) == group {
-			category++
+
+// A borrowed stored object keeps its storage slot until the work finishes.
+// Materials checked into a project are charged to the stage's bounded recipe.
+func chargesLoose(d *Durable, t Toy) bool {
+	if !isLoose(t) || t.ReservedFor != "" && d.Projects[t.ReservedFor].ID != "" || t.SupplyCache && t.SupplyFor != "" {
+		return false
+	}
+	w := d.Work[t.Actor]
+	return t.Actor == "" || w.Object != t.ID || w.ReturnState != "stored"
+}
+
+func looseUsage(d *Durable, ignore string) (int, map[string]int) {
+	all, categories := 0, map[string]int{}
+	count := func(t Toy) {
+		if t.ID != ignore && chargesLoose(d, t) {
+			all++
+			categories[objectCategory(t.Kind)]++
 		}
 	}
-	return all < limits.Loose && category < limits.cap(group)
+	for _, t := range d.Objects {
+		count(t)
+	}
+	if d.Global != nil {
+		for _, e := range d.Global.Events {
+			if e.Escrow != nil {
+				count(*e.Escrow)
+			}
+			if e.Experience.Kind == "gift-out" {
+				count(Toy{ID: e.Experience.Item, Kind: e.Experience.Type})
+			}
+		}
+	}
+	return all, categories
 }
-func canCreateObject(d *Durable, kind string) bool { return fitsObject(d) && looseRoom(d, kind, "") }
-func storedRoom(d *Durable, p string) bool         { return storedRoomReplacing(d, p, "") }
+
+func looseLimit(d *Durable) int { return min(clutter(d).Loose, worldSettings(d).Limit) }
+
+func looseCapacity(d *Durable, kind, ignore string) error {
+	limits := clutter(d)
+	all, categories := looseUsage(d, ignore)
+	if all >= looseLimit(d) {
+		return fmt.Errorf("loose object limit reached (%d/%d)", all, looseLimit(d))
+	}
+	group := objectCategory(kind)
+	if n := categories[group]; n >= limits.cap(group) {
+		return fmt.Errorf("loose %s limit reached (%d/%d)", group, n, limits.cap(group))
+	}
+	return nil
+}
+func looseRoom(d *Durable, kind, ignore string) bool { return looseCapacity(d, kind, ignore) == nil }
+func canCreateObject(d *Durable, kind string) bool   { return looseRoom(d, kind, "") }
+func storedRoom(d *Durable, p string) bool           { return storedRoomReplacing(d, p, "") }
 func storedRoomReplacing(d *Durable, p, replaced string) bool {
 	total, inHouse := 0, 0
 	for _, w := range d.Work {
-		if w.ReturnHouse != "" {
+		if w.ReturnState == "stored" {
 			total++
 			if w.ReturnHouse == p {
 				inHouse++
@@ -98,7 +134,7 @@ func storedRoomReplacing(d *Durable, p, replaced string) bool {
 }
 func lastTouched(t Toy) int64 { return max(t.Created, t.Discovered, t.Touched, t.Moved) }
 func protectedObject(d *Durable, t Toy) bool {
-	if t.ReservedFor != "" || t.Locked || t.Favourite || t.Owner != "" || t.Actor != "" || t.Structure || t.Kind == "rare collectible" || !isLoose(t) {
+	if t.ReservedFor != "" || t.SupplyFor != "" || t.Hidden || t.Locked || t.Favourite || t.Owner != "" || t.Actor != "" || t.Structure || t.Kind == "rare collectible" || !isLoose(t) {
 		return true
 	}
 	for _, p := range d.Projects {
@@ -122,7 +158,7 @@ func cleanupSelection(d *Durable, c Command) CleanupPreview {
 		if t.State == "stored" || t.State == "installed" {
 			v.Stored++
 		}
-		if !isLoose(t) {
+		if !chargesLoose(d, t) {
 			continue
 		}
 		v.Loose++

@@ -39,7 +39,7 @@ func communal(p Project) bool {
 }
 
 func communalAvailable(d *Durable, kind string) bool {
-	if !communal(Project{Kind: kind}) || !fitsObject(d) {
+	if !communal(Project{Kind: kind}) || !projectRoom(d) {
 		return false
 	}
 	count := 0
@@ -177,7 +177,7 @@ func planCommunity(d *Durable, f *Familiar, l *Life, host string) bool {
 }
 
 func donateCommunity(d *Durable, p Project, t Toy, actor string) error {
-	if !communal(p) || !isHouse(p) || t.ID == "" || t.House != "" || t.Actor != "" || t.ReservedFor != "" || t.Locked || t.Hidden || t.Favourite || t.State != "available" || t.Owner != "" && t.Owner != actor || !storedRoom(d, p.ID) {
+	if !communal(p) || !isHouse(p) || t.ID == "" || t.House != "" || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") || t.Locked || t.Hidden || t.Favourite || t.State != "available" || t.Owner != "" && t.Owner != actor || !storedRoom(d, p.ID) {
 		return errors.New("select an available donation and a community building with space")
 	}
 	t.Owner, t.Shared, t.House, t.State = "", true, p.ID, "stored"

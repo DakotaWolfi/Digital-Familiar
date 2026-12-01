@@ -87,7 +87,7 @@ async function refreshHub(){
   if(activity && activity!=='paused' && (localStatus.Residents||[]).length){
    const interactions=node('div',undefined,'actions');
    for(const [allowed,title,gesture] of [[t.social,'Greet visitor','met-residents'],[t.souvenirs,'Offer virtual keepsake','souvenir']])
-    if(allowed)interactions.append(hubButton(title,()=>hubSend('global-gesture',{ID:t.id,Other:$('hub-familiar').value,Value:gesture})));
+    if(allowed)interactions.append(hubButton(title,()=>hubAction('',async()=>{const result=await hubSend('global-gesture',{ID:t.id,Other:$('hub-familiar').value,Value:gesture});return result||'Keepsake recorded.';})));
    line.append(interactions);
   }
   if(activity && activity!=='paused'){

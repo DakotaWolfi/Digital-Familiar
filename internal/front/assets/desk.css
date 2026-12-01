@@ -81,3 +81,6 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 .visitor-panel button,.visitor-panel select{padding:5px 8px;max-width:100%;overflow-wrap:anywhere}
 .visitor-panel label{min-width:0;max-width:100%;margin:0}
 .embedded-habitat [hidden]{display:none}
+
+.visitor-profile{margin-bottom:10px}.visitor-profile output{grid-column:1/-1;color:var(--muted);overflow-wrap:anywhere}.visitor-profile output:empty{display:none}
+#world-counts{grid-template-columns:minmax(5rem,auto) minmax(0,1fr);margin:8px 0}#world-counts dd{min-width:0}

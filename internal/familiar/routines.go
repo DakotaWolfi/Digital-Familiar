@@ -57,7 +57,7 @@ func toyChoice(f Familiar, l Life, toys []Toy) Toy {
 	var best Toy
 	score := -1
 	for _, t := range toys {
-		if !contains([]string{"ball", "puzzle", "cushion", "component"}, t.Kind) || t.Owner != "" && t.Owner != f.ID && !t.Shared || t.Actor != "" || t.ReservedFor != "" {
+		if !contains([]string{"ball", "puzzle", "cushion", "component"}, t.Kind) || t.Owner != "" && t.Owner != f.ID && !t.Shared || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") {
 			continue
 		}
 		n := taste(f, "toy/"+t.Kind) + l.Habits["toy/"+t.Kind] + int(seedOf(f.ID+t.ID, f.Schedule.Steps)%4)
@@ -104,7 +104,7 @@ func planPersonal(d *Durable, f *Familiar, l *Life, host string) bool {
 		l.Personal = nil
 	}
 	l.Cooldown["personal goal"] = now() + int64(420+seedOf(f.ID, f.Schedule.Steps)%220)
-	if !fitsObject(d) {
+	if !projectRoom(d) {
 		return false
 	}
 	var own []Project
@@ -130,7 +130,7 @@ func planPersonal(d *Durable, f *Familiar, l *Life, host string) bool {
 		kind = "den"
 	} else if taste(*f, "engineering") >= 14 {
 		bench := benchFor(d, *f, "")
-		if bench.ID == "" && fitsObject(d) {
+		if bench.ID == "" && projectRoom(d) {
 			if startImprovement(d, goalHouse, "workshop area") == nil {
 				l.Personal = &PersonalGoal{Kind: "workshop area", Project: goalHouse.ID, Host: host, Started: now()}
 				taskActivity(f, l, "thinking", "plan a workshop", "I want somewhere to build my inventions.")

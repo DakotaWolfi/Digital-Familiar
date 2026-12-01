@@ -47,7 +47,7 @@ func placementFor(t Toy) *InteriorPlacement {
 }
 func interiorContainer(t Toy) bool { return contains([]string{"chest", "shelf"}, t.Kind) }
 func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
-	if t.ID == "" || t.House != p.ID || t.Actor != "" || t.ReservedFor != "" {
+	if t.ID == "" || t.House != p.ID || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") {
 		return nil, errors.New("select an available household item")
 	}
 	if c.Value == "house-position" && interiorContainer(t) {
@@ -67,7 +67,7 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 		}
 		if c.Text != "" {
 			target := d.Objects[c.Text]
-			if target.ID == t.ID || interiorContainer(t) || target.House != p.ID || !interiorContainer(target) || target.Actor != "" || target.ReservedFor != "" {
+			if target.ID == t.ID || interiorContainer(t) || target.House != p.ID || !interiorContainer(target) || target.Actor != "" || (target.ReservedFor != "" || target.SupplyFor != "") {
 				return nil, errors.New("choose a shelf or chest in this house")
 			}
 			n := 0
@@ -117,6 +117,23 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 		if len(contentsOf(d, t.ID)) > 0 {
 			return nil, errors.New("empty this container first")
 		}
+		if t.Owner != "" && t.Owner != f.ID {
+			giver := d.Residents[t.Owner]
+			if giver.ID == "" {
+				return nil, errors.New("The item owner is away.")
+			}
+			l := giver.life()
+			offer, err := offerGift(d, &giver, &l, Command{Other: t.ID, Target: f.ID}, p.Host)
+			if err != nil {
+				return nil, err
+			}
+			giver.setLife(l)
+			if !stateFits(d.Config, giver) {
+				return nil, errors.New("The gift exceeds the owner’s state quota.")
+			}
+			d.Residents[giver.ID] = giver
+			return offer, nil
+		}
 		if e := storePossession(d, &f, t); e != nil {
 			return nil, e
 		}
@@ -164,7 +181,7 @@ func organiseHouse(d *Durable, f *Familiar, l *Life) bool {
 	}
 	var ids []string
 	for id, t := range d.Objects {
-		if t.House == p.ID && !t.Locked && !t.Hidden && t.Actor == "" && t.ReservedFor == "" && placementFor(t) == nil && (t.Owner == f.ID || t.Owner == "") {
+		if t.House == p.ID && !t.Locked && !t.Hidden && t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" && placementFor(t) == nil && (t.Owner == f.ID || t.Owner == "") {
 			ids = append(ids, id)
 		}
 	}

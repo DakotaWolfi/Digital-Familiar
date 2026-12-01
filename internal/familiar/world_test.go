@@ -209,7 +209,7 @@ func TestDiscoverWorkshopAndWorldLimit(t *testing.T) {
 	if len(view.Inventory) != 1 || view.Inventory[0].Kind != "led" || len(view.Objects) < 1 {
 		t.Fatal("offline inventory or discovery missing", view)
 	}
-	for i := len(view.Objects) + len(view.Projects); i < view.Settings.Limit; i++ {
+	for i := view.Accounting.Loose; i < view.Accounting.LooseLimit; i++ {
 		supply(t, a, "stone", 500, 600)
 	}
 	if _, e := a.world(Command{Value: "place", Name: "stone", X: 500, Y: 601}); e == nil {

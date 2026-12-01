@@ -35,6 +35,17 @@ function renderHelpers(field,choices,invited,project){
 function selectedHelpers(field){
  return [...field.querySelectorAll('input:checked:not(:disabled)')].map(input=>input.value);
 }
+function renderWorldAccounting(a){
+ if(!a)return;
+ const rows=[['Loose slots',a.Loose+' / '+a.LooseLimit],['Visible loose objects',a.Visible],['World objects',a.Total],['Stored or installed',a.Stored+' / '+a.StoredLimit],['Buried',a.Buried+' / '+a.BuriedLimit],['Structures',a.Structures+' / '+a.StructureLimit],['Carried',a.Carried],['Reserved',a.Reserved],['Staged for projects',a.Staged],['Project supply slots',a.ProjectSupplySlots],['Hidden',a.Hidden],['Owned',a.Owned],['Unowned',a.Unowned],['Portable inventory',a.PersonalInventory],['Visitor cargo',a.VisitorCargo],['Pending custody transfers',a.Escrow],['Orphaned references',a.Orphaned]];
+ for(const [kind,max] of Object.entries(a.CategoryLimits||{}))rows.push([tr('Loose slots')+' · '+tr(kind),(a.LooseByCategory?.[kind]||0)+' / '+max]);
+ for(const [section,counts] of [['By location',a.ByLocation],['By type',a.ByKind],['By owner',a.ByOwner]]){
+  const value=Object.entries(counts||{}).sort(([a],[b])=>a.localeCompare(b)).map(([key,n])=>(section==='By owner'?petName(key):tr(key))+' '+n).join(' · ');
+  if(value)rows.push([section,value]);
+ }
+ if(a.OrphanIDs?.length)rows.push(['Orphaned objects',a.OrphanIDs.join(', ')]);
+ $('world-counts').replaceChildren(...rows.flatMap(([label,value])=>[node('dt',label),node('dd',String(value))]));
+}
 async function workspace(fill=false){
  const key=++worldRevision,ID=focus||'';
  const data=await call('world',{ID,Value:'list'});
@@ -56,7 +67,9 @@ async function workspace(fill=false){
  const residents=fleet?.Online?.find(s=>s.Residents?.some(r=>r.ID===focus))?.Residents||[];
  chooseOptions($('helper'),residents.filter(r=>r.ID!==focus).map(r=>[r.ID,r.Name]));
  $('personalworld').hidden=!focus;
- $('worldsummary').textContent=Settings.Paused?'Simulation paused':(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
+ const accounting=worldData.Accounting;
+ $('worldsummary').textContent=Settings.Paused?tr('Simulation paused'):accounting?accounting.Loose+'/'+accounting.LooseLimit+' '+tr('Loose slots')+' · '+accounting.Stored+'/'+accounting.StoredLimit+' '+tr('Stored or installed')+' · '+accounting.Structures+' '+tr('Structures'):(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
+ renderWorldAccounting(accounting);
  $('workspacepause').textContent=Settings.Paused?'Resume simulation':'Pause simulation';
  setBuildInfo();renderWorldMap();
  if(typeof listGiftOffers==="function")listGiftOffers(worldData);
@@ -98,8 +111,10 @@ function setBuildInfo(){
  const collection=100*delivered/Math.max(1,total);
  const work=(100*p.Stage+0.7*collection+15*(p.Work||0))/recipe.Stages.length;
  panel.append(node('span','Materials collected'),conditionBar('Materials collected',Math.floor(collection),'progress'),node('span','Project progress'),conditionBar('Project progress',Math.floor(work),'progress'));
- const missing=Object.fromEntries(Object.entries(stage?.Materials||{}).map(([kind,n])=>[kind,Math.max(0,n-(used[kind]||0))]));
+ const status=worldData.Construction?.[p.ID];
+ const missing=status?.Missing||Object.fromEntries(Object.entries(stage?.Materials||{}).map(([kind,n])=>[kind,Math.max(0,n-(used[kind]||0))]));
  panel.append(node('small',tr(p.Paused?'paused':delivered<total?'Gathering materials':'Building')),node('small',tr('Required materials')+' · '+materialsSummary(stage?.Materials)),node('small',tr('Missing materials')+' · '+materialsSummary(missing)),node('small',tr('Project owner')+' · '+petName(p.Owner)));
+ if(status){panel.append(node('small',tr('Available materials')+' · '+materialsSummary(status.Available)),node('small',tr('Reserved materials')+' · '+materialsSummary(status.Reserved)));if(status.Blocked)panel.append(node('small',status.Blocked));}
  if(p.Helpers?.length)panel.append(node('small',tr('Construction helpers')+' · '+p.Helpers.map(petName).join(', ')));
  if(p.Contributors?.length)panel.append(node('small',tr('Contributions')+' · '+p.Contributors.map(id=>petName(id)+(p.Contributions?.[id]?' '+p.Contributions[id]:'')).join(', ')));
 

@@ -357,7 +357,7 @@ func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 			return true
 		}
 	}
-	if !cfg.Digging || !worldSettings(d).Autonomous || f.Schedule.Activity != "exploring" || !fitsObject(d) {
+	if !cfg.Digging || !worldSettings(d).Autonomous || f.Schedule.Activity != "exploring" {
 		return false
 	}
 	chance := 14

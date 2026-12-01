@@ -55,6 +55,7 @@ type Project struct {
 	Shared                      bool `json:",omitempty"`
 }
 type Work struct {
+	Display                      string `json:",omitempty"`
 	Source                       string `json:",omitempty"`
 	Expires                      int64  `json:",omitempty"`
 	ReturnHouse                  string `json:",omitempty"`
@@ -70,6 +71,8 @@ type HelperChoice struct {
 type WorldView struct {
 	Helpers         map[string][]HelperChoice
 	Maintenance     map[string]MaintenanceStatus
+	Construction    map[string]ConstructionStatus
+	Accounting      ObjectAccounting
 	Gifts           []GiftOffer
 	PixelCollection PixelCollection
 	Sources         map[string]int
@@ -194,8 +197,8 @@ func setInventory(f *Familiar, items []Toy) {
 	raw, _ := json.Marshal(items)
 	f.Preferences[inventoryPreference] = []string{string(raw)}
 }
-func fitsObject(d *Durable) bool { return len(d.Objects)+len(d.Projects) < worldSettings(d).Limit }
-func posValid(x, y int) bool     { return x >= 0 && x <= 1000 && y >= 0 && y <= 1000 }
+func projectRoom(d *Durable) bool { return len(d.Projects) < worldSettings(d).Limit }
+func posValid(x, y int) bool      { return x >= 0 && x <= 1000 && y >= 0 && y <= 1000 }
 func helperUnavailable(d *Durable, p Project, fid string, improvement bool) string {
 	if fid == "" || d.Residents[fid].ID == "" {
 		return "This familiar is not a local resident"
@@ -268,6 +271,8 @@ func (h *Host) worldView(fid string) WorldView {
 	h.DB.view(func(d *Durable) {
 		view = WorldView{PixelCollection: pixelCollection(d), Sources: map[string]int{}, Clutter: clutter(d), Cleanup: cleanupSelection(d, Command{Name: "all"}), Habitat: habitatSettings(d), Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions), Helpers: map[string][]HelperChoice{}, Maintenance: map[string]MaintenanceStatus{}}
 		view.Gifts = listGifts(d)
+		view.Accounting = objectAccounting(d)
+		view.Construction = map[string]ConstructionStatus{}
 		for k, p := range d.ImagePatches {
 			view.Sources[k] = len(p)
 		}
@@ -283,6 +288,9 @@ func (h *Host) worldView(fid string) WorldView {
 			p.Appearance = buildingAppearance(d, p)
 			if isHouse(p) {
 				view.Maintenance[p.ID] = maintenanceStatus(d, p)
+			}
+			if p.Finished == 0 {
+				view.Construction[p.ID] = constructionStatus(d, p)
 			}
 			if p.Owner == fid && p.Finished == 0 {
 				view.Helpers[p.ID] = helpersFor(d, p, false)
@@ -549,8 +557,11 @@ func (h *Host) world(c Command) (any, error) {
 				return e
 			}
 		case "build":
-			if !fitsObject(d) || !posValid(c.X, c.Y) {
-				return errors.New("world has no space for a project or the position is invalid")
+			if !posValid(c.X, c.Y) {
+				return errors.New("invalid project position")
+			}
+			if !projectRoom(d) {
+				return fmt.Errorf("structure limit reached (%d/%d)", len(d.Projects), worldSettings(d).Limit)
 			}
 			k := c.Name
 			r := recipe(d, k)
@@ -725,8 +736,11 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 	}
 	var t Toy
 	if c.Value == "place" {
-		if materials[c.Name] == "" || c.Name == "pixel" || !canCreateObject(d, c.Name) {
-			return nil, errors.New("choose a supported object and check the world limit")
+		if materials[c.Name] == "" || c.Name == "pixel" {
+			return nil, errors.New("choose a supported object")
+		}
+		if err := looseCapacity(d, c.Name, ""); err != nil {
+			return nil, err
 		}
 		t = Toy{ID: id(), Kind: c.Name, Created: now()}.normal(host)
 	} else {
@@ -737,8 +751,8 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 		if t.House != "" && !contains([]string{"favourite", "lock", "unlock", "remove"}, c.Value) {
 			return nil, errors.New("use the house inventory to manage this item")
 		}
-		if t.ReservedFor != "" {
-			return nil, errors.New("this item is reserved for an improvement")
+		if t.ReservedFor != "" || t.SupplyFor != "" {
+			return nil, errors.New("this item is allocated to a construction or improvement project")
 		}
 		if t.State == "buried" && c.Value != "remove" {
 			return nil, errors.New("retrieve buried objects before changing them")
@@ -791,8 +805,8 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 			}
 			t.State = "stored"
 		} else {
-			if !looseRoom(d, t.Kind, t.ID) {
-				return nil, errors.New("loose object limit reached")
+			if err := looseCapacity(d, t.Kind, t.ID); err != nil {
+				return nil, err
 			}
 			t.State, t.House = "available", ""
 		}
@@ -820,7 +834,7 @@ func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) er
 	if kind != "inspect" && kind != "eat" && worldSettings(d).Carry == 0 {
 		return errors.New("carrying is disabled on this host")
 	}
-	if t.ID == "" || t.ReservedFor != "" || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
+	if t.ID == "" || t.ReservedFor != "" || t.SupplyFor != "" && t.SupplyFor != project || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
 		(t.State != "available" && t.State != "stored") {
 		return errors.New("object is not available to this familiar")
 	}
@@ -854,6 +868,9 @@ func interruptWork(d *Durable, fid string) {
 			t.X, t.Y = w.X, w.Y
 		}
 		t.Actor, t.State = "", "available"
+		if w.ReturnHouse == "" && w.ReturnState == "stored" {
+			t.State = "stored"
+		}
 		if w.ReturnHouse != "" {
 			if p, ok := d.Projects[w.ReturnHouse]; ok {
 				t.State, t.House, t.X, t.Y = w.ReturnState, p.ID, p.X, p.Y
@@ -897,7 +914,7 @@ func storePossession(d *Durable, f *Familiar, t Toy) error {
 func transferObject(d *Durable, host string, f *Familiar, c Command) error {
 	if c.Value == "give" {
 		t := d.Objects[c.Other].normal(host)
-		if t.ID == "" || t.ReservedFor != "" || t.Actor != "" || t.Locked || t.House != "" && (t.State != "stored" || !houseAccess(d.Projects[t.House], f.ID)) || t.State == "buried" || (t.Owner != "" && t.Owner != f.ID) {
+		if t.ID == "" || t.ReservedFor != "" || t.SupplyFor != "" || t.Actor != "" || t.Locked || t.House != "" && (t.State != "stored" || !houseAccess(d.Projects[t.House], f.ID)) || t.State == "buried" || (t.Owner != "" && t.Owner != f.ID) {
 			return errors.New("object is unavailable")
 		}
 		if e := storePossession(d, f, t); e != nil {
@@ -914,26 +931,17 @@ func transferObject(d *Durable, host string, f *Familiar, c Command) error {
 			continue
 		}
 		if c.Value == "gift" {
-			peer, ok := d.Residents[c.Target]
-			if !ok || peer.ID == f.ID {
-				return errors.New("choose another local resident")
+			if _, exists := d.Objects[t.ID]; exists || !looseRoom(d, t.Kind, "") {
+				return errors.New("There is no room to stage this gift in the habitat.")
 			}
-			theirs := inventory(peer)
-			if len(theirs) >= worldSettings(d).Storage {
-				return errors.New("their inventory is full")
+			at, display := residentLocation(d, f.ID)
+			t.Host, t.State, t.Display, t.X, t.Y = host, "available", display, at[0], at[1]
+			d.Objects[t.ID] = t
+			l := f.life()
+			if _, err := offerGift(d, f, &l, Command{Other: t.ID, Target: c.Target}, host); err != nil {
+				return err
 			}
-			for _, item := range theirs {
-				if item.ID == t.ID {
-					return errors.New("that object is already in their inventory")
-				}
-			}
-			t.Owner = peer.ID
-			setInventory(&peer, append(theirs, t))
-			peer.remember("gift", "Received "+t.Name+" from "+f.Name, f.ID, "private")
-			if !stateFits(d.Config, peer) {
-				return errors.New("their state quota is full")
-			}
-			d.Residents[peer.ID] = peer
+			f.setLife(l)
 		} else {
 			if !canCreateObject(d, t.Kind) || !posValid(c.X, c.Y) {
 				return errors.New("world limit or invalid position")

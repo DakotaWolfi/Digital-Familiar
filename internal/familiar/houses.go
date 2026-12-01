@@ -183,7 +183,7 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 				if t.Kind == "cushion" || t.Kind == "pillow" || t.Kind == "blanket" {
 					v.Comfort += 4 * installedState(t).Condition * installedState(t).Quality / 7500
 				}
-			} else if t.Actor == "" && t.ReservedFor == "" && !t.Hidden && !t.Locked && t.State != "buried" {
+			} else if t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" && !t.Hidden && !t.Locked && t.State != "buried" {
 				t.Pixels, t.Texture = "", ""
 				v.Depot = append(v.Depot, t.normal(h.ID))
 			}
@@ -309,7 +309,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		p.House = &h
 		d.Projects[p.ID] = p
 	case "house-store":
-		if t.ID == "" || t.Actor != "" || t.Locked || t.State == "buried" || t.State == "installed" || t.House != "" || t.ReservedFor != "" || !storedRoom(d, p.ID) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+		if t.ID == "" || t.Actor != "" || t.Locked || t.State == "buried" || t.State == "installed" || t.House != "" || (t.ReservedFor != "" || t.SupplyFor != "") || !storedRoom(d, p.ID) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
 			return nil, errors.New("object unavailable or house storage is full")
 		}
 		if t.Owner != "" && !houseAccess(p, t.Owner) {
@@ -325,7 +325,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		d.Objects[t.ID] = t
 		logHouse(d, p.ID, c.ID, "stored", t.Name)
 	case "house-take":
-		if t.ID == "" || t.House != p.ID || t.Locked || t.Actor != "" || t.ReservedFor != "" || !looseRoom(d, t.Kind, t.ID) {
+		if t.ID == "" || t.House != p.ID || t.Locked || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") || !looseRoom(d, t.Kind, t.ID) {
 			return nil, errors.New("item is not available or loose object limit reached")
 		}
 		if len(contentsOf(d, t.ID)) > 0 {
@@ -336,7 +336,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		d.Objects[t.ID] = t
 		logHouse(d, p.ID, c.ID, "retrieved", t.Name)
 	case "house-install", "house-move-item":
-		if t.ID == "" || t.House != p.ID || t.Locked || t.Actor != "" || t.ReservedFor != "" || !posValid(c.X, c.Y) {
+		if t.ID == "" || t.House != p.ID || t.Locked || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") || !posValid(c.X, c.Y) {
 			return nil, errors.New("choose an available item and valid interior coordinates")
 		}
 		t.State, t.Touched = "installed", now()

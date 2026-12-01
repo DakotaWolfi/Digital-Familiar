@@ -306,6 +306,12 @@ func TestThreeResidentLivingWorld(t *testing.T) {
 		}
 	}
 	t.Log("Three residents retrieved and passed the same ball.")
+	require(t, h.withFamiliar(g.ID, func(v *Familiar) error {
+		l := v.life()
+		chooseActivity(v, &l, "standing", "resume after fetch", "I finished resting.", 8)
+		v.setLife(l)
+		return nil
+	}))
 	cookie := supply(t, h, "cookie", 480, 740)
 	perform(t, h, Command{Value: "gift-offer", ID: f.ID, Other: cookie.ID, Target: g.ID})
 	for i := 0; i < 22; i++ {

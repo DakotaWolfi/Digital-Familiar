@@ -40,11 +40,15 @@ func TestUnattendedHouseholdRepairs(t *testing.T) {
 		return nil
 	}))
 	hw := h.Probe.get()
-	var progress, search, playAndRest, overall int
+	var progress, replenished, playAndRest, overall int
 	require(t, h.DB.update(func(d *Durable) error {
 		for step := 0; step < 1200; step++ {
 			clock.Add(3)
+			lastSupply := d.LastSupply
 			h.advanceResidents(d, hw)
+			if d.LastSupply != lastSupply {
+				replenished++
+			}
 			recovered := true
 			for _, p := range homes {
 				_, value := worstRepair(d, d.Projects[p.ID])
@@ -52,11 +56,6 @@ func TestUnattendedHouseholdRepairs(t *testing.T) {
 				v := maintenanceStatus(d, d.Projects[p.ID])
 				if v.Progress > 0 {
 					progress++
-				}
-			}
-			for _, w := range d.Work {
-				if w.Kind == "maintenance search" {
-					search++
 				}
 			}
 			for _, f := range d.Residents {
@@ -67,7 +66,7 @@ func TestUnattendedHouseholdRepairs(t *testing.T) {
 			if recovered && overall == 0 {
 				overall = step
 			}
-			if len(d.Objects)+len(d.Projects) > worldSettings(d).Limit {
+			if count, _ := looseUsage(d, ""); count > looseLimit(d) || len(d.Projects) > worldSettings(d).Limit {
 				t.Fatal("world exceeded object limit")
 			}
 		}
@@ -85,10 +84,10 @@ func TestUnattendedHouseholdRepairs(t *testing.T) {
 		}
 		return nil
 	}))
-	if overall == 0 || progress == 0 || search == 0 || playAndRest == 0 {
-		t.Fatalf("incomplete simulation: recovered=%d, progress=%d, search=%d, play/rest=%d", overall, progress, search, playAndRest)
+	if overall == 0 || progress == 0 || replenished == 0 || playAndRest == 0 {
+		t.Fatalf("incomplete simulation: recovered=%d, progress=%d, replenished=%d, play/rest=%d", overall, progress, replenished, playAndRest)
 	}
-	t.Logf("3 houses restored above 90%% after %d simulated seconds, %d targeted search ticks, %d progress samples, %d play/rest/social resident ticks", 3*(overall+1), search, progress, playAndRest)
+	t.Logf("3 houses restored above 90%% after %d simulated seconds, %d targeted replenishments, %d progress samples, %d play/rest/social resident ticks", 3*(overall+1), replenished, progress, playAndRest)
 }
 
 func TestVacantRepairLeavesPrivateInventoryAlone(t *testing.T) {
@@ -162,7 +161,7 @@ func TestBlockedMaintenanceAndSeverity(t *testing.T) {
 	}
 	v, e := h.houseView(home.ID)
 	require(t, e)
-	if v.Maintenance.Urgency != "High priority" || v.Maintenance.Goal != "roof" || v.Maintenance.Blocked != "Waiting for supplies" || v.Maintenance.Missing["wood"] != 1 {
+	if v.Maintenance.Urgency != "High priority" || v.Maintenance.Goal != "roof" || v.Maintenance.Blocked != "Automatic replenishment is disabled" || v.Maintenance.Missing["wood"] != 1 {
 		t.Fatalf("incorrect maintenance diagnostics: %+v", v.Maintenance)
 	}
 	path := h.Dir

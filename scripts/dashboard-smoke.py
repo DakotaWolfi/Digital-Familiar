@@ -72,6 +72,9 @@ def main():
             assert page.get_by_role("link",name="GitHub repository").get_attribute("href")=="https://github.com/DakotaWolfi/Digital-Familiar"
             page.locator("#worldview > summary").click()
             expect(page.locator("#worldsummary")).to_contain_text("Simulation paused",timeout=12000)
+            page.locator("#world-accounting > summary").click()
+            expect(page.locator("#world-counts")).to_contain_text("Loose slots")
+            expect(page.locator("#world-counts")).to_contain_text("Stored or installed")
             page.locator("#worldx").fill("850")
             page.locator("#worldy").fill("810")
             page.locator("#supplykind").select_option("wood")

@@ -2,6 +2,7 @@ package familiar
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 )
 
@@ -14,7 +15,7 @@ func offerGift(d *Durable, f *Familiar, l *Life, c Command, host string) (GiftOf
 	t := d.Objects[c.Other].normal(host)
 	target, ok := d.Residents[c.Target]
 	m := GiftOffer{t.ID, t.Name, f.ID, c.Target, "carrying", now() + 100}
-	if !ok || target.ID == f.ID || t.ID == "" || t.Hidden || t.Locked || t.Favourite || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || t.State == "buried" || t.State == "installed" {
+	if !ok || target.ID == f.ID || t.ID == "" || t.Hidden || t.Locked || t.Favourite || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || t.State == "buried" || t.State == "installed" || len(contentsOf(d, t.ID)) != 0 {
 		return m, errors.New("choose an eligible gift and a local recipient")
 	}
 	if _, busy := d.Work[f.ID]; busy || l.Session != "" {
@@ -38,9 +39,16 @@ func tickGift(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		return
 	}
 	if w.Phase == "offered" {
+		if !residentGiftAtRecipient(d, w, *f, g) {
+			w.Phase, w.Expires = "gift-carry", now()+55
+			d.Work[f.ID] = w
+			leaveHouse(d, f.ID)
+			taskActivity(f, l, "carrying", "bring "+t.Name+" to "+g.Name, "My friend moved. I’ll bring the gift over.")
+			return
+		}
 		// Manual offers remain available for the owner to accept. An autonomous
 		// visitor may accept after a visible greeting and a brief pause.
-		if w.Source == "autonomous" && w.Expires-now() <= 24 && d.Work[g.ID].Kind == "" {
+		if w.Source == "autonomous" && w.Expires-now() <= 24 && residentCanAcceptGift(d, g) {
 			f.setLife(*l)
 			d.Residents[f.ID] = *f
 			if respondGift(d, Command{ID: g.ID, Target: f.ID, Other: t.ID, Reserve: true}) == nil {
@@ -55,27 +63,25 @@ func tickGift(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	}
 	house := residentHouse(d, f.ID, g.ID)
 	if w.Phase == "approach" {
-		w.ToX, w.ToY = t.X, t.Y
+		w.ToX, w.ToY, w.Display = t.X, t.Y, t.Display
 	} else if house.ID != "" {
-		w.ToX, w.ToY = house.X, house.Y
+		w.ToX, w.ToY, w.Display = house.X, house.Y, house.Display
 	} else {
 		if pid := d.HouseOccupants[g.ID]; pid != "" {
 			interruptWork(d, f.ID)
 			chooseActivity(f, l, "sitting", "finish the gift visit", "The house cannot receive visitors.", 8)
 			return
 		}
-		to := d.Positions[g.ID]
-		if to == [2]int{} {
-			to = [2]int{500, 825}
-		}
-		w.ToX, w.ToY = min(1000, to[0]+28), to[1]
+		to, display := residentLocation(d, g.ID)
+		to = visitorOffset(to)
+		w.ToX, w.ToY, w.Display = to[0], to[1], display
 	}
 	var x, y bool
 	w.X, x = approach(w.X, w.ToX)
 	w.Y, y = approach(w.Y, w.ToY)
 	d.Positions[f.ID] = [2]int{w.X, w.Y}
 	if t.State == "carried" {
-		t.X, t.Y = w.X, w.Y
+		t.X, t.Y, t.Display = w.X, w.Y, w.Display
 		d.Objects[t.ID] = t
 	}
 	f.Schedule.Next = now() + 3
@@ -86,6 +92,15 @@ func tickGift(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			d.Objects[t.ID] = t
 			taskActivity(f, l, "carrying", "bring "+t.Name+" to "+g.Name, "I am carrying a gift.")
 		} else {
+			if w.Phase == "gift-carry" {
+				w.Phase = "gift-ready"
+				d.Work[f.ID] = w
+				return
+			}
+			if !residentCanAcceptGift(d, g) {
+				d.Work[f.ID] = w
+				return
+			}
 			if house.ID != "" {
 				if enterHouse(d, *f, house) != nil {
 					interruptWork(d, f.ID)
@@ -101,6 +116,18 @@ func tickGift(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	}
 	d.Work[f.ID] = w
 }
+func residentCanAcceptGift(d *Durable, g Familiar) bool {
+	return d.Work[g.ID].Phase == "" && availableForPair(g, "greet")
+}
+
+func residentGiftAtRecipient(d *Durable, w Work, f, g Familiar) bool {
+	if inside := d.HouseOccupants[g.ID]; inside != "" {
+		return d.HouseOccupants[f.ID] == inside && canVisit(d, f, d.Projects[inside]) == nil
+	}
+	at, display := residentLocation(d, g.ID)
+	return d.HouseOccupants[f.ID] == "" && display == w.Display && nearby([2]int{w.X, w.Y}, at, 116)
+}
+
 func respondGift(d *Durable, c Command) error {
 	w, ok := d.Work[c.Target]
 	f, from := d.Residents[c.Target]
@@ -113,15 +140,21 @@ func respondGift(d *Durable, c Command) error {
 		interruptWork(d, f.ID)
 		return nil
 	}
+	if !residentCanAcceptGift(d, g) || !residentGiftAtRecipient(d, w, f, g) {
+		return fmt.Errorf("%s is busy or too far away to accept the gift", g.Name)
+	}
 	delete(d.Work, f.ID)
-	t.Owner, t.Actor, t.State, t.House, t.Touched = g.ID, "", "available", "", now()
+	t.Owner, t.Actor, t.State, t.House, t.Touched, t.Shared = g.ID, "", "available", "", now(), false
 	p, ok := nearbyHouse(d, t)
 	if inside := d.Projects[d.HouseOccupants[g.ID]]; houseAccess(inside, g.ID) {
 		p, ok = inside, true
 	}
-	if ok && storedRoom(d, p.ID) && (t.Kind != "pixel" || housePixelRoom(d, p.ID)) {
+	if ok && houseAccess(p, g.ID) && storedRoom(d, p.ID) && (t.Kind != "pixel" || housePixelRoom(d, p.ID)) {
 		t.State, t.House, t.X, t.Y, t.Display = "stored", p.ID, p.X, p.Y, p.Display
 		logHouse(d, p.ID, g.ID, "received gift", t.Name)
+	}
+	if t.State == "available" && !looseRoom(d, t.Kind, t.ID) && !chargesLoose(d, d.Objects[t.ID]) {
+		return errors.New("There is no room to put down the gift.")
 	}
 	d.Objects[t.ID] = t
 	l := g.life()
@@ -186,7 +219,7 @@ func socialInitiative(d *Durable, f *Familiar, l *Life, host string) bool {
 	l.SocialStatus = "Looking for a gift, an open home or a ball."
 	var ball, gift Toy
 	for _, t := range d.Objects {
-		if t.ReservedFor != "" || t.Locked || t.Favourite || t.Hidden || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || !contains([]string{"stored", "available"}, t.State) {
+		if (t.ReservedFor != "" || t.SupplyFor != "") || t.Locked || t.Favourite || t.Hidden || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || !contains([]string{"stored", "available"}, t.State) {
 			continue
 		}
 		if t.Kind == "ball" && (ball.ID == "" || t.ID < ball.ID) {

@@ -13,6 +13,7 @@ type GuestIdentity struct {
 	Trip, Familiar string
 	Origin         string `json:",omitempty"`
 	LeaseAt        int64
+	Feedback       string       `json:",omitempty"`
 	Cargo          []VisitCargo `json:",omitempty"`
 }
 type VisitCargo struct{ ID, Kind string }
@@ -53,7 +54,7 @@ func projectGuest(a guestActivity) Resident {
 	}
 	return Resident{ID: guestSlot(a.Trip.ID), Name: p.Name, Species: p.Species, Appearance: p.Appearance, Palette: colors,
 		Activity: a.Name, Scene: a.Scene, Position: a.Position,
-		Guest: &GuestIdentity{Trip: a.Trip.ID, Familiar: a.Trip.Familiar, Origin: a.Trip.Origin, LeaseAt: a.Deadline.UnixMilli()}}
+		Guest: &GuestIdentity{Trip: a.Trip.ID, Familiar: a.Trip.Familiar, Origin: a.Trip.Origin, LeaseAt: a.Deadline.UnixMilli(), Feedback: a.Feedback}}
 }
 
 func (h *Host) visitingCompanions() []Resident {
@@ -79,68 +80,86 @@ func (h *Host) visitingCompanions() []Resident {
 func (h *Host) updateVisitors() {
 	h.globalViewMu.Lock()
 	defer h.globalViewMu.Unlock()
-	var actions []Command
-	h.DB.view(func(d *Durable) {
-		if d.Global == nil || !d.Global.Link.Accepting || d.Draining || worldSettings(d).Paused {
-			return
+	var trips []string
+	for trip := range h.globalActivities {
+		trips = append(trips, trip)
+	}
+	sort.Strings(trips)
+	for _, trip := range trips {
+		a := h.globalActivities[trip]
+		if a.Encounter.Kind != "" {
+			h.advanceVisitorEncounter(&a)
+			h.globalActivities[trip] = a
+			continue
 		}
-		for id, a := range h.globalActivities {
-			if !a.active() || a.Trip.Recall || a.Hold > now() {
-				continue
+		if !a.active() || a.Trip.Recall || a.Hold > now() {
+			continue
+		}
+		if a.Scene.HasTarget {
+			moveGuest(&a)
+		}
+		if a.Until > now() {
+			h.globalActivities[trip] = a
+			continue
+		}
+		needsSupply := false
+		h.DB.view(func(d *Durable) { needsSupply = guestHabitat(d, a, h.instance) == nil && visitorNeedsSupply(d, a) })
+		if needsSupply {
+			_ = h.DB.update(func(d *Durable) error {
+				if guestHabitat(d, a, h.instance) == nil {
+					replenishVisitorResource(d, a, h.ID)
+				}
+				return nil
+			})
+		}
+		var requested Command
+		h.DB.view(func(d *Durable) {
+			if guestHabitat(d, a, h.instance) != nil {
+				return
 			}
 			if a.Scene.Inside != "" && guestHouseAccess(d, a, d.Projects[a.Scene.Inside]) != nil {
 				leaveGuestHouse(d, &a)
 			}
-			if a.Until <= now() {
-				if a.Name == "digging" {
-					if t := d.Objects[a.Scene.Toy]; availableVisitObject(t) && t.Owner == "" {
-						actions = append(actions, Command{ID: id, Value: "collect", Target: t.ID})
+			requested = autonomousWelcome(d, a)
+			if requested.Value != "" {
+				return
+			}
+			if a.Scene.Inside != "" {
+				leaveGuestHouse(d, &a)
+			}
+			step := seedOf(trip, now()/8)
+			a.Scene.HasTarget, a.Scene.Toy, a.Scene.Partner, a.Scene.Rendezvous = false, "", "", false
+			a.Name, a.Until = "exploring", now()+10+int64(step%9)
+			a.Scene.X, a.Scene.Y, a.Scene.TargetDisplay = 120+int(step%760), 350+int(step/1000%550), a.Display
+			a.Scene.HasTarget = true
+			if step%4 == 0 {
+				a.Name, a.Scene.HasTarget = "resting", false
+			}
+			if a.Trip.Social && a.Trip.Experiences && hospitality(d).Collect && habitatSettings(d).Digging && step%3 == 0 {
+				var chosen Toy
+				for _, t := range d.Objects {
+					if availableVisitObject(t) && t.Owner == "" && (chosen.ID == "" || t.Discovered < chosen.Discovered || t.Discovered == chosen.Discovered && t.ID < chosen.ID) {
+						chosen = t
 					}
 				}
-				step := seedOf(id, now()/8)
-				a.Scene.HasTarget, a.Scene.Toy, a.Scene.Partner = false, "", ""
-				if a.Scene.Inside != "" {
-					leaveGuestHouse(d, &a)
-				}
-				a.Name, a.Until = "exploring", now()+10+int64(step%9)
-				a.Scene.X, a.Scene.Y = 120+int(step%760), 350+int(step/1000%550)
-				a.Scene.HasTarget = true
-				if step%4 == 0 {
-					a.Name, a.Scene.HasTarget = "resting", false
-				}
-				if step%11 == 0 && a.Trip.Social && a.Scene.Inside == "" {
-					var chosen Project
-					for _, p := range d.Projects {
-						if guestHouseAccess(d, a, p) == nil && (chosen.ID == "" || p.ID < chosen.ID) {
-							chosen = p
-						}
-					}
-					if chosen.ID != "" {
-						actions = append(actions, Command{ID: id, Value: "enter", Target: chosen.ID})
-					}
-				}
-				if step%7 == 0 && a.Trip.Experiences && hospitality(d).Collect && habitatSettings(d).Digging {
-					a.Name, a.Scene.HasTarget = "digging", false
-					a.Scene.DirtParticles = habitatSettings(d).Particles
-					var chosen Toy
-					for _, t := range d.Objects {
-						if availableVisitObject(t) && t.Owner == "" && (chosen.ID == "" || t.ID < chosen.ID) {
-							chosen = t
-						}
-					}
-					if chosen.ID != "" {
-						a.Scene.X, a.Scene.Y, a.Scene.TargetDisplay, a.Scene.Toy = chosen.X, chosen.Y, chosen.Display, chosen.ID
-						a.Scene.HasTarget = true
-					}
-				} else {
-					a.Scene.DirtParticles = false
+				if chosen.ID != "" {
+					requested = Command{ID: trip, Value: "collect", Target: chosen.ID}
 				}
 			}
-			h.globalActivities[id] = a
+		})
+		h.globalActivities[trip] = a
+		if requested.Value != "" {
+			if requested.Value == "gift-offer" {
+				if h.hospitalityAction(requested, a) == nil {
+					a.Feedback = "A resident offered a gift. Accept it to arrange a handoff."
+					a.SocialAfter = now() + max(60, int64(clutterSocialMinutes(h))*60)
+					a.Until = now() + 12
+					h.globalActivities[trip] = a
+				}
+			} else {
+				_, _ = h.startVisitorEncounter(requested, a, true)
+			}
 		}
-	})
-	for _, c := range actions {
-		_ = h.hospitalityAction(c, h.globalActivities[c.ID])
 	}
 }
 
@@ -173,6 +192,7 @@ func leaveGuestHouse(d *Durable, a *guestActivity) {
 	p := d.Projects[a.Scene.Inside]
 	a.Scene.Inside = ""
 	if p.ID != "" {
+		a.Position, a.Display = [2]int{p.X, p.Y}, p.Display
 		a.Scene.Exit = &ExteriorExit{ID: id(), Display: p.Display, X: p.X, Y: p.Y}
 	}
 }
@@ -188,16 +208,15 @@ func (h *Host) visitCommand(c Command) (any, error) {
 	if c.Action == "inspect" || c.Action == "global-visitor" && c.Value == "inspect" {
 		return projectGuest(a), nil
 	}
-	var accepting bool
-	h.DB.view(func(d *Durable) {
-		accepting = d.Global != nil && d.Global.Link.Accepting && !d.Draining && !d.BackupHold && d.Retirement == nil
-	})
-	if !accepting {
-		return nil, errors.New("visitor habitat is paused")
+	var ready error
+	h.DB.view(func(d *Durable) { ready = guestHabitat(d, a, h.instance) })
+	if ready != nil {
+		return nil, ready
 	}
 	if c.Action == "world" {
 		switch c.Value {
 		case "desktop-hold":
+			h.cancelVisitorEncounter(&a, "Interaction interrupted by moving the visitor.")
 			a.Name, a.Hold, a.Until = "carried", now()+4, now()+4
 		case "desktop-cancel":
 			a.Name, a.Hold, a.Until = "standing", 0, now()+3
@@ -205,7 +224,8 @@ func (h *Host) visitCommand(c Command) (any, error) {
 			if !posValid(c.X, c.Y) || len(c.Name) > 64 {
 				return nil, errors.New("choose a valid habitat location")
 			}
-			a.Position, a.Scene = [2]int{c.X, c.Y}, Scene{Exit: &ExteriorExit{ID: id(), Display: c.Name, X: c.X, Y: c.Y}}
+			h.cancelVisitorEncounter(&a, "Interaction interrupted by moving the visitor.")
+			a.Position, a.Display, a.Scene = [2]int{c.X, c.Y}, c.Name, Scene{Exit: &ExteriorExit{ID: id(), Display: c.Name, X: c.X, Y: c.Y}}
 			a.Name, a.Hold, a.Until = "standing", 0, now()+7
 		default:
 			return nil, errors.New("this visitor cannot change local property")
@@ -214,7 +234,22 @@ func (h *Host) visitCommand(c Command) (any, error) {
 		return nil, nil
 	}
 	if c.Action == "global-visitor" {
-		return nil, h.hospitalityAction(c, a)
+		switch c.Value {
+		case "cancel-encounter":
+			if a.Encounter.Kind == "" || a.Encounter.Complete != 0 {
+				return nil, errors.New("There is no approach to cancel.")
+			}
+			h.cancelVisitorEncounter(&a, "Interaction cancelled.")
+			h.globalActivities[c.ID] = a
+			return a.Feedback, nil
+		case "meet", "play-together", "talk-together", "explore-together", "collect", "gift-accept", "guest-gift-accept", "visit-building", "maintain":
+			return h.startVisitorEncounter(c, a, false)
+		}
+		if err := h.hospitalityAction(c, a); err != nil {
+			return nil, err
+		}
+		reply := map[string]string{"gift-offer": "Gift offered. Accept it to arrange a handoff.", "guest-offer": "Gift offered. The resident can accept it.", "gift-decline": "Gift declined.", "guest-gift-decline": "Gift declined.", "invite": "Invitation granted.", "revoke": "Invitation revoked.", "enter": "Visitor entered the building.", "leave": "Visitor left the building."}[c.Value]
+		return reply, nil
 	}
 	if c.Action != "engage" {
 		return nil, errors.New("this action requires the familiar’s home household")
@@ -222,8 +257,8 @@ func (h *Host) visitCommand(c Command) (any, error) {
 	if !a.Trip.Social && contains([]string{"pet", "attention", "talk", "play", "toy"}, c.Value) {
 		return nil, errors.New("visitor social activities are disabled by the household")
 	}
-	if a.Cooldown > now() {
-		return "Give your visitor a moment.", nil
+	if a.Encounter.Kind != "" || a.Cooldown > now() {
+		return nil, errors.New("The visitor is busy. Give them a moment.")
 	}
 	reply := "Hello! I’m here for a visit."
 	switch c.Value {
@@ -251,13 +286,14 @@ func (h *Host) visitCommand(c Command) (any, error) {
 	if c.Value != "toy" {
 		a.Scene.HasTarget = false
 	}
+	a.Feedback = ""
 	a.Scene.Speech, a.Scene.SpokenAt, a.Until, a.Cooldown = reply, now(), now()+8, now()+2
 	h.globalActivities[c.ID] = a
 	return reply, nil
 }
 
 func guestToy(t Toy) bool {
-	return t.ID != "" && !t.Hidden && !t.Locked && !t.Structure && t.House == "" && t.Actor == "" && t.ReservedFor == "" &&
+	return t.ID != "" && !t.Hidden && !t.Locked && !t.Structure && t.House == "" && t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" &&
 		(t.Owner == "" || t.Shared) && (t.State == "available" || t.State == "placed" || t.State == "dropped") && contains([]string{"ball", "puzzle", "toy"}, t.Kind)
 }
 
@@ -265,8 +301,8 @@ func (h *Host) hospitalityAction(c Command, a guestActivity) error {
 	// The caller holds globalViewMu so lease transitions and permission changes
 	// cannot race local visitor actions.
 	err := h.DB.update(func(d *Durable) error {
-		if d.Draining || d.Global == nil || !d.Global.Link.Accepting || worldSettings(d).Paused {
-			return errors.New("visitor habitat is paused")
+		if err := guestHabitat(d, a, h.instance); err != nil {
+			return err
 		}
 		p := d.Projects[c.Target]
 		switch c.Value {
@@ -293,8 +329,8 @@ func (h *Host) hospitalityAction(c Command, a guestActivity) error {
 				return nil
 			}
 			offer := d.Global.GuestOffers[c.ID]
-			v := d.Global.Cargo[c.ID][offer.Object]
-			if offer.Owner != f.ID || v.Item == "" || !fitsObject(d) {
+			v := availableGuestCargo(d, c.ID, offer.Object)
+			if offer.Owner != f.ID || v.Item == "" || !looseRoom(d, v.Type, "") || !visitorAtResident(d, a, f.ID) {
 				return errors.New("gift offer unavailable or no room for the item")
 			}
 			if err := queueVisitRecord(d, a, visitExperience{ID: id(), Kind: "gift-out", Peer: f.ID, Item: v.Item, Type: v.Type}, nil); err != nil {
@@ -302,41 +338,7 @@ func (h *Host) hospitalityAction(c Command, a guestActivity) error {
 			}
 			delete(d.Global.GuestOffers, c.ID)
 			return nil
-		case "meet", "play-together":
-			f := d.Residents[c.Other]
-			if !a.Trip.Social || f.ID == "" || !hubIdentifier(a.Trip.Familiar, 32) || a.Cooldown > now() {
-				return errors.New("choose an available local familiar and visitor")
-			}
-			kind := "met"
-			a.Name = "greeting"
-			if c.Value == "play-together" {
-				l := f.life()
-				if l.Energy < 20 || l.Session != "" || d.Work[f.ID].Kind != "" || d.HouseOccupants[f.ID] != "" {
-					return errors.New("the resident is resting or already playing")
-				}
-				kind, a.Name = "played", "playing"
-				chooseActivity(&f, &l, "playing", "play with a visitor", "We agreed to play together.", 12)
-				l.Partner = guestSlot(a.Trip.ID)
-				f.setLife(l)
-			}
-			if err := queueVisitEvent(d, a, kind, f.ID, nil); err != nil {
-				return err
-			}
-			if f.Relationships == nil {
-				f.Relationships = map[string]int{}
-			}
-			f.Relationships[guestKey(a)] = min(100, f.Relationships[guestKey(a)]+1)
-			f.remember("travel", "Spent time with "+bounded(a.Trip.Appearance.Name, 60)+" during a visit.", guestKey(a), "private")
-			d.Residents[f.ID] = f
-			if f.Relationships[guestKey(a)] >= 3 && hospitality(d).Invitations &&
-				(taste(f, "social") >= 30 || character(f, "friendly", "social", "curious")) {
-				for _, home := range d.Projects {
-					if isHouse(home) && home.Owner == f.ID && !communal(home) && houseSettings(home).Visitors == "friends" && d.Global.Invites[home.ID][guestKey(a)] != "-" {
-						grantGuestInvitation(d, home, guestKey(a), f.ID)
-					}
-				}
-			}
-			a.Scene.Partner, a.Until, a.Cooldown = f.ID, now()+12, now()+8
+
 		case "collect", "gift-offer", "gift-accept", "gift-decline":
 			if !a.Trip.Social || a.Scene.Inside != "" {
 				return errors.New("visitor must be outside and social activities enabled")
@@ -365,11 +367,11 @@ func (h *Host) hospitalityAction(c Command, a guestActivity) error {
 			kind, peer := "collected", ""
 			if c.Value == "gift-accept" {
 				g := d.Global.Gifts[c.ID]
-				if !hospitality(d).Gifts || !a.Trip.Souvenirs || t.Owner != g.Owner || d.Residents[g.Owner].ID == "" {
+				if !hospitality(d).Gifts || !a.Trip.Souvenirs || t.Owner != g.Owner || !visitorAtResident(d, a, g.Owner) || !residentAtItem(d, g.Owner, t) {
 					return errors.New("the gift offer is no longer available")
 				}
 				kind, peer = "gift", g.Owner
-			} else if !hospitality(d).Collect || t.Owner != "" {
+			} else if !hospitality(d).Collect || t.Owner != "" || a.Display != t.Display || !nearby(a.Position, [2]int{t.X, t.Y}, 24) {
 				return errors.New("visitors may collect only unowned, unreserved objects")
 			}
 			if err := queueVisitEvent(d, a, kind, peer, &t); err != nil {
@@ -378,11 +380,10 @@ func (h *Host) hospitalityAction(c Command, a guestActivity) error {
 			if kind == "gift" {
 				delete(d.Global.Gifts, c.ID)
 			}
-			a.Scene.X, a.Scene.Y, a.Scene.TargetDisplay, a.Scene.HasTarget = t.X, t.Y, t.Display, true
-			a.Name, a.Until = "collecting", now()+10
+			a.Name, a.Until = "inspecting object", now()+6
 		case "maintain":
 			if !communal(p) || p.Locked || p.Improvement != nil || houseSettings(p).Maintenance == "owner" ||
-				!hospitality(d).Maintenance || guestHouseAccess(d, a, p) != nil || a.Cooldown > now() {
+				!hospitality(d).Maintenance || guestHouseAccess(d, a, p) != nil || a.Display != p.Display || !nearby(a.Position, [2]int{p.X, p.Y}, 24) {
 				return errors.New("this building cannot receive visitor maintenance")
 			}
 			condition := copyState(condition(p))

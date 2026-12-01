@@ -86,7 +86,7 @@ function drawHabitat(ts){
    const other=previous.get(scene.Partner);
    if(scene.HasTarget){
      m.tx=.08+.84*scene.X/1000;m.ty=.49+(scene.Y/1000)*.46;
-     move=['collecting','carrying','settling','exploring','approaching','following'].includes(r.Activity);
+     move=scene.Rendezvous||['collecting','carrying','settling','exploring','approaching','following','digging'].includes(r.Activity);
    } else if(other&&scene.Session&&!['sleeping','resting','sitting','recalling a memory'].includes(r.Activity)){ if(r.Activity==='approaching')state='walking';
      const side=r.ID<scene.Partner?-1:1;
      m.tx=other.x+side*.15;m.ty=other.y;move=true;
@@ -106,7 +106,7 @@ function drawHabitat(ts){
      m.tx=Math.max(.08,Math.min(.92,m.tx));m.ty=Math.max(.49,Math.min(.96,m.ty));
      const dx=(m.tx-m.x)*w,dy=(m.ty-m.y)*h,dist=Math.hypot(dx,dy);
      if(dist>2){
-       const speed=(scene.HasTarget?64:['running','playing'].includes(r.Activity)?100:56)*(/quiet|shy|ruhig/i.test(r.Personality)?.72:1);
+       const speed=(scene.Rendezvous?115:scene.HasTarget?64:['running','playing'].includes(r.Activity)?100:56)*(/quiet|shy|ruhig/i.test(r.Personality)?.72:1);
        const part=Math.min(1,dt*speed*Math.min(1,.3+dist/40)/dist);
        m.x+=dx/w*part;m.y+=dy/h*part;if(Math.abs(dx)>8&&t>=(m.turnAt||0)&&m.right!==(dx>0)){m.right=dx>0;m.turnAt=t+.55;}
        if(scene.Carry)state='carrying object';else if(speed>72)state='trotting';else if(state!=='running')state='walking';

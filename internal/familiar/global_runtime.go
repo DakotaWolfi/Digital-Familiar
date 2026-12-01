@@ -11,13 +11,16 @@ import (
 )
 
 type guestActivity struct {
-	Name        string
-	Deadline    time.Time
-	Trip        HubTrip
-	Position    [2]int
-	Scene       Scene
-	Until, Hold int64
-	Cooldown    int64
+	Name, Display, Feedback string
+	Encounter               visitorEncounter
+	SocialAfter             int64
+	Welcomed, Farewell      bool
+	Deadline                time.Time
+	Trip                    HubTrip
+	Position                [2]int
+	Scene                   Scene
+	Until, Hold             int64
+	Cooldown                int64
 }
 
 func (a guestActivity) active() bool {
@@ -83,6 +86,11 @@ func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 		return h.hubStatus(), nil
 	case "global-visitor":
 		return h.visitCommand(c)
+	case "global-gesture":
+		if c.Value == "met-residents" {
+			c.Action, c.Value = "global-visitor", "meet"
+			return h.visitCommand(c)
+		}
 	case "global-hospitality":
 		return h.configureHospitality(c)
 	case "global-settings":
@@ -388,6 +396,9 @@ func guestSlot(id string) string { return "guest-" + id }
 
 func (h *Host) forgetGuest(id string) error {
 	h.globalViewMu.Lock()
+	if a, ok := h.globalActivities[id]; ok {
+		h.cancelVisitorEncounter(&a, "The visitor left.")
+	}
 	delete(h.globalActivities, id)
 	h.globalViewMu.Unlock()
 	return h.DB.update(func(d *Durable) error {
@@ -434,6 +445,7 @@ func (h *Host) renewGuest(ctx context.Context, link hubLink, t HubTrip, g hubGue
 	activity := h.globalActivities[t.ID]
 	if activity.Trip.ID == "" {
 		activity.Name, activity.Until = "arriving", now()+4
+		activity.Position = [2]int{150 + int(seedOf(t.ID, 0)%700), 825}
 	}
 	activity.Trip, activity.Deadline = receipt, deadline
 	h.globalActivities[t.ID] = activity
@@ -459,6 +471,9 @@ func (h *Host) releaseGuest(ctx context.Context, link hubLink, t HubTrip, g hubG
 		return err
 	}
 	h.globalViewMu.Lock()
+	if a, ok := h.globalActivities[t.ID]; ok {
+		h.cancelVisitorEncounter(&a, "The visitor left.")
+	}
 	delete(h.globalActivities, t.ID)
 	h.globalViewMu.Unlock()
 	var r struct {
@@ -488,8 +503,15 @@ func (h *Host) guestGesture(ctx context.Context, link hubLink, c Command) error 
 	h.globalViewMu.RLock()
 	view := h.globalActivities[c.ID]
 	h.globalViewMu.RUnlock()
-	if g.Instance != h.instance || g.Stopping || !view.active() {
+	if g.Instance != h.instance || g.Stopping || !view.active() || view.Trip.Recall {
 		return errors.New("this guest has no active lease")
+	}
+	var closeEnough bool
+	h.DB.view(func(d *Durable) {
+		closeEnough = guestHabitat(d, view, h.instance) == nil && visitorAtResident(d, view, f.ID)
+	})
+	if !closeEnough {
+		return errors.New("Meet the visitor in the habitat before offering a keepsake.")
 	}
 	var out struct {
 		Recorded bool `json:"recorded"`

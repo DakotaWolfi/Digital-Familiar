@@ -127,6 +127,7 @@ function maintenanceSummary(v){
  if(v.Need){
   box.append(node('span','Materials collected'),conditionBar('Materials collected',v.Materials,'progress'),node('span','Project progress'),conditionBar('Project progress',v.Progress,'progress'));
   box.append(node('small',tr('Required materials')+' · '+materialsSummary(v.Need)),node('small',tr('Missing materials')+' · '+materialsSummary(v.Missing)));
+  box.append(node('small',tr('Available materials')+' · '+materialsSummary(v.Available)),node('small',tr('Reserved materials')+' · '+materialsSummary(v.Reserved)));
   box.append(node('small',tr('Project lead')+' · '+knownResidentName(v.Lead)));
   if(v.Helpers?.length)box.append(node('small',tr('Construction helpers')+' · '+v.Helpers.map(knownResidentName).join(', ')));
   if(v.Contributions)box.append(node('small',tr('Contributions')+' · '+Object.entries(v.Contributions).map(([who,n])=>knownResidentName(who)+' '+n).join(', ')));
