@@ -1,7 +1,7 @@
 name: Verify and package Familiar
 on:
   push:
-    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047, feature/global-travel-hotfix-v0471, feature/android-https-hotfix-v0472, feature/world-without-borders-v048, feature/visitor-polish-v0481, feature/social-world-polish-v0482]
+    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047, feature/global-travel-hotfix-v0471, feature/android-https-hotfix-v0472, feature/world-without-borders-v048, feature/visitor-polish-v0481, feature/social-world-polish-v0482, integration/digital-familiar-v049]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -77,11 +77,13 @@ jobs:
           python -m pip install playwright==1.62.0
           if command -v google-chrome >/dev/null; then
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
+            python scripts/graphics-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
           else
             python -m playwright install chromium --only-shell
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe
+            python scripts/graphics-smoke.py --binary ./familiar-demo.exe
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe
           fi
@@ -195,7 +197,7 @@ jobs:
             apk=dist/Familiar-android.apk
             if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
             badging=$("$bt/aapt2" dump badging "$apk")
-            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='18' versionName='$(cat VERSION)'" <<< "$badging"
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='19' versionName='$(cat VERSION)'" <<< "$badging"
             actual=$("$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}')
             test "$actual" = "$expected"
           done
@@ -269,8 +271,8 @@ jobs:
           git fetch --depth 1 origin tag v0.4.8.2
           git archive v0.4.8.2 | tar -x -C "$previous"
           FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-17" "$previous/scripts/build-android.sh"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-18" scripts/build-android.sh
-          for code in 17 18; do
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-19" scripts/build-android.sh
+          for code in 17 19; do
             manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
             grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
           done
@@ -287,7 +289,7 @@ jobs:
           api-level: 35
           arch: x86_64
           script: |
-            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-17/Familiar-android.apk" "$RUNNER_TEMP/in-place-18/Familiar-android.apk"
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-17/Familiar-android.apk" "$RUNNER_TEMP/in-place-19/Familiar-android.apk"
             adb uninstall ch.collarpet.familiar.living
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
             python3 scripts/android-https-smoke.py dist/debug/Familiar-android.apk
@@ -363,4 +365,4 @@ jobs:
           printf '\nAndroid public signer SHA-256 %s.\n' "$signer" >> "$RUNNER_TEMP/familiar-release-notes.md"
           test "$signer" = edb5e01166a7d3245537b35094fab08a3eb9e76a1f072294f771d2a89e41d6f4
           printf '\nThe APKs use the same permanent signer as v0.4.7.2. Update using the same Android package ID.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
-          gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag — A Little More Alive" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*

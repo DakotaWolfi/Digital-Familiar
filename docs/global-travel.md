@@ -79,10 +79,12 @@ Open a resident’s inspector and expand **Familiar home** to see its permanent 
 
 For a single visit from an enrolled current host, choose **Use this host as the temporary return home for this visit**. The trip uses that already-enrolled host for return and recall, including waiting in hub custody if it goes offline. The familiar’s permanent home stays in its encrypted checkpoint. Upgrade the receiving or recovery host to v0.4.8.1 before retrieving a temporary-home trip. Earlier builds reject a mismatch between the permanent home in the checkpoint and the trip’s return address.
 
-## v0.4.8.3 verification
+## v0.4.9 Travel Hub verification
 
 The published v0.4.8.2 tag reproduced both “Failed to fetch” messages in Chromium. After an enrolled runtime restarted, its loopback port changed while the dashboard tab retained the old origin and the previous heartbeat display. Both failures came from dashboard requests to the old local address. The public portal returned HTTP 200 and protocol 1 readiness over verified HTTPS during the investigation. That probe checked connectivity from the test environment.
 
 The automated checks exercise a local runtime restart with the same browser tab, a disposable HTTPS portal outage, automatic recovery, historical heartbeat display, HTTP 429, atomic settings, and normal departure and return. A TLS fixture also checks that malformed poll responses preserve guest custody and that a pending departure cannot block an unrelated guest lease renewal.
+
+Successful returns clear Recall pending as soon as the receiving host has confirmed the applicable custody receipt. If the hub commits the return while acknowledgement is in flight, the interface shows Return pending host confirmation until that last receipt is confirmed. The fix keeps the existing durable return journal and retry rules.
 
 Physical verification on the reported Windows HP installation is pending. With the Travel Hub panel open, restart the runtime and confirm the same tab recovers. Then briefly interrupt internet connectivity while leaving the runtime up. Confirm that the panel keeps the historical heartbeat, reports the portal failure and next automatic sync, and recovers after the network returns.

@@ -46,6 +46,7 @@ func detectedBoard() string {
 
 func initialHostConfig(hostname, board, platform string) Config {
 	cfg := defaults(hostname)
+	cfg.Graphics = "eco"
 	if cfg.Name == "" {
 		cfg.Name = "Digital Familiar"
 	}

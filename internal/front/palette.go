@@ -3,12 +3,16 @@ package front
 import (
 	"collar.pet/familiar/internal/familiar"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 )
 
 var mask image.Image
@@ -41,6 +45,54 @@ func init() {
 	}
 }
 
+var classicExpanded sync.Once
+var expandedPixels map[string][2]image.Image
+
+func expandedClassic() map[string][2]image.Image {
+	classicExpanded.Do(func() {
+		expandedPixels = make(map[string][2]image.Image)
+		for _, species := range familiar.Species[4:] {
+			sprite, regions := image.NewNRGBA(sheet.Bounds()), image.NewNRGBA(sheet.Bounds())
+			design := animalArt(species)
+			colors := animalColors(design, familiar.Resident{Species: species})
+			for activity, def := range poses.States {
+				for frame := 0; frame < sprite.Bounds().Dx()/32; frame++ {
+					k := artKey{species: species, action: animalAction(activity), phase: frame % def.Frames, phases: def.Frames, size: 32}
+					src := renderAnimal(k).image
+					for y := 0; y < 32; y++ {
+						for x := 0; x < 32; x++ {
+							c := src.NRGBAAt(x, y)
+							if c.A < 145 {
+								continue
+							}
+							c.A = 255
+							at := image.Pt(frame*32+x, def.Row*32+y)
+							sprite.SetNRGBA(at.X, at.Y, c)
+							for i, original := range colors {
+								if c == original {
+									regions.SetNRGBA(at.X, at.Y, color.NRGBA{R: uint8(i + 1), A: 255})
+									break
+								}
+							}
+						}
+					}
+				}
+			}
+			expandedPixels[species] = [2]image.Image{sprite, regions}
+		}
+	})
+	return expandedPixels
+}
+
+func artHex(value string) (color.NRGBA, bool) {
+	if len(value) == 7 && value[0] == '#' {
+		if code, err := strconv.ParseUint(value[1:], 16, 24); err == nil {
+			return rgb(uint32(code)), true
+		}
+	}
+	return color.NRGBA{}, false
+}
+
 func wolfPixel(x, y int, p familiar.Palette, appearance string) color.NRGBA {
 	return animalPixel(x, y, p, appearance, "wolf")
 }
@@ -48,6 +100,12 @@ func animalPixel(x, y int, p familiar.Palette, appearance, kind string) color.NR
 	img, regions := sheet, mask
 	if pair, ok := speciesImages[kind]; ok {
 		img, regions = pair[0], pair[1]
+	} else if kind != "" && kind != "wolf" {
+		if _, known := illustratedAnimals[kind]; known {
+			pair := expandedClassic()[kind]
+			img, regions = pair[0], pair[1]
+			appearance = ""
+		}
 	}
 	base := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
 	region, _, _, _ := regions.At(x, y).RGBA()
@@ -95,34 +153,84 @@ func drawAnimal(w io.Writer, p familiar.Palette, appearance, kind string, collar
 	return png.Encode(w, out)
 }
 
-func paletteImage(w http.ResponseWriter, r *http.Request) {
+func requestedAppearance(r *http.Request) (familiar.Resident, error) {
 	q := r.URL.Query()
-	a := strings.ToLower(q.Get("appearance"))
-	if len(a) > 64 {
-		http.Error(w, "invalid appearance", 400)
-		return
+	f := familiar.Resident{Appearance: strings.ToLower(q.Get("appearance")), Species: q.Get("species")}
+	if len(f.Appearance) > 64 || len(f.Species) > 16 {
+		return f, fmt.Errorf("invalid appearance")
 	}
-	fields := q["rgb"]
-	var p familiar.Palette
-	if len(fields) != 0 && len(fields) != len(p) {
-		http.Error(w, "invalid palette", 400)
-		return
-	}
-	for i, s := range fields {
-		if _, e := hex.DecodeString(s); len(s) != 6 || e != nil {
-			http.Error(w, "invalid colour", 400)
-			return
+	if values := q["rgb"]; len(values) != 0 {
+		if len(values) != 7 {
+			return f, fmt.Errorf("invalid palette")
 		}
-		p[i] = "#" + s
+		for i, s := range values {
+			if _, err := hex.DecodeString(s); len(s) != 6 || err != nil {
+				return f, fmt.Errorf("invalid colour")
+			}
+			f.Palette[i] = "#" + s
+		}
 	}
-	var collar familiar.Collar
 	if v := q.Get("collar"); v != "" {
-		var e error
-		if collar, e = familiar.ParseCollar(v); e != nil {
-			http.Error(w, "invalid collar", 400)
-			return
+		c, e := familiar.ParseCollar(v)
+		if e != nil {
+			return f, e
 		}
+		f.Collar = c
 	}
+	return f, nil
+}
+
+func paletteDefaults(w http.ResponseWriter, r *http.Request) {
+	f, err := requestedAppearance(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	var p familiar.Palette
+	for i, c := range animalColors(animalArt(f.Species), f) {
+		p[i] = fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(p)
+}
+
+func illustratedImage(w http.ResponseWriter, r *http.Request) {
+	f, err := requestedAppearance(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if _, ok := illustratedAnimals[f.Species]; !ok && f.Species != "" {
+		http.Error(w, "unknown species", http.StatusBadRequest)
+		return
+	}
+	q := r.URL.Query()
+	size, phases := 64, 4
+	if q.Get("mode") == "full" {
+		size, phases = 128, 10
+	}
+	if q.Get("portrait") != "" {
+		phases = 1
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	state := q.Get("pose")
+	if phases == 1 {
+		frame := illustratedFrame(f, state, 0, 1, size)
+		_ = png.Encode(w, frame.image)
+	} else {
+		_ = png.Encode(w, illustratedAtlas(f, state, phases, size))
+	}
+}
+
+func paletteImage(w http.ResponseWriter, r *http.Request) {
+	f, err := requestedAppearance(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	q := r.URL.Query()
+	a, p, collar := f.Appearance, f.Palette, f.Collar
 	w.Header().Set("Content-Type", "image/png")
 	kind := q.Get("species")
 	if state := q.Get("portrait"); state != "" {

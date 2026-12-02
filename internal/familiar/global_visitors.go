@@ -52,7 +52,11 @@ func projectGuest(a guestActivity) Resident {
 	for i, key := range []string{"base", "light", "dark", "ear", "nose", "eye", "mark"} {
 		colors[i] = p.Palette[key]
 	}
-	return Resident{ID: guestSlot(a.Trip.ID), Name: p.Name, Species: p.Species, Appearance: p.Appearance, Palette: colors,
+	collar := Collar{}
+	if p.Collar != nil {
+		collar = *p.Collar
+	}
+	return Resident{ID: guestSlot(a.Trip.ID), Name: p.Name, Species: p.Species, Appearance: p.Appearance, Palette: colors, Collar: collar,
 		Activity: a.Name, Scene: a.Scene, Position: a.Position,
 		Guest: &GuestIdentity{Trip: a.Trip.ID, Familiar: a.Trip.Familiar, Origin: a.Trip.Origin, LeaseAt: a.Deadline.UnixMilli(), Feedback: a.Feedback}}
 }

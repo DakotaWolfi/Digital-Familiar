@@ -1,8 +1,8 @@
 # Upgrade an inhabited household
 
-## Upgrading from v0.4.8.2 to v0.4.8.3
+## Upgrading from v0.4.8.2 to v0.4.9
 
-Keep the existing private state directory when updating Windows or Linux. On Android install the matching package with the same permanent signer. The hotfix reuses existing enrollment, settings and travel journals. No portal update is required. [Travel Hub verification](global-travel.md#v0483-verification)
+Keep the existing private state directory when updating Windows or Linux. On Android install the matching package with the same permanent signer. The release reuses existing enrollment, settings, familiar state and travel journals with the current portal schema. Existing installations with no graphics preference start in Classic. Choose Illustrated Eco or Full in Display and language. [Travel Hub verification](global-travel.md#v049-travel-hub-verification)
 
 ## Upgrading from v0.4.8.1 to v0.4.8.2
 

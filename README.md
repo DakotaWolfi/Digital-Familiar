@@ -2,6 +2,8 @@
 
 **Making Friends (v0.4.8.2)** adds resident–visitor encounters, proximity-checked gifts, and independent loose-object and storage budgets. [Release notes](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.8.2) · [Verification](docs/verification-v0482.md)
 
+**A Little More Alive (v0.4.9)** adds nine illustrated species, three graphics modes, improved English and German coverage, and more reliable Travel Hub connectivity. [Artwork and verification](docs/verification-v049.md)
+
 [Global Travel Hub](docs/global-travel.md) supports opt-in cross-household visits, encrypted transit custody, and return after a destination outage. The PHP website is maintained separately on the `travel-portal` branch.
 
 A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a headless sanctuary. Each host can run several residents. A familiar carries its identity, relationships, memories, appearance and schedule when it moves. Any paired owner device can call it home.
@@ -20,9 +22,9 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 [Host Management & Embedded Habitats in v0.4.6](docs/embedded-habitats.md) adds trusted-host controls, recognisable neighbourhood buildings, a PT35 habitat, and experimental Printstation integration.
 
-## Download v0.4.8.2
+## Download v0.4.9
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.8.2/Digital-Familiar-0.4.8.2-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.8.2/Digital-Familiar-0.4.8.2-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.8.2/Digital-Familiar-0.4.8.2-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.8.2/SHA256SUMS)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.9/Digital-Familiar-0.4.9-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.9/Digital-Familiar-0.4.9-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.9/Digital-Familiar-0.4.9-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.9/SHA256SUMS)
 
 **Android users.** Compare the published APK signer with your installed version. If it changed, evacuate and verify all residents before replacing the empty application. An encrypted empty-host checkpoint can preserve host identity in v0.4.8.2. [Android signing](docs/android-signing.md)
 

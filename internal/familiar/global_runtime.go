@@ -324,6 +324,15 @@ func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) (err er
 	if err := h.hubPost(ctx, link, link.Token, "poll", nil, &poll); err != nil {
 		return err
 	}
+	for i := range poll.Owned {
+		poll.Owned[i].Appearance = poll.Owned[i].Appearance.localProjection()
+		if poll.Owned[i].State == "done" {
+			poll.Owned[i].Recall = false
+		}
+	}
+	for i := range poll.Offers {
+		poll.Offers[i].Appearance = poll.Offers[i].Appearance.localProjection()
+	}
 	h.globalViewMu.Lock()
 	h.globalView.Owned = poll.Owned
 	h.globalView.Guests = poll.Offers
@@ -502,6 +511,7 @@ func (h *Host) renewGuest(ctx context.Context, link hubLink, t HubTrip, g hubGue
 		activity.Name, activity.Until = "arriving", now()+4
 		activity.Position = [2]int{150 + int(seedOf(t.ID, 0)%700), 825}
 	}
+	receipt.Appearance = receipt.Appearance.localProjection()
 	activity.Trip, activity.Deadline = receipt, deadline
 	h.globalActivities[t.ID] = activity
 	for i := range h.globalView.Guests {
@@ -692,6 +702,7 @@ func (h *Host) retrieveHub(ctx context.Context, link hubLink, t HubTrip) error {
 	if e != nil {
 		return e
 	}
+	h.cacheCommittedReturn(confirmed)
 	return h.ackHubReturn(ctx, link, t.ID, receipt)
 }
 
@@ -710,6 +721,23 @@ func globalMemory(event string) string {
 	}
 	return ""
 }
+
+// Reconcile the poll snapshot with the authenticated receipt after the owner
+// has committed the resident locally. Recording this observation does not
+// change ownership or replace the durable acknowledgement journal.
+func (h *Host) cacheCommittedReturn(committed HubTrip) {
+	committed.Appearance = committed.Appearance.localProjection()
+	committed.Recall = false
+	h.globalViewMu.Lock()
+	defer h.globalViewMu.Unlock()
+	for i, previous := range h.globalView.Owned {
+		if previous.ID == committed.ID && previous.Revision <= committed.Revision {
+			h.globalView.Owned[i] = committed
+			break
+		}
+	}
+}
+
 func (h *Host) ackHubReturn(ctx context.Context, link hubLink, id string, j hubReturn) error {
 	var out struct {
 		Acknowledged bool `json:"acknowledged"`
@@ -720,7 +748,22 @@ func (h *Host) ackHubReturn(ctx context.Context, link hubLink, id string, j hubR
 	if !out.Acknowledged {
 		return errors.New("waiting for the hub’s return receipt")
 	}
-	return h.DB.update(func(d *Durable) error { delete(d.Global.Returns, id); return nil })
+	if err := h.DB.update(func(d *Durable) error { delete(d.Global.Returns, id); return nil }); err != nil {
+		return err
+	}
+	h.globalViewMu.Lock()
+	defer h.globalViewMu.Unlock()
+	for i, trip := range h.globalView.Owned {
+		if trip.ID == id && trip.State == "done" && trip.ClaimedBy == h.ID && trip.Epoch == j.Epoch+1 {
+			if !trip.Acknowledged {
+				trip.Revision++
+			}
+			trip.Acknowledged, trip.Recall = true, false
+			h.globalView.Owned[i] = trip
+			break
+		}
+	}
+	return nil
 }
 
 func (h *Host) maybeTravelGlobally(ctx context.Context, link hubLink) {

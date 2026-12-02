@@ -9,7 +9,7 @@ first=$(awk -F= '/firstInstallTime=/{print $2; exit}' <<< "$before")
 test -n "$first"
 adb install --no-incremental -r "$2"
 after=$(adb shell dumpsys package "$app" | tr -d '\r')
-grep -Em1 'versionCode=18( |$)' <<< "$after"
+grep -Em1 'versionCode=19( |$)' <<< "$after"
 last=$(awk -F= '/firstInstallTime=/{print $2; exit}' <<< "$after")
 test "$first" = "$last"
 echo 'Android accepted a newer APK signed by the same key and retained the installation.'

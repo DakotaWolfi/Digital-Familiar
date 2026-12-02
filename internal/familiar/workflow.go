@@ -824,6 +824,17 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 			})
 		}
 		return nil, errors.New("unknown travel host action")
+	case "graphics":
+		if !ValidGraphics(c.Value) {
+			return nil, errors.New("Choose Classic, Illustrated Eco, or Illustrated Full.")
+		}
+		return nil, h.DB.update(func(d *Durable) error {
+			d.Config.Graphics = c.Value
+			if c.Text == "motion" {
+				d.Config.ReducedMotion = c.Reserve
+			}
+			return nil
+		})
 	case "interface-language":
 		if !contains([]string{"en", "de"}, c.Value) {
 			return nil, errors.New("choose English or German")

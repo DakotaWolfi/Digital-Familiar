@@ -90,6 +90,8 @@ type ModelConfig struct {
 }
 type ResidentBudget struct{ RAMMiB, StateKiB int }
 type Config struct {
+	Graphics                                                                                string          `json:",omitempty"`
+	ReducedMotion                                                                           bool            `json:",omitempty"`
 	Habitat                                                                                 string          `json:",omitempty"`
 	Desktop                                                                                 *DesktopHabitat `json:",omitempty"`
 	Language                                                                                string          `json:",omitempty"`
@@ -186,6 +188,8 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	Graphics                                                                                             string `json:",omitempty"`
+	ReducedMotion                                                                                        bool   `json:",omitempty"`
 	Identity                                                                                             HostIdentity
 	HostRevocations                                                                                      []HostRevocation `json:",omitempty"`
 	HabitatResources                                                                                     []ResourceOffer  `json:",omitempty"`

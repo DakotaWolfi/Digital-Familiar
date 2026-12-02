@@ -96,6 +96,8 @@ type prefs struct {
 	FPS                                        int
 }
 type companion struct {
+	reducedMotion                       bool
+	artMode                             string
 	motion                              motion
 	bubble, font                        uintptr
 	label, lastActivity                 string
@@ -585,6 +587,11 @@ func (d *desk) update(r result) {
 		d.balloon(fmt.Sprintf("%d residents on %s", d.local.Current, d.local.Host.Name))
 	}
 	d.syncPets()
+	if old.Graphics != d.local.Graphics {
+		for win := range d.toys {
+			api(user, "InvalidateRect", win, 0, 0)
+		}
+	}
 	d.timer()
 }
 func (d *desk) timer() {
@@ -592,6 +599,7 @@ func (d *desk) timer() {
 	if fps == 0 {
 		fps = d.local.Performance.FPS
 	}
+	fps = artworkFPS(d.local.Graphics, fps)
 	if len(d.pets) == 0 {
 		fps = 1
 	}
@@ -723,6 +731,8 @@ func (d *desk) syncPets() {
 					setText(p.win, r.Name)
 				}
 				p.f = d.localDisplayResident(r)
+				p.reducedMotion = d.local.ReducedMotion
+				p.setArtwork(d.local.Graphics)
 				p.leaving = time.Time{}
 				found = true
 				break
@@ -791,7 +801,8 @@ func (d *desk) syncPets() {
 			d.bubbles[p.bubble] = p
 			api(user, "SetLayeredWindowAttributes", p.bubble, 0, 245, 2)
 		}
-		api(user, "SetLayeredWindowAttributes", win, 0xff00ff, 255, 1)
+		p.reducedMotion = d.local.ReducedMotion
+		p.setArtwork(d.local.Graphics)
 		api(user, "ShowWindow", win, 4)
 	}
 }

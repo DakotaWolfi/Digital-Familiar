@@ -47,7 +47,7 @@ func (f *Familiar) setMind(v mindState) {
 func (h *Host) setMind(c Command) (MindSettings, error) {
 	var v MindSettings
 	if json.Unmarshal([]byte(c.Text), &v) != nil ||
-		!contains([]string{"wolf", "cat", "fox", "dragon"}, v.Species) ||
+		!validSpecies(v.Species) ||
 		!contains([]string{"en", "de"}, v.Language) ||
 		!contains([]string{"inherit", "off", "local", "remote"}, v.Inference) ||
 		!contains([]string{"always", "important", "interaction", "disabled"}, v.Speech) ||

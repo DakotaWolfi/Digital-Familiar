@@ -7,7 +7,7 @@ const guestRoute=new URLSearchParams(location.search).get('guest');
 if(guestRoute)location.replace('/habitat.html?guest='+encodeURIComponent(guestRoute)+'#key='+encodeURIComponent(key));
 let fleet,local,focus=new URLSearchParams(location.search).get('id'),chosen=new Map(),selections=new Set();
 function node(tag,text,cl){const el=document.createElement(tag);if(text!==undefined)el.textContent=tr(text);if(cl)el.className=cl;return el}
-function option(sel,val,label){const o=node('option',label);o.value=val;sel.append(o)}
+function option(sel,val,label){const o=node('option');o.textContent=label;o.value=val;sel.append(o)}
 async function call(Action,more={},signal){
  let r;
  try{
@@ -81,11 +81,17 @@ function renderCards(){
  $('no-residents').hidden=!!ordered.length;
  for(const [i,tile] of ordered.entries())if(cards.children[i]!==tile)cards.insertBefore(tile,cards.children[i]||null);
 }
-async function refresh(){await localeReady;[local,fleet]=await Promise.all([call('status'),call('fleet')]);if(local.Language&&local.Language!==uiLanguage){localStorage.setItem('familiar-language',local.Language);location.reload();return}$('host').textContent=local.Host.Name+' · '+local.Current+' '+tr(local.Current===1?'local resident':'local residents')+' · '+(local.Draining?tr('Arrivals paused'):local.Available+' '+tr('slots available'));renderCards();const devices=$('devices');devices.replaceChildren();
+async function saveGraphics(){
+ try{await call('graphics',{Value:$('graphics-quality').value,Text:'motion',Reserve:$('graphics-motion').checked});await refresh()}
+ catch(e){$('graphics-quality').value=graphicsMode;$('graphics-motion').checked=graphicsReduced;$('notice').textContent=tr(e.message)}
+}
+$('graphics-quality').onchange=saveGraphics;
+$('graphics-motion').onchange=saveGraphics;
+async function refresh(){await localeReady;[local,fleet]=await Promise.all([call('status'),call('fleet')]);applyGraphics(local.Graphics,local.ReducedMotion);$('graphics-quality').value=graphicsMode;$('graphics-motion').checked=graphicsReduced;if(!$('interface-language').dataset.edited)$('interface-language').value=local.Language||'en';if((local.Language||'en')!==uiLanguage)await initLocale(local.Language);$('host').textContent=local.Host.Name+' · '+local.Current+' '+tr(local.Current===1?'local resident':'local residents')+' · '+(local.Draining?tr('Arrivals paused'):local.Available+' '+tr('slots available'));renderCards();const devices=$('devices');devices.replaceChildren();
  for(const s of fleet.Online){const hw=s.Hardware;devices.append(node('div',s.Host.Name+' · '+s.Host.Role+' · '+s.Current+'/'+s.Capacity+' residents · '+s.Available+' free · '+hw.Arch+' · '+hw.FreeRAMMiB+' MiB available · tier '+s.Performance.Tier+(hw.BatteryPercent>=0?' · '+hw.BatteryPercent+'% battery':''),'device'))}
  for(const v of fleet.Offline||[])devices.append(node('div',v.Name+' · '+tr('offline'),'device'));
  $('individual').hidden=!focus;$('overview').hidden=!!focus;if($('worldview')?.open)window.workspace?.().catch(()=>{});
- if(focus){const f=await call('get',{ID:focus});await renderFamiliarHome(f);$('petname').textContent=f.Name;window.loadCustom?.(f);(typeof loadMind==='function'?loadMind(f):null);$('personality').value=f.Personality;$('petinfo').textContent=f.Appearance+' · '+f.Personality+' · '+f.Emotion+' · home on '+name(f.Home)+(local.HostRevocations?.some(r=>r.ID===f.Home)?' · '+tr('Retired home. Select and set a trusted replacement.'):'');const home=fleet.Online.find(s=>s.Residents?.some(x=>x.ID===focus));for(const id of ['destination','inference','other'])$(id).replaceChildren();option($('inference'),'','Local only');for(const s of fleet.Online){option($('destination'),s.Host.ID,s.Host.Name);if(s.Host.ID!==home?.Host.ID)option($('inference'),s.Host.ID,s.Host.Name)}if(fleet.Online.some(s=>s.Host.ID===f.Home))$('destination').value=f.Home;$('inference').value=f.RemoteInference;$('sharing').value=f.Sharing;for(const x of home?.Residents||[])if(x.ID!==focus)option($('other'),x.ID,x.Name);for(const x of home?.Guests||[])if(x.Guest?.LeaseAt>Date.now())option($('other'),x.ID,x.Name+' · '+tr('visiting'));ownerMemories=f.Memories||[];renderMemories();if(window.updateLiving)await window.updateLiving(f,home)}
+ if(focus){const f=await call('get',{ID:focus});await renderFamiliarHome(f);$('petname').textContent=f.Name;window.loadCustom?.(f);(typeof loadMind==='function'?loadMind(f):null);$('personality').value=f.Personality;$('petinfo').textContent=f.Appearance+' · '+tr(f.Personality)+' · '+tr(f.Emotion)+' · '+tr('home on')+' '+name(f.Home)+(local.HostRevocations?.some(r=>r.ID===f.Home)?' · '+tr('Retired home. Select and set a trusted replacement.'):'');const home=fleet.Online.find(s=>s.Residents?.some(x=>x.ID===focus));for(const id of ['destination','inference','other'])$(id).replaceChildren();option($('inference'),'',tr('Local only'));for(const s of fleet.Online){option($('destination'),s.Host.ID,s.Host.Name);if(s.Host.ID!==home?.Host.ID)option($('inference'),s.Host.ID,s.Host.Name)}if(fleet.Online.some(s=>s.Host.ID===f.Home))$('destination').value=f.Home;$('inference').value=f.RemoteInference;$('sharing').value=f.Sharing;for(const x of home?.Residents||[])if(x.ID!==focus)option($('other'),x.ID,x.Name);for(const x of home?.Guests||[])if(x.Guest?.LeaseAt>Date.now())option($('other'),x.ID,x.Name+' · '+tr('visiting'));ownerMemories=f.Memories||[];renderMemories();if(window.updateLiving)await window.updateLiving(f,home)}
 }
 function selected(){const ids=[...selections];if(!ids.length)throw Error('Select a familiar first.');return ids}
 wire('refresh',refresh);wire('new',async()=>{const n=prompt(tr('Familiar name'));if(n){await call('create',{Name:n,Value:$('newspecies').value});await refresh()}});
@@ -98,7 +104,7 @@ async function workflow(op,payload){
  const key=e=>[e.At,e.Familiar,e.Source,e.Destination,e.Stage].join('/');
  const selected=e=>ids.has(e.Familiar)||op==='evacuate';
  for(const host of (await call('fleet')).Online)for(const e of host.Stages||[])before.add(key(e));
- $('trail').replaceChildren();$('activity').hidden=false;$('progress').textContent='Checking hosts and ownership…';
+ $('trail').replaceChildren();$('activity').hidden=false;$('progress').textContent=tr('Checking hosts and ownership…');
  let active=true,pending=false;
  const collect=async()=>{
    const f=await call('fleet');
@@ -143,9 +149,9 @@ wire('sethome',async()=>{
 wire('talk',async()=>{const a=await call('chat',{ID:focus,Text:$('message').value});$('speech').textContent=a.Text+' ('+a.Mode+' on '+name(a.Provider)+')'});
 wire('sharepolicy',async()=>{await call('sharing',{ID:focus,Value:$('sharing').value,Hosts:[$('other').value].filter(Boolean)});await refresh()});
 wire('privacy',async()=>{await call('inference-privacy',{ID:focus,Target:$('inference').value});await refresh()});
-wire('evac',()=>workflow('evacuate',{Value:$('policy').value,Jobs:[...selections].map(ID=>({ID,Destination:chosen.get(ID)||''}))}));wire('resume',async()=>{await call('resume');$('notice').textContent='Admissions resumed.';await refresh()});
+wire('evac',()=>workflow('evacuate',{Value:$('policy').value,Jobs:[...selections].map(ID=>({ID,Destination:chosen.get(ID)||''}))}));wire('resume',async()=>{await call('resume');$('notice').textContent=tr('Admissions resumed.');await refresh()});
 wire('invite',async()=>{$('paircode').value=JSON.stringify(await call('invite'));$('paircode').select()});wire('join',async()=>{await call('join',{Invitation:JSON.parse($('paircode').value),Target:$('pairaddress').value.trim()});$('paircode').value='';await refresh()});
-wire('loadcfg',async()=>{$('settings').value=JSON.stringify(await call('config'),null,2)});wire('savecfg',async()=>{await call('configure',{Settings:JSON.parse($('settings').value)});await refresh();$('notice').textContent='Settings saved.'});
+wire('loadcfg',async()=>{$('settings').value=JSON.stringify(await call('config'),null,2)});wire('savecfg',async()=>{await call('configure',{Settings:JSON.parse($('settings').value)});await refresh();$('notice').textContent=tr('Settings saved.')});
 if(location.hash==="#network")$("network").open=true;
 refresh().catch(e=>$('notice').textContent=tr(e.message));
 

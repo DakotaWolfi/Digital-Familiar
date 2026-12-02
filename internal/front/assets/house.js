@@ -103,9 +103,9 @@ function animateInterior(){
   const el=occupantNodes.get(f.ID),image=spriteFor(f);
   if(!el||!image||!sprites)continue;
   const state=({organising:'walking',collecting:'walking',carrying:'carrying object',building:'playing','inspecting object':'thinking'})[f.Activity]||sprites.aliases[f.Activity]||f.Activity;
-  const def=sprites.states[el.walkUntil>performance.now()?'walking':state]||sprites.states.sitting,n=Math.floor(performance.now()/def.ms)%def.frames;
+  const def=sprites.states[el.walkUntil>performance.now()?'walking':state]||sprites.states.sitting,n=reducedMotion()?0:Math.floor(performance.now()/def.ms)%def.frames;
   const c=el.firstChild.getContext('2d');c.clearRect(0,0,48,48);c.imageSmoothingEnabled=false;
-  c.drawImage(image,n*32,def.row*32,32,32,0,0,48,48);
+  if(!drawIllustrated(c,f,el.walkUntil>performance.now()?'walking':f.Activity,performance.now(),0,0,48))c.drawImage(image,n*32,def.row*32,32,32,0,0,48,48);
   if(f.Scene?.Carry)window.drawWorldObject(c,{...f.Scene.Carry,State:'available'},39,31,performance.now());
  }
 }

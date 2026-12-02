@@ -116,6 +116,22 @@ func drawBuilding(t familiar.Toy, b func(int32, int32, int32, int32, uintptr)) {
 	}
 }
 
+func worldImage(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	number := func(k string) int { v, _ := strconv.Atoi(q.Get(k)); return v }
+	t := familiar.Toy{Kind: q.Get("kind"), Structure: q.Get("structure") == "1", Progress: 100}
+	if q.Has("progress") {
+		t.Progress = number("progress")
+	}
+	if supportedBuilding(t.Kind) {
+		t.Building = &familiar.BuildingAppearance{Tier: number("tier"), Variant: number("variant")}
+		t.Structure = true
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	_ = png.Encode(w, illustratedObject(t))
+}
+
 func buildingImage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if !supportedBuilding(q.Get("kind")) {

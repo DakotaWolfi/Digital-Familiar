@@ -3,12 +3,10 @@
 package front
 
 import (
-	"encoding/hex"
 	"image"
 	"image/color"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -50,31 +48,19 @@ func (p *overlayImage) toy(box image.Rectangle, t familiar.Toy) {
 		r := image.Rect(int(x)*w/16, int(y)*w/16, int(x+a)*w/16, int(y+b)*w/16).Add(box.Min)
 		p.fill(r, color.NRGBA{R: byte(c), G: byte(c >> 8), B: byte(c >> 16), A: 255})
 	}
-	n, raw := t.PixelSize, t.Pixels
-	if size, texture, ok := strings.Cut(t.Texture, ":"); ok {
-		n, _ = strconv.Atoi(size)
-		raw = texture
-	}
 	if t.Building != nil {
 		drawBuilding(t, put)
 	}
-	if n >= 4 && n <= 32 && len(raw) == n*n*6 {
-		if data, e := hex.DecodeString(raw); e == nil {
-			k := min(n, 12)
-			for y := 0; y < k; y++ {
-				for x := 0; x < k; x++ {
-					i := 3 * (y*n/k*n + x*n/k)
-					startX, startY, extent := w/8, w/8, w-w/4
-					if t.Building != nil {
-						startX, startY, extent = w/4, w/2, max(1, w/4)
-					}
-					r := image.Rect(startX+x*extent/k, startY+y*extent/k, startX+(x+1)*extent/k, startY+(y+1)*extent/k)
-					p.fill(r.Add(box.Min), color.NRGBA{R: data[i], G: data[i+1], B: data[i+2], A: 255})
-				}
-			}
-			drawHouseWear(t, put)
-			return
+	if src := fragmentImage(t); src != nil {
+		area := box
+		if t.Building != nil {
+			area = image.Rect(w/4, w/2, w/2, w*3/4).Add(box.Min)
+		} else if t.Kind != "pixel" {
+			area = box.Inset(w / 8)
 		}
+		fragmentCells(src, area, p.fill)
+		drawHouseWear(t, put)
+		return
 	}
 	drawObject(t, put, func(c uintptr) {
 		for y := 0; y < w; y++ {
@@ -103,6 +89,17 @@ func (p *overlayImage) sprite(box image.Rectangle, m motion, f familiar.Resident
 		}
 	}
 }
+func (p *overlayImage) illustrated(box image.Rectangle, frame artFrame, right bool) {
+	for y := max(0, box.Min.Y); y < min(p.height, box.Max.Y); y++ {
+		for x := max(0, box.Min.X); x < min(p.width, box.Max.X); x++ {
+			c := frame.at(x-box.Min.X, y-box.Min.Y, box.Dx(), right)
+			if c.A != 0 {
+				uploadedPixel(p.data[4*(y*p.width+x):], c)
+			}
+		}
+	}
+}
+
 func (p *overlayImage) blit(sprite *overlayImage, box image.Rectangle) []image.Rectangle {
 	runs := sprite.alphaRuns(image.Rect(0, 0, sprite.width, sprite.height))
 	var mask []image.Rectangle
@@ -234,6 +231,8 @@ func (o *overlay) paint(t time.Time, dt float64) error {
 func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.Time) error {
 	tl := image.Pt(int(out.pos.X), int(out.pos.Y))
 	size := o.prefs.Size
+	mode := o.summary.Graphics
+	illustrated := mode == "eco" || mode == "full"
 	drawn := false
 	for _, m := range o.motions {
 		if m.Display == out.info.ID {
@@ -280,19 +279,31 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 			continue
 		}
 		n := max(18, size*3/8)
+		if v.Kind == "pixel" && v.PixelSize > 0 {
+			n = v.PixelSize * max(1, n/v.PixelSize)
+		}
 		if v.Structure {
 			n = max(42, size*7/8)
 		}
 		box := itemBox(a[i].point(v.X, v.Y, float64(n)), n).Sub(tl)
 		sprite := itemImage(n)
-		sprite.toy(image.Rect(0, 0, n, n), v)
+		if illustrated && v.Kind != "pixel" && v.Pixels == "" && (v.Texture == "" || v.Building != nil) {
+			sprite.illustrated(image.Rect(0, 0, n, n), objectFrame(v), true)
+			if v.Texture != "" {
+				if src := fragmentImage(v); src != nil {
+					fragmentCells(src, image.Rect(n*5/8, n*5/8, n*7/8, n*7/8), sprite.fill)
+				}
+			}
+		} else {
+			sprite.toy(image.Rect(0, 0, n, n), v)
+		}
 		runs := p.blit(&sprite, box)
 		for _, r := range runs {
 			items = append(items, hitItem{id: v.ID, house: v.IsHouse, box: r})
 		}
 		inputs = append(inputs, runs...)
 		if v.Building != nil && v.Progress == 100 {
-			p.label(box.Min.X, box.Max.Y-4, clampText(v.Building.Title, 24))
+			p.buildingLabel((box.Min.X+box.Max.X)/2, box.Max.Y-4, v.Building.Title)
 		}
 	}
 	for _, f := range o.summary.Companions() {
@@ -302,12 +313,26 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 		}
 		box := itemBox(m.Pos, size).Sub(tl)
 		sprite := itemImage(size)
-		sprite.sprite(image.Rect(0, 0, size, size), *m, f)
+		var frame artFrame
+		if illustrated {
+			frame = artMotion(f, *m, mode, o.summary.ReducedMotion)
+			sprite.illustrated(image.Rect(0, 0, size, size), frame, m.FaceRight)
+		} else {
+			sprite.sprite(image.Rect(0, 0, size, size), *m, f)
+		}
 		runs := p.blit(&sprite, box)
 		if f.Scene.Carry != nil {
 			x, y := m.anchor("mouth")
-			r := image.Rect(0, 0, size/3, size/3).Add(box.Min.Add(image.Pt(x*size/32-size/6, y*size/32)))
-			p.toy(r, *f.Scene.Carry)
+			at := image.Pt(x*size/32, y*size/32)
+			if illustrated {
+				at = artMouth(frame, size, m.FaceRight)
+			}
+			r := image.Rect(0, 0, size/3, size/3).Add(box.Min.Add(at.Sub(image.Pt(size/6, 0))))
+			if illustrated && f.Scene.Carry.Texture == "" {
+				p.illustrated(r, objectFrame(*f.Scene.Carry), true)
+			} else {
+				p.toy(r, *f.Scene.Carry)
+			}
 			p.rects = append(p.rects, r)
 		}
 		for _, r := range runs {

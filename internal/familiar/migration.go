@@ -89,7 +89,7 @@ func (h *Host) Summary() Summary {
 	var s Summary
 	h.DB.view(func(d *Durable) {
 		c := d.Config
-		s = Summary{IdentifyDisplays: identify, Desktop: c.Desktop, Language: c.Language, Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
+		s = Summary{IdentifyDisplays: identify, Desktop: c.Desktop, Language: c.Language, Graphics: c.GraphicsMode(), ReducedMotion: c.ReducedMotion, Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
 		for _, v := range d.Deletions {
 			s.Deletions = append(s.Deletions, v)
 		}
@@ -176,11 +176,11 @@ func (h *Host) create(name, appearance string) (Familiar, error) {
 	var f Familiar
 	e := h.DB.update(func(d *Durable) error {
 		species := appearance
-		if appearance == "" || contains([]string{"wolf", "cat", "fox", "dragon"}, appearance) {
+		if appearance == "" || validSpecies(appearance) {
 			appearance = "silver wolf"
 		}
 		f = Familiar{ID: id(), Owner: realm(d), Name: name, Appearance: appearance, Personality: "curious", Emotion: "content", Home: h.ID, Epoch: 1, Relationships: map[string]int{}, Preferences: map[string][]string{}, Sharing: "none", Schedule: Scheduler{Activity: "observing", Next: now() + 35}}
-		if contains([]string{"cat", "fox", "dragon"}, species) {
+		if species != "wolf" && validSpecies(species) {
 			m := f.mind()
 			m.Species = species
 			f.setMind(m)

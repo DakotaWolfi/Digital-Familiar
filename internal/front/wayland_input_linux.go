@@ -337,6 +337,15 @@ func (p *overlayImage) label(x, y int, text string) {
 	p.text(x+4, y+5, text)
 	p.rects = append(p.rects, b)
 }
+func (p *overlayImage) buildingLabel(center, y int, title string) {
+	runes := []rune(title)
+	budget := max(4, (min(p.width, 360)-8)/5)
+	if len(runes) > budget {
+		title = string(runes[:budget-3]) + "..."
+	}
+	p.label(center-(8+5*len([]rune(title)))/2, y, title)
+}
+
 func (o *overlay) drawMenu(p *overlayImage) {
 	m := o.menu
 	p.fill(m.box, inkBack)

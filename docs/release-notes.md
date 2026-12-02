@@ -1,9 +1,12 @@
-# Digital Familiar v0.4.8.3 · Keeping in Touch
+# Digital Familiar v0.4.9 · A Little More Alive
 
-- An open dashboard can reconnect after a local runtime restart. The Travel Hub panel reports local runtime failures separately from portal connection and authorization failures.
-- The last heartbeat shows the capacity reported at the time. The panel marks cached trip and destination data and shows the last successful sync, pending retries, and per-operation diagnostics.
-- Temporary failures are retried automatically. A pending departure can be reconciled without blocking an unrelated guest lease renewal.
+- Nine companion species share refined original artwork across the desktop and existing application habitats. Classic, Illustrated Eco and Illustrated Full offer different detail and animation budgets. Portraits retain existing palettes, markings and collars. Building silhouettes and nameplates are easier to distinguish. All 64 colours of an 8 × 8 pixel fragment render in each mode.
+- English and German coverage extends across the dashboard, travel panels and native controls. Interface language and familiar speech remain independent.
+- Keeping in Touch reconnects an open dashboard after a local runtime restart when the saved port is available, distinguishes local connection failures from Travel Hub outages, and reports stale information and retry timing. Guest lease renewal takes priority over unrelated journal replay. The dashboard clears **Recall pending** after the return is confirmed.
+- Existing state directories, familiar identities, inventories, buildings, relationships and memories remain compatible. Android uses the same package IDs and permanent signing certificate. The application uses the current Travel Hub protocol and schema.
 
-Keep the existing private state directory on Windows and Linux. Android uses the existing package IDs and permanent signer for an in-place update. The update requires no Travel Hub deployment. [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md) · [Verification](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/global-travel.md#v0483-verification)
+Thank you to **Kira (KiraVelvetpaw)** for [Keeping in Touch](https://github.com/DakotaWolfi/Digital-Familiar/pull/8), [A Little More Alive](https://github.com/DakotaWolfi/Digital-Familiar/pull/11), and the final artwork and embedded display test refinements.
 
-Released under the MIT license.
+[Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md) · [Artwork, verification, and physical acceptance](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/verification-v049.md)
+
+Released under the MIT license. See the third-party notices included with each package.

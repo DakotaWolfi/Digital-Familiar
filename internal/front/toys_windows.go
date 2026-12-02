@@ -4,12 +4,12 @@ package front
 
 import (
 	"collar.pet/familiar/internal/familiar"
-	"encoding/hex"
 	"fmt"
+	"image"
+	"image/color"
 	"math"
 	"reflect"
-	"strconv"
-	"strings"
+	"unicode/utf8"
 )
 
 func (d *desk) penOwner() uintptr {
@@ -20,6 +20,9 @@ func (d *desk) penOwner() uintptr {
 }
 func (d *desk) toySize(win uintptr, t familiar.Toy) int {
 	n := max(18, scalePet(win)*3/10)
+	if t.Kind == "pixel" && t.PixelSize > 0 {
+		n = t.PixelSize * max(1, n/t.PixelSize)
+	}
 	if t.Structure {
 		n *= 3
 	}
@@ -54,7 +57,11 @@ func (d *desk) syncToys() {
 			continue
 		}
 		d.toys[win] = t
-		api(user, "SetLayeredWindowAttributes", win, 0xff00ff, 255, 1)
+		if t.Kind == "pixel" && fragmentImage(t) != nil {
+			api(user, "SetLayeredWindowAttributes", win, 0, 255, 2)
+		} else {
+			api(user, "SetLayeredWindowAttributes", win, 0xff00ff, 255, 1)
+		}
 		d.placeToy(win, t)
 	}
 }
@@ -96,7 +103,12 @@ func (d *desk) placeToy(win uintptr, t familiar.Toy) {
 	if previous&8 == flags&8 {
 		moveFlags |= 4
 	}
-	api(user, "SetWindowPos", win, z, uintptr(int(p.X)), uintptr(int(p.Y)), uintptr(size), uintptr(size), moveFlags)
+	extra := 0
+	if t.Building != nil && t.Progress == 100 {
+		wanted := min(3*size, utf8.RuneCountInString(d.toyDisplayName(t))*max(6, size/11)+12)
+		extra = max(0, min((wanted-size)/2, int(p.X-a.Left), int(a.Right-p.X)-size))
+	}
+	api(user, "SetWindowPos", win, z, uintptr(int(p.X)-extra), uintptr(int(p.Y)), uintptr(size+2*extra), uintptr(size), moveFlags)
 	if old := d.toys[win]; !reflect.DeepEqual(old, t) {
 		setText(win, t.Name)
 		api(user, "InvalidateRect", win, 0, 0)
@@ -112,13 +124,20 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		var box rect
 		api(user, "GetClientRect", win, ptr(&box))
 		fill(dc, box, 0xff00ff)
-		paintObject(dc, buildingSpriteBox(box, t), t)
+		sprite := buildingSpriteBox(box, t)
+		switch {
+		case t.Kind == "pixel" && paintPixels(dc, sprite, t, false):
+		case d.illustratesToy(t):
+			paintWorldArt(dc, sprite, t)
+		default:
+			paintObject(dc, sprite, t)
+		}
 		if t.Building != nil && t.Progress == 100 && box.R-box.L >= 28 {
-			bar := rect{box.L, box.B - 15, box.R, box.B}
+			bar := rect{box.L, box.B - nameplateHeight(box.B-box.T), box.R, box.B}
 			fill(dc, bar, 0x346151)
 			api(gdi, "SetBkMode", dc, 1)
 			api(gdi, "SetTextColor", dc, 0xeff8ed)
-			api(user, "DrawTextW", dc, ptr(u(t.Building.Title)), ^uintptr(0), ptr(&bar), 0x8000|0x20|0x4|1)
+			api(user, "DrawTextW", dc, ptr(u(d.toyDisplayName(t))), ^uintptr(0), ptr(&bar), 0x8000|0x20|0x4|1)
 		}
 		api(user, "EndPaint", win, ptr(&ps))
 		return 0, true
@@ -130,7 +149,14 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		api(user, "GetClientRect", win, ptr(&rc))
 		p := clientPoint(win, l)
 		box := buildingSpriteBox(rc, t)
-		if !objectOpaque(t, int(box.R-box.L), int(p.X)-int(box.L), int(p.Y)-int(box.T)) {
+		size, x, y := int(box.R-box.L), int(p.X)-int(box.L), int(p.Y)-int(box.T)
+		solid := false
+		if d.illustratesToy(t) {
+			solid = objectFrame(t).at(x, y, size, true).A >= 128
+		} else {
+			solid = objectOpaque(t, size, x, y)
+		}
+		if !solid {
 			return ^uintptr(0), true
 		}
 		return 1, true
@@ -138,7 +164,7 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		return 3, true
 	case 0x201, 0x203:
 		if !d.settings.ClickThrough {
-			setText(d.status, t.Name+" selected")
+			setText(d.status, d.toyDisplayName(t)+" · "+d.tr("Selected"))
 			if t.IsHouse && t.Locked && m == 0x203 {
 				d.openHouse(t.ID)
 				return 0, true
@@ -171,7 +197,7 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 	return 0, false
 }
 func (d *desk) inspectToy(t familiar.Toy) {
-	text := fmt.Sprintf("%s\n%s. %d × %d.\n", d.tr(t.Name), d.tr(t.State), t.X, t.Y)
+	text := fmt.Sprintf("%s\n%s. %d × %d.\n", d.toyDisplayName(t), d.tr(t.State), t.X, t.Y)
 	if t.OwnerLabel != "" {
 		text += d.tr("Owner labels") + ": " + t.OwnerLabel + "\n"
 	}
@@ -239,18 +265,50 @@ func (d *desk) toyMenu(t familiar.Toy) {
 
 func (d *desk) openHouse(id string) { d.webPage("", "house="+id) }
 
-func buildingSpriteBox(box rect, t familiar.Toy) rect {
-	if t.Building == nil || t.Progress < 100 || box.R-box.L < 28 {
-		return box
+func (d *desk) toyDisplayName(t familiar.Toy) string {
+	b := t.Building
+	if b == nil {
+		return d.tr(t.Name)
 	}
-	box.L += 7
-	box.R -= 8
-	box.B -= 15
+	kind := d.tr(b.Type)
+	switch {
+	case b.CustomName != "":
+		return b.CustomName + " · " + kind
+	case b.OwnerName != "" && d.local.Language == "de":
+		return kind + " von " + b.OwnerName
+	case b.OwnerName != "":
+		return b.OwnerName + "’s " + kind
+	}
+	return kind
+}
+
+func nameplateHeight(size int32) int32 { return max(15, size/5) }
+
+func centeredToyBox(box rect) rect {
+	extra := max(0, (box.R-box.L-(box.B-box.T))/2)
+	box.L += extra
+	box.R -= extra
 	return box
 }
 
+func buildingSpriteBox(box rect, t familiar.Toy) rect {
+	box = centeredToyBox(box)
+	if t.Building == nil || t.Progress < 100 || box.R-box.L < 28 {
+		return box
+	}
+	height := nameplateHeight(box.B - box.T)
+	box.L += height / 2
+	box.R -= height - height/2
+	box.B -= height
+	return box
+}
+
+func (d *desk) illustratesToy(t familiar.Toy) bool {
+	return d.local.Graphics != "" && d.local.Graphics != "classic" && t.Kind != "pixel" && t.Pixels == "" && (t.Texture == "" || t.Building != nil)
+}
+
 func paintObject(dc uintptr, box rect, t familiar.Toy) {
-	hasTexture := t.Building == nil && paintPixels(dc, box, t)
+	hasTexture := t.Building == nil && paintPixels(dc, box, t, true)
 	if hasTexture && !t.IsHouse {
 		return
 	}
@@ -272,13 +330,41 @@ func paintObject(dc uintptr, box rect, t familiar.Toy) {
 	if t.Building != nil && t.Texture != "" {
 		size := box.R - box.L
 		x, y := box.L+size/4, box.T+size/2
-		paintPixels(dc, rect{x, y, x + size/4, y + size/4}, t)
+		paintPixels(dc, rect{x, y, x + size/4, y + size/4}, t, true)
+	}
+}
+
+func paintWorldArt(dc uintptr, box rect, t familiar.Toy) {
+	img := illustratedObject(t)
+	const width = 64
+	pixels := make([]byte, width*width*4)
+	for y := 0; y < width; y++ {
+		for x := 0; x < width; x++ {
+			c := img.NRGBAAt(x, y)
+			i := 4 * (y*width + x)
+			if c.A < 128 {
+				pixels[i], pixels[i+2] = 255, 255
+				continue
+			}
+			pixels[i], pixels[i+1], pixels[i+2] = c.B, c.G, c.R
+		}
+	}
+	info := bitmap{Size: 40, Width: width, Height: -width, Planes: 1, Bits: 32}
+	size := box.R - box.L
+	api(gdi, "StretchDIBits", dc, uintptr(box.L), uintptr(box.T), uintptr(size), uintptr(size), 0, 0, width, width, ptr(&pixels[0]), ptr(&info), 0, 0xcc0020)
+	if t.Building != nil && t.Texture != "" {
+		n := size / 4
+		x, y := box.L+size*5/8, box.T+size*5/8
+		paintPixels(dc, rect{x, y, x + n, y + n}, t, true)
 	}
 }
 
 func objectOpaque(t familiar.Toy, size, x, y int) bool {
 	if size <= 0 || x < 0 || y < 0 || x >= size || y >= size {
 		return false
+	}
+	if t.Kind == "pixel" && t.Pixels != "" {
+		return true
 	}
 	if t.Kind == "pixel" || t.Building == nil && t.Texture != "" {
 		return x >= size/8 && x < 7*size/8 && y >= size/8 && y < 7*size/8
@@ -293,34 +379,20 @@ func objectOpaque(t familiar.Toy, size, x, y int) bool {
 	return hit
 }
 
-func paintPixels(dc uintptr, box rect, t familiar.Toy) bool {
-	n, raw := t.PixelSize, t.Pixels
-	if t.Texture != "" {
-		size, texture, _ := strings.Cut(t.Texture, ":")
-		n, _ = strconv.Atoi(size)
-		raw = texture
-	}
-	if n < 4 || n > 32 || len(raw) != n*n*6 {
+func paintPixels(dc uintptr, box rect, t familiar.Toy, colorKey bool) bool {
+	src := fragmentImage(t)
+	if src == nil {
 		return false
 	}
-	data, e := hex.DecodeString(raw)
-	if e != nil {
-		return false
+	area := image.Rect(int(box.L), int(box.T), int(box.R), int(box.B))
+	if t.Kind != "pixel" {
+		area = area.Inset(area.Dx() / 8)
 	}
-	size := box.R - box.L
-	border := size / 8
-	w := size - 2*border
-	k := min(n, 12)
-	for y := 0; y < k; y++ {
-		for x := 0; x < k; x++ {
-			i := 3 * (y*n/k*n + x*n/k)
-			r, g, b := data[i], data[i+1], data[i+2]
-			if r == 255 && b == 255 && g == 0 {
-				b = 254
-			}
-			top, left := box.T+border, box.L+border
-			fill(dc, rect{left + int32(x)*w/int32(k), top + int32(y)*w/int32(k), left + int32(x+1)*w/int32(k), top + int32(y+1)*w/int32(k)}, uintptr(r)|uintptr(g)<<8|uintptr(b)<<16)
+	fragmentCells(src, area, func(r image.Rectangle, c color.NRGBA) {
+		if colorKey && c.R == 255 && c.G == 0 && c.B == 255 {
+			c.B = 254
 		}
-	}
+		fill(dc, rect{int32(r.Min.X), int32(r.Min.Y), int32(r.Max.X), int32(r.Max.Y)}, uintptr(c.R)|uintptr(c.G)<<8|uintptr(c.B)<<16)
+	})
 	return true
 }

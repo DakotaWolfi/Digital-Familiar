@@ -99,7 +99,10 @@ async function readHub(details){
  report.textContent=errors.join(' / ');
  report.hidden=!errors.length;
  renderHubStatus(hubSnapshot,hubLocal,hubCurrent,localCurrent);
- if(details&&hubSnapshot&&hubLocal)renderHubDetails(hubSnapshot,hubLocal,hubCurrent);
+ if(hubSnapshot&&hubLocal){
+  if(details)renderHubControls(hubSnapshot,hubLocal);
+  renderHubTrips(hubSnapshot,hubLocal,hubCurrent);
+ }
 }
 async function refreshHub(details=true,periodic=false){
  if(hubReading){
@@ -110,7 +113,7 @@ async function refreshHub(details=true,periodic=false){
  hubReading=readHub(details);
  try{await hubReading}finally{hubReading=null}
 }
-function renderHubDetails(s,localStatus,hubCurrent){
+function renderHubControls(s,localStatus){
  if(s.URL&&s.URL!==hubURL&&document.activeElement!==$('hub-url')){$('hub-url').value=s.URL;hubURL=s.URL;}
  if(!hubSettingsDirty){$('hub-accept').checked=s.Accepting;$('hub-auto').checked=s.Automatic;}
  const selected=$('hub-familiar').value;
@@ -125,6 +128,12 @@ function renderHubDetails(s,localStatus,hubCurrent){
  if(destination)$('hub-destination').value=destination;
  if($('hub-destination').selectedIndex<0)$('hub-destination').selectedIndex=0;
 
+}
+let renderedHubTrips;
+function renderHubTrips(s,localStatus,hubCurrent){
+ const fingerprint=JSON.stringify([s.Journals,s.Owned,s.Guests,s.GuestActivities,hubCurrent,localStatus.Host.ID,!!localStatus.Residents?.length,uiLanguage,localStatus.Graphics,localStatus.ReducedMotion]);
+ if(fingerprint===renderedHubTrips)return;
+ renderedHubTrips=fingerprint;
  $('hub-journals').replaceChildren();
  for(const j of s.Journals||[]){
   const entry=node('li');
@@ -135,7 +144,7 @@ function renderHubDetails(s,localStatus,hubCurrent){
  $('hub-owned').replaceChildren();
  for(const t of s.Owned||[]){
   const line=node('li');
-  line.textContent=[t.appearance.name,tr(t.state==='done'&&!t.acknowledged?'Return pending host confirmation':hubTripState[t.state]||t.state),tr('Checkpoint revision')+' '+t.revision,hubTime(t.last_sync),tr(t.home_online?'Home reported online':'Home reported offline'),t.recall?tr('Recall pending'):''].filter(Boolean).join(' · ');
+  line.textContent=[t.appearance.name,tr(t.state==='done'&&!t.acknowledged?'Return pending host confirmation':hubTripState[t.state]||t.state),tr('Checkpoint revision')+' '+t.revision,hubTime(t.last_sync),tr(t.home_online?'Home reported online':'Home reported offline'),t.state!=='done'&&t.recall?tr('Recall pending'):''].filter(Boolean).join(' · ');
   if(t.state!=='done') {
    const actions=node('div',undefined,'actions');
    if(!t.recall)actions.append(hubButton('Recall',()=>hubSend('global-recall',{ID:t.id})));
@@ -152,7 +161,7 @@ function renderHubDetails(s,localStatus,hubCurrent){
   if(activity && activity!=='paused'){
    const img=node('img',undefined,'face portrait');img.width=52;img.height=52;img.alt='';
    const palette=['base','light','dark','ear','nose','eye','mark'].map(k=>t.appearance.palette?.[k]||'');
-   img.src=spriteURL(palette,t.appearance.appearance,t.appearance.species,undefined,activity);
+   img.src=spriteURL(palette,t.appearance.appearance,t.appearance.species,t.appearance.collar,activity);
    line.append(img);
   }
   const detail=[t.appearance.name,tr(hubTripState[t.state]||t.state),activity?tr(activity):'',tr('Checkpoint revision')+' '+t.revision].filter(Boolean).join(' · ');

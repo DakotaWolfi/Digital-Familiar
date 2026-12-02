@@ -82,7 +82,7 @@ type motion struct {
 	Pose, Activity                     string
 	Previous                           string
 	PreviousFrame, Mix                 int
-	Since, Next                        float64
+	Since, Next, ArtTime               float64
 	FaceRight                          bool
 	GaitScale                          float64
 	WasMoving                          bool
@@ -178,6 +178,7 @@ func (m *motion) putDown(at spot, f familiar.Resident, now float64) {
 	m.setPose("landing", now)
 }
 func (m *motion) setPose(state string, now float64) {
+	m.ArtTime = now
 	if m.Pose != state {
 		m.Previous, m.PreviousFrame = m.Pose, m.Frame
 		m.Pose = state

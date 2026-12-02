@@ -146,7 +146,7 @@ for(const [id,verb] of [
 ]){
  wire(id,async()=>{
   const Other=workspaceChoice('worlditems');
-  if(verb==='remove'&&!confirm('Permanently remove this virtual object from the workspace?'))return;
+  if(verb==='remove'&&!confirm(tr('Permanently remove this virtual object from the workspace?')))return;
   await worldAction(verb,{Other,...pos(),Reserve:verb==='remove',Text:verb==='remove'?'remove virtual object':''});
  });
 }
@@ -154,7 +154,7 @@ wire('worldinspect',async()=>{
  const item=workspaceChoice('worlditems');
  if(focus&&(worldData?.Objects||[]).some(t=>t.ID===item)){
   await worldAction('inspect',{Other:item});
-  $('worldoutput').textContent='The familiar will approach and examine the object.';
+  $('worldoutput').textContent=tr('The familiar will approach and examine the object.');
  }else{
   const t=[...(worldData?.Projects||[]),...(worldData?.Objects||[])].find(t=>t.ID===item);
   $('worldoutput').textContent=buildingName(t)+' · '+(t.State||'structure')+' · '+(t.Material||'virtual item')+' · '+t.X+', '+t.Y;
@@ -172,13 +172,13 @@ wire('giftworld',()=>worldAction('gift',{Other:workspaceChoice('inventory'),Targ
 wire('worldbuild',async()=>{const p=await worldAction('build',{Name:workspaceChoice('recipe'),...pos()});$('projects').value=p.ID;setBuildInfo()});
 for(const [id,verb] of [['buildpause','pause'],['buildresume','resume'],['buildcancel','cancel'],['cooperate','invite'],['restden','rest-den']]){
  wire(id,async()=>{
-  if(verb==='cancel'&&!confirm('Cancel this project? Incorporated materials stay used.'))return;
+  if(verb==='cancel'&&!confirm(tr('Cancel this project? Incorporated materials stay used.')))return;
   await worldAction(verb,{Other:workspaceChoice('projects'),Hosts:verb==='invite'?selectedHelpers($('build-helper-choices')):[],Text:'cancel project'});
  });
 }
 wire('workspacepause',()=>worldAction(worldData?.Settings.Paused?'resume-world':'pause-world'));
 wire('clearworld',async()=>{
- if(confirm('Store all loose, unlocked virtual objects?'))await worldAction('clear',{Text:'clear virtual workspace'});
+ if(confirm(tr('Store all loose, unlocked virtual objects?')))await worldAction('clear',{Text:'clear virtual workspace'});
 });
 wire('worldsave',()=>worldAction('settings',{Text:JSON.stringify({
  Discovery:Number($('discoveryrate').value), Limit:Number($('maxobjects').value), Storage:Number($('maxinventory').value), Carry:Number($('maxcarry').value), Autonomous:$('autonomous').checked,Rhythm:$('world-rhythm').value, Paused:!!worldData?.Settings.Paused
@@ -197,6 +197,8 @@ setInterval(()=>{
 },3300);
 window.drawWorldObject=function(c,t,x,y,ticks){
  if(t.Hidden||t.State==='stored'||t.State==='carried'||t.State==='buried')return;
+ if(t.Kind==='pixel'&&pixelArt(c,t,x,y,24))return;
+ if(drawIllustratedWorld(c,t,x,y,()=>{if($('worldview').open)renderWorldMap()}))return;
  const building=buildingSprite(t);
  if(building){
   c.save();c.imageSmoothingEnabled=false;c.drawImage(building,x-22,y-33,44,44);
@@ -326,7 +328,7 @@ function buildingName(p){
 function buildingSprite(t){
  const a=t.Building||t.Appearance;
  if(!a?.Type)return null;
- const src='/building.png?'+new URLSearchParams({kind:t.Kind,tier:a.Tier,variant:a.Variant});
+ const src=graphicsMode==='classic'?'/building.png?'+new URLSearchParams({kind:t.Kind,tier:a.Tier,variant:a.Variant}):worldArtURL(t);
  if(!buildingImages.has(src)){
   const image=new Image();image.src=src;
   image.onload=()=>{if($('worldview').open)renderWorldMap()};

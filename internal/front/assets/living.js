@@ -21,7 +21,7 @@ window.updateLiving=async function(f,source){
   if(source?.ReturnPath)throw e;
   $('activitycaption').textContent='Legacy host · '+f.Schedule.Activity;
   $('vitals').replaceChildren();detailLine('Current host',source?.Host.Name||'unavailable');detailLine('Activity',f.Schedule.Activity);
-  $('response').textContent='The v0.1 host supports talk and migration. Move this familiar to an updated host for the new interactions.';return;
+  $('response').textContent=tr('The v0.1 host supports talk and migration. Move this familiar to an updated host for the new interactions.');return;
  }
  inspected=v;selectedPet=f.ID;
  showVitals(v,source); $('spot').value=v.Life.Location||'home';
@@ -55,7 +55,7 @@ function showVitals(v,source){
 }
 function drawHabitat(ts){
  frameID=undefined;if(!focus||!inspected||document.hidden)return;
- frameID=requestAnimationFrame(drawHabitat);const fps=Math.max(3,Math.min(24,inspected.Performance.FPS||12));
+ frameID=requestAnimationFrame(drawHabitat);const fps=Math.max(3,artworkCadence(Math.min(24,inspected.Performance.FPS||12)));
  if(ts-lastFrame<1000/fps)return;const dt=Math.min(.2,(ts-lastFrame)/1000);lastFrame=ts;
  const cv=$('habitat'),c=cv.getContext('2d'),w=cv.width,h=cv.height,t=ts/1000;
  const dark=document.documentElement.dataset.theme==='dark';
@@ -112,16 +112,20 @@ function drawHabitat(ts){
        if(scene.Carry)state='carrying object';else if(speed>72)state='trotting';else if(state!=='running')state='walking';
      }else if(['walking','running','exploring'].includes(state))state='looking around';
    }
+   const skill=activityArt[r.Activity];
+   const artPose=state==='carrying object'?state:move&&!m.arrived&&state!=='looking around'&&['walking','running','trotting'].includes(state)?state:
+    ['work','collect','gift','greet','play','happy'].includes(skill)?r.Activity:state;
    if(m.pose!==state){m.previous=m.pose;m.previousFrame=m.frame||0;m.pose=state;m.since=t}
-   const def=spriteMeta.states[state],n=Math.floor((t-m.since)*1000/def.ms)%def.frames;
+   const def=spriteMeta.states[state],n=reducedMotion()?0:Math.floor((t-m.since)*1000/def.ms)%def.frames;
    c.save();c.translate(m.x*w,m.y*h);c.scale(m.right?1:-1,1);
    c.imageSmoothingEnabled=false;
    const mix=Math.max(0,Math.min(1,(t-m.since)/.18)),prev=spriteMeta.states[m.previous];
+   if(!drawIllustrated(c,r,artPose,ts,-43,-76,86)){
    if(prev&&mix<1){c.globalAlpha=1-mix;c.drawImage(window.spriteFor?.(r)||atlas,m.previousFrame*32,prev.row*32,32,32,-43,-76,86,86);c.globalAlpha=mix}
-   c.drawImage(window.spriteFor?.(r)||atlas,n*32,def.row*32,32,32,-43,-76,86,86);c.restore();m.frame=n;
+   c.drawImage(window.spriteFor?.(r)||atlas,n*32,def.row*32,32,32,-43,-76,86,86);}c.restore();m.frame=n;
    if(r.Activity==='digging'&&scene.DirtParticles){c.fillStyle='#966b52';for(let i=0;i<5;i++){const n=(i+t*5)%5;c.fillRect(m.x*w-24+i*4,m.y*h-18-n*2,2,2)}}
    if(scene.Carry){
-    const [mouthX,mouthY]=def.anchors?.[n]?.mouth||[27,18];
+    const [mouthX,mouthY]=graphicsMode==='classic'?(def.anchors?.[n]?.mouth||[27,18]):[29,16];
     window.drawWorldObject?.(c,{...scene.Carry,State:'available'},m.x*w+(m.right?1:-1)*(mouthX-16)*86/32,m.y*h-76+mouthY*86/32,ts);
    }
    if(r.SpeechMode!=='disabled'&&scene.Speech){
@@ -156,8 +160,8 @@ async function trackTouch(event){
 }
 $('habitat').onpointermove=e=>{const r=$('habitat').getBoundingClientRect();cursorPoint={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
 $('habitat').onclick=trackTouch;$('habitat').onkeydown=e=>{if(pointMode&&e.key.startsWith('Arrow')){e.preventDefault();const step=e.shiftKey?10:50;keyboardPoint.x=Math.max(0,Math.min(1000,keyboardPoint.x+({'ArrowLeft':-step,'ArrowRight':step}[e.key]||0)));keyboardPoint.y=Math.max(0,Math.min(1000,keyboardPoint.y+({'ArrowUp':-step,'ArrowDown':step}[e.key]||0)));$('response').textContent='Position '+keyboardPoint.x/10+'%, '+keyboardPoint.y/10+'%. Press Enter to place.';return}if(['Enter',' '].includes(e.key)){e.preventDefault();trackTouch()}}
-for(const [id,verb] of [['place','place'],['relocate','move']])wire(id,()=>{targetObject=$('objects').value;if(verb==='move'&&!targetObject)throw Error('Choose a placed toy first.');pointMode=verb;keyboardPoint={x:500,y:650};$('response').textContent='Tap the habitat to position the toy, or use the arrow keys and press Enter.';$('habitat').focus()});
-wire('offer',()=>engage('toy',{Other:$('objects').value}));wire('removeobj',async()=>{if(!confirm('Remove the selected virtual object?'))return;await call('object',{ID:focus,Value:'remove',Other:$('objects').value,Text:'remove virtual object'});await refresh()});
+for(const [id,verb] of [['place','place'],['relocate','move']])wire(id,()=>{targetObject=$('objects').value;if(verb==='move'&&!targetObject)throw Error('Choose a placed toy first.');pointMode=verb;keyboardPoint={x:500,y:650};$('response').textContent=tr('Tap the habitat to position the toy, or use the arrow keys and press Enter.');$('habitat').focus()});
+wire('offer',()=>engage('toy',{Other:$('objects').value}));wire('removeobj',async()=>{if(!confirm(tr('Remove the selected virtual object?')))return;await call('object',{ID:focus,Value:'remove',Other:$('objects').value,Text:'remove virtual object'});await refresh()});
 wire('savespot',()=>engage('location',{Text:$('spot').value}));
 async function diagnostics(){
  const r=await call('diagnostics');
@@ -183,8 +187,8 @@ async function diagnostics(){
  const peer=$('netpeer'),old=peer.value;peer.replaceChildren();for(const p of r.Peers||[])option(peer,p.ID,p.Name+' · '+(p.Transport||'unverified'));if([...peer.options].some(o=>o.value===old))peer.value=old;
 }
 $('network').ontoggle=()=>{if($('network').open)diagnostics().catch(e=>$('notice').textContent=e.message)};
-wire('netrefresh',diagnostics);wire('testpeer',async()=>{await call('test-connection',{ID:$('netpeer').value,Target:$('address').value.trim()});$('notice').textContent='Direct TLS, household authentication and protocol checks passed.';await diagnostics();await refresh()});
-wire('copydiag',async()=>{const r=await call('diagnostic-export'),text=JSON.stringify(r,null,2);$('exported').hidden=false;$('exported').value=text;try{await navigator.clipboard.writeText(text);$('notice').textContent='Redacted report copied.'}catch{$('exported').select();$('notice').textContent='The redacted report is selected for copying.'}});
+wire('netrefresh',diagnostics);wire('testpeer',async()=>{await call('test-connection',{ID:$('netpeer').value,Target:$('address').value.trim()});$('notice').textContent=tr('Direct TLS, household authentication and protocol checks passed.');await diagnostics();await refresh()});
+wire('copydiag',async()=>{const r=await call('diagnostic-export'),text=JSON.stringify(r,null,2);$('exported').hidden=false;$('exported').value=text;try{await navigator.clipboard.writeText(text);$('notice').textContent=tr('Redacted report copied.')}catch{$('exported').select();$('notice').textContent=tr('The redacted report is selected for copying.')}});
 wire('recover',async()=>{await call('recover');await diagnostics();await refresh()});
 wire('pausehost',async()=>{const r=await call('evacuate',{Value:'persist'});showReport(r);await refresh()});wire('receivehost',async()=>{await call('resume');await refresh()});
 setInterval(async()=>{if(!focus||!inspected||pointMode||document.hidden||document.activeElement?.matches('input, select, textarea'))return;try{const v=await call('inspect',{ID:focus});inspected=v;showVitals(v,{Host:v.Residence})}catch{}},4500);
@@ -209,7 +213,13 @@ function habitatSpeech(c,text,center,anchor,w,h,elapsed,boxes){
  let y=Math.max(4,Math.min(h-height-4,anchor-height+Math.max(0,1-elapsed*4)*6));
  for(const b of boxes)if(x<b.x+b.width&&x+width>b.x&&y<b.y+b.height&&y+height>b.y)y=Math.max(4,b.y-height-3);
  boxes.push({x,y,width,height});
- c.globalAlpha=Math.min(1,.5+elapsed*2);c.fillStyle='#edf7ea';c.fillRect(x,y,width,height);c.fillStyle='#2f463d';
+ c.globalAlpha=Math.min(1,.5+elapsed*2);c.fillStyle='#edf7ea';
+ if(graphicsMode!=='classic'&&c.roundRect){
+  c.strokeStyle='#688376';c.lineWidth=1;c.beginPath();c.roundRect(x,y,width,height,9);c.fill();c.stroke();
+  const tip=Math.max(x+12,Math.min(x+width-12,center));
+  c.beginPath();c.moveTo(tip-4,y+height-.5);c.lineTo(tip,y+height+6);c.lineTo(tip+4,y+height-.5);c.fill();
+ }else c.fillRect(x,y,width,height);
+ c.fillStyle='#2f463d';
  lines.forEach((s,i)=>c.fillText(s,x+8,y+17+i*16,width-16));
  c.restore();
 }

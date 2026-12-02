@@ -233,7 +233,9 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
 
         owner, destination = pages
         exercise_dashboard_connections(owner, home, proxy)
-        traveller = home.api("create", Name="Dashboard traveller")["ID"]
+        traveller = home.api("create", Name="Dashboard traveller", Value="snow-leopard")["ID"]
+        collar = dict(Style="cyber", Tag="heart", Primary="#ae5252", Secondary="#644979", Buckle="#eac577", Glow="#66e4db")
+        home.api("palette", ID=traveller, Text=json.dumps(collar))
         guide = guest.api("create", Name="Dashboard guide")["ID"]
         quiet_world(guest)
         home.api("remember", ID=traveller, Text="Private dashboard fixture", Value="private")
@@ -265,6 +267,9 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
         assert traveller not in local_ids(home)
         submit(destination, "#hub-sync", "global-sync")
         expect(destination.locator("#hub-guests")).to_contain_text("Dashboard traveller · Visiting")
+        visiting = guest.api("status")["Guests"][0]
+        assert visiting["Species"] == "snow-leopard" and visiting["Appearance"] == original["Appearance"] and visiting["Collar"] == collar
+        expect(destination.locator("#hub-guests img")).to_have_attribute("src", re.compile(r"/illustrated\.png\?.*species=snow-leopard"))
         expect(destination.locator("#hub-guests")).not_to_contain_text("Private dashboard fixture")
         expect(destination.get_by_role("button", name="Offer virtual keepsake")).to_be_visible()
         destination.locator("#refresh").click()
@@ -306,9 +311,13 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
         submit(owner, "#hub-sync", "global-sync")
         expect(owner.locator("#hub-owned")).to_contain_text(re.compile("Recall pending|Returned"))
         submit(destination, "#hub-sync", "global-sync")
-        submit(owner, "#hub-sync", "global-sync")
-        submit(owner, "#hub-sync", "global-sync")
-        expect(owner.locator("#hub-owned")).to_contain_text("Dashboard traveller · Returned")
+        owner.locator("#hub-minutes").focus()
+        sync(home)
+        done = next(t for t in home.api("global-status")["Owned"] if t["id"] == trip)
+        assert done["state"] == "done" and done["acknowledged"] and not done["recall"], done
+        expect(owner.locator("#hub-owned")).to_contain_text("Dashboard traveller · Returned", timeout=16000)
+        expect(owner.locator("#hub-owned")).not_to_contain_text("Recall pending")
+        expect(owner.locator("#hub-minutes")).to_be_focused()
         returned = home.api("get", ID=traveller)
         assert returned["Epoch"] > original["Epoch"]
         assert returned["Memories"][:len(original["Memories"])] == original["Memories"]
@@ -480,8 +489,14 @@ def run(args):
         assert first not in local_ids(home)
         home.stop()
         home.start()
+        proxy.drop = "ack-return"
+        expect_error(lambda: home.api("global-sync"), "HTTPS connection failed")
+        assert first in local_ids(home)
+        recovering = next(t for t in home.api("global-status")["Owned"] if t["id"] == second["id"])
+        assert recovering["state"] == "done" and not recovering["acknowledged"] and not recovering["recall"], recovering
         sync(home)
         assert first in local_ids(home)
+        assert next(t for t in home.api("global-status")["Owned"] if t["id"] == second["id"])["acknowledged"]
         guest.start()
         sync(guest)
         assert first not in local_ids(guest) and trip not in guest.api("global-status")["GuestActivities"]
