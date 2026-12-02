@@ -713,6 +713,8 @@
   "choose an eligible local helper": "Wähle einen verfügbaren lokalen Helfer.",
   "enable accelerated testing and resume the simulation first": "Aktiviere den beschleunigten Test und setze die Simulation fort.",
   "choose a shelf or chest in this house": "Wähle ein Regal oder eine Truhe in diesem Haus.",
+  "finish moving reserved materials before editing this stack": "Bewege die reservierten Materialien zuerst fertig, bevor du den Stapel bearbeitest.",
+  "this change needs one free storage slot": "Für diese Änderung wird ein freier Lagerplatz benötigt.",
   "this container is full": "Dieses Behältnis ist voll.",
   "empty this container first": "Leere zuerst das Behältnis.",
   "finish or cancel the house improvement first": "Beende oder brich zuerst das Hausprojekt ab.",

@@ -238,12 +238,22 @@ func changeMaterialStack(d *Durable, p Project, id string, c Command) error {
 		if contains(s.IDs, id) {
 			source = s
 		}
-		if contains(s.IDs, c.Text) {
+		if c.Value == "house-stack-merge" && contains(s.IDs, c.Text) {
 			target = s
 		}
 	}
 	if len(source.IDs) == 0 {
 		return errors.New("choose an available material stack")
+	}
+	// Slot accounting includes the reserved home slot of a borrowed item.
+	// Stack editing must only touch items that are actually in storage.
+	for _, group := range []MaterialStack{source, target} {
+		for _, member := range group.IDs {
+			t := d.Objects[member]
+			if !stackable(t) || t.House != p.ID {
+				return errors.New("finish moving reserved materials before editing this stack")
+			}
+		}
 	}
 	batch := newMaterialBatch()
 	var ids []string

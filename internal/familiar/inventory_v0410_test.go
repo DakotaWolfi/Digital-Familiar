@@ -185,6 +185,28 @@ func TestMaterialStacksAndFurnitureKeepStableIDs(t *testing.T) {
 	}
 }
 
+func TestCannotEditStackWhileAnItemIsOnLoan(t *testing.T) {
+	d := Durable{}
+	worldInit(&d)
+	p := Project{ID: id(), Owner: "resident", Kind: "den", Finished: 1, House: &HomeInterior{Storage: 4, Capacity: 2}}
+	d.Projects[p.ID] = p
+	first := Toy{ID: id(), Kind: "wood", House: p.ID, State: "stored", Owner: p.Owner}.normal("host")
+	borrowed := first
+	borrowed.ID = id()
+	borrowed.Actor, borrowed.House, borrowed.State = p.Owner, "", "carried"
+	d.Objects[first.ID], d.Objects[borrowed.ID] = first, borrowed
+	d.Work[p.Owner] = Work{Object: borrowed.ID, ReturnHouse: p.ID, ReturnState: "stored"}
+	if got := houseSpace(&d, p, "").Stored; got != 1 {
+		t.Fatalf("loan did not retain the stack slot: %d", got)
+	}
+	err := changeMaterialStack(&d, p, first.ID, Command{Value: "house-stack-split", X: 1})
+	if err == nil || d.Objects[first.ID].Stack != "" || d.Objects[borrowed.ID].Stack != "" {
+		t.Fatal("edited a stack that contains a borrowed unit")
+	}
+	interruptWork(&d, p.Owner)
+	require(t, changeMaterialStack(&d, p, first.ID, Command{Value: "house-stack-split", X: 1}))
+}
+
 func TestMosaicKeepsFragmentsAndCanBeDisassembled(t *testing.T) {
 	h := machine(t, "Gallery", "desktop")
 	f := born(t, h, "Jenna")
@@ -251,6 +273,36 @@ func TestAutonomousArtworkUsesCarryAndKeepsOriginals(t *testing.T) {
 			if got := d.Objects[frag.ID]; got.Pixels != frag.Pixels || got.Owner != f.ID || got.House != p.ID || got.State != "stored" {
 				t.Fatal(got)
 			}
+		}
+		return nil
+	}))
+}
+
+func TestAutonomousOrganisationUsesCompatibleInstalledShelf(t *testing.T) {
+	h := machine(t, "Inventory", "desktop")
+	f := born(t, h, "Organiser")
+	p := completeHouse(t, h, f, "den", 400, 710)
+	require(t, h.DB.update(func(d *Durable) error {
+		worldInit(d)
+		d.HouseOccupants = map[string]string{f.ID: p.ID}
+		d.Positions[f.ID] = [2]int{p.X - 100, p.Y}
+		shelf := Toy{ID: id(), Kind: "shelf", Owner: f.ID, House: p.ID, State: "installed", Interior: &InteriorPlacement{Room: "storage", X: 500, Y: 500}}.normal(h.ID)
+		wood := Toy{ID: id(), Kind: "wood", Owner: f.ID, House: p.ID, State: "stored"}.normal(h.ID)
+		d.Objects[shelf.ID], d.Objects[wood.ID] = shelf, wood
+		f := d.Residents[f.ID]
+		l := f.life()
+		l.Energy = 90
+		if !organiseHouse(d, &f, &l) || d.Work[f.ID].Kind != "organise" {
+			t.Fatal("no autonomous shelf organisation")
+		}
+		carried := false
+		for i := 0; i < 80 && d.Work[f.ID].Kind != ""; i++ {
+			applyTask(d, &f, &l, d.Work[f.ID], h.ID)
+			carried = carried || d.Objects[wood.ID].State == "carried"
+		}
+		got := d.Objects[wood.ID]
+		if !carried || got.Owner != f.ID || got.State != "stored" || got.Interior == nil || got.Interior.Container != shelf.ID {
+			t.Fatalf("item did not reach its shelf: %+v", got)
 		}
 		return nil
 	}))

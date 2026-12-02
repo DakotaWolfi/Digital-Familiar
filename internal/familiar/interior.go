@@ -46,6 +46,45 @@ func placementFor(t Toy) *InteriorPlacement {
 	return nil
 }
 func interiorContainer(t Toy) bool { return contains([]string{"chest", "shelf"}, t.Kind) }
+func containerRoom(d *Durable, container, item Toy) bool {
+	items := []Toy{item}
+	for _, existing := range contentsOf(d, container.ID) {
+		if existing.ID != item.ID {
+			items = append(items, existing)
+		}
+	}
+	return storageSlots(items) <= furnishedStorage(container)
+}
+
+func matchingContainer(d *Durable, p Project, t Toy, room string) *InteriorPlacement {
+	if interiorContainer(t) {
+		return nil
+	}
+	var location *InteriorPlacement
+	for _, box := range d.Objects {
+		if box.House != p.ID || box.State != "installed" || box.Hidden || box.Locked || !interiorContainer(box) ||
+			box.Owner != t.Owner && !(box.Owner == "" && box.Shared) || box.ReservedFor != "" || box.SupplyFor != "" {
+			continue
+		}
+		at := placementFor(box)
+		if at.Room != room || location != nil && location.Container < box.ID {
+			continue
+		}
+		put := t
+		put.Stack = ""
+		put.Interior = &InteriorPlacement{Room: room, X: at.X, Y: at.Y, Container: box.ID}
+		if fitsStoragePlacement(d, p, put) && containerRoom(d, box, put) {
+			location = put.Interior
+		}
+	}
+	return location
+}
+
+func fitsStoragePlacement(d *Durable, p Project, t Toy) bool {
+	current := houseSpace(d, p, "")
+	return storageSlots(append(houseItems(d, p.ID, t.ID), t)) <= max(current.Stored, current.Storage)
+}
+
 func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 	if t.ID == "" || t.House != p.ID || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") {
 		return nil, errors.New("select an available household item")
@@ -80,13 +119,7 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 			}
 			candidate := t
 			candidate.Interior = &InteriorPlacement{Room: c.Name, Container: target.ID, Manual: true}
-			items := []Toy{candidate}
-			for _, o := range contentsOf(d, target.ID) {
-				if o.ID != t.ID {
-					items = append(items, o)
-				}
-			}
-			if storageSlots(items) > furnishedStorage(target) {
+			if !containerRoom(d, target, candidate) {
 				return nil, errors.New("this container is full")
 			}
 			if at := placementFor(target); at != nil {
@@ -96,6 +129,9 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 			}
 		}
 		t.Interior = &InteriorPlacement{X: c.X, Y: c.Y, Room: c.Name, Manual: true, Container: c.Text}
+		if t.State == "stored" && !fitsStoragePlacement(d, p, t) {
+			return nil, errors.New("this change needs one free storage slot")
+		}
 		t.Moved = now()
 	case "house-label-item":
 		name, e := nameFor(c.Name)
@@ -224,7 +260,7 @@ func organiseHouse(d *Durable, f *Familiar, l *Life) bool {
 	}
 	for _, id := range ids {
 		t := d.Objects[id]
-		if stackable(t) && (t.Stack == "" || !character(*f, "tidy", "organised", "ordentlich") && !sFull(d, p)) {
+		if stackable(t) && (t.Stack == "" || !character(*f, "tidy", "organised", "ordentlich") && !sFull(d, p)) && matchingContainer(d, p, t, roomFor(t)) == nil {
 			continue
 		}
 		if beginWork(d, f, l, t, p.ID, "organise") == nil {
@@ -255,8 +291,11 @@ func finishOrganisation(d *Durable, f *Familiar, l *Life, p Project, t Toy, w Wo
 	}
 	seed := seedOf(t.ID, 0)
 	t.Interior = &InteriorPlacement{X: 180 + int(seed%650), Y: 220 + int(seed/650%620), Room: room}
+	if location := matchingContainer(d, p, t, room); location != nil {
+		t.Interior = location
+	}
 	t.Stack = ""
-	if (t.Kind != "led" || !specialisedLighting(d, p, *f)) && furnitureInfo[t.Kind].Purpose != "" && canInstall(d, p, t, room) == nil {
+	if t.Interior.Container == "" && (t.Kind != "led" || !specialisedLighting(d, p, *f)) && furnitureInfo[t.Kind].Purpose != "" && canInstall(d, p, t, room) == nil {
 		t.State = "installed"
 	}
 	d.Objects[t.ID] = t
