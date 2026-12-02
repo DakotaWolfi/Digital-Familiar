@@ -411,15 +411,35 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	api(user, "SetWindowPos", p.bubble, 0, uintptr(x), uintptr(y), uintptr(p.bw), uintptr(p.bh), 0x54)
 }
 func readingTime(s string) int64 { return int64(max(5, min(28, 3+utf8.RuneCountInString(s)/15))) }
-func paintBubble(hwnd uintptr, p *companion) {
+func (d *desk) useDarkTheme() bool {
+	if d.local.Theme == "light" || d.local.Theme == "dark" {
+		return d.local.Theme == "dark"
+	}
+	var key syscall.Handle
+	path, _ := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
+	if syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, path, 0, syscall.KEY_QUERY_VALUE, &key) != nil {
+		return false
+	}
+	defer syscall.RegCloseKey(key)
+	name, _ := syscall.UTF16PtrFromString("AppsUseLightTheme")
+	var value uint32
+	n := uint32(4)
+	return syscall.RegQueryValueEx(key, name, nil, nil, (*byte)(unsafe.Pointer(&value)), &n) == nil && value == 0
+}
+
+func (d *desk) paintBubble(hwnd uintptr, p *companion) {
 	var ps paint
 	dc := api(user, "BeginPaint", hwnd, ptr(&ps))
 	defer api(user, "EndPaint", hwnd, ptr(&ps))
-	fill(dc, rect{0, 0, int32(p.bw), int32(p.bh)}, 0xdef0e8)
+	background, ink := uintptr(0xdef0e8), uintptr(0x3d3924)
+	if d.useDarkTheme() {
+		background, ink = 0x2b321e, 0xe9f0e4
+	}
+	fill(dc, rect{0, 0, int32(p.bw), int32(p.bh)}, background)
 	old := api(gdi, "SelectObject", dc, p.font)
 	defer api(gdi, "SelectObject", dc, old)
 	api(gdi, "SetBkMode", dc, 1)
-	api(gdi, "SetTextColor", dc, 0x3d3924)
+	api(gdi, "SetTextColor", dc, ink)
 	pad := max(4, p.size/13)
 	for i, s := range p.lines {
 		b := syscall.StringToUTF16(strings.ReplaceAll(s, "\x00", ""))

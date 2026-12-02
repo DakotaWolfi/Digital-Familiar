@@ -128,7 +128,7 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 		kind = preferred[(n/100)%uint32(len(preferred))]
 	}
 	if len(preferred) == 0 && n%7 == 0 {
-		if resource := weightedResource(d, n/100); resource != "" {
+		if resource := weightedResource(d, n/100); resource != "" && discoveryKind(d, resource, n) == resource {
 			at := [2]int{130 + int(n%715), 310 + int(n/17%545)}
 			if t, ok := resourceDraw(d, resource, at, host, f.Name); ok {
 				d.LastDiscovery = now()
@@ -137,15 +137,11 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 			}
 		}
 	}
-	if expeditionResource(kind) {
-		return false
+	if !(kind == "pixel" || kind == "unknown") {
+		kind = discoveryKind(d, kind, n)
 	}
-	if !canCreateObject(d, kind) {
-		item := repairSpaceCandidate(d, kind)
-		if item == "" || !contains(preferred, kind) || kind == "pixel" {
-			return false
-		}
-		delete(d.Objects, item)
+	if kind == "" || expeditionResource(kind) || !canCreateObject(d, kind) {
+		return false
 	}
 	if kind == "pixel" {
 		t, e := placePixel(d, Command{Value: "pixel-generate", Name: "8", X: 130 + int(n%715), Y: 310 + int(n/17%545)}, host)
@@ -206,7 +202,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 	}
 	p, has := d.Projects[w.Project]
-	if w.Project != "" && (!has || !(w.Kind == "tidy" && houseAccess(p, f.ID) || w.Kind == "donate" && communal(p) && isHouse(p) && !p.Hidden || canWork(d, f.ID, p))) {
+	if w.Project != "" && (!has || !((w.Kind == "tidy" || w.Kind == "organise" || w.Kind == "artwork") && houseAccess(p, f.ID) || w.Kind == "donate" && communal(p) && isHouse(p) && !p.Hidden || canWork(d, f.ID, p))) {
 		interruptWork(d, f.ID)
 		return
 	}
@@ -263,12 +259,17 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			taskActivity(f, l, "sitting", "deliver donation", "I left supplies for anyone who needs them.")
 			return
 		}
+		if w.Kind == "organise" || w.Kind == "artwork" {
+			finishOrganisation(d, f, l, p, t, w)
+			return
+		}
 		if w.Kind == "tidy" {
-			if !storedRoom(d, p.ID) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+			if !canStore(d, p.ID, storageOwner(p, t, f.ID)) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
 				interruptWork(d, f.ID)
 				return
 			}
-			t.State, t.House, t.Actor, t.Owner, t.Touched = "stored", p.ID, "", f.ID, now()
+			t = storageOwner(p, t, f.ID)
+			t.Touched = now()
 			d.Objects[t.ID] = t
 			delete(d.Work, f.ID)
 			logHouse(d, p.ID, f.ID, "stored", t.Name)
@@ -280,7 +281,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 		if w.Project != "" {
 			need := wantedMaterials(p, recipe(d, p.Kind))
-			if need[t.Kind] > 0 {
+			if need[t.Kind] > 0 && (p.Kind != "mosaic" || !mosaicHasTile(p, t.ID)) {
 				if p.Used == nil {
 					p.Used = map[string]int{}
 				}
@@ -297,8 +298,12 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 				if p.Workshop != "" {
 					logHouse(d, p.Workshop, f.ID, "used material", t.Name)
 				}
-				delete(d.Objects, t.ID)
-				delete(d.Work, f.ID)
+				if t.Kind == "pixel" && p.Kind == "mosaic" {
+					interruptWork(d, f.ID)
+				} else {
+					delete(d.Objects, t.ID)
+					delete(d.Work, f.ID)
+				}
 				l.Energy = boundNeed(l.Energy - 3)
 				taskActivity(f, l, "inspecting object", "deliver "+t.Name, "I delivered material to "+p.Name+".")
 				return

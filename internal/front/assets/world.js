@@ -37,12 +37,13 @@ function selectedHelpers(field){
 }
 function renderWorldAccounting(a){
  if(!a)return;
- const rows=[['Loose slots',a.Loose+' / '+a.LooseLimit],['Visible loose objects',a.Visible],['World objects',a.Total],['Stored or installed',a.Stored+' / '+a.StoredLimit],['Buried',a.Buried+' / '+a.BuriedLimit],['Structures',a.Structures+' / '+a.StructureLimit],['Carried',a.Carried],['Reserved',a.Reserved],['Staged for projects',a.Staged],['Project supply slots',a.ProjectSupplySlots],['Hidden',a.Hidden],['Owned',a.Owned],['Unowned',a.Unowned],['Portable inventory',a.PersonalInventory],['Visitor cargo',a.VisitorCargo],['Pending custody transfers',a.Escrow],['Orphaned references',a.Orphaned]];
+ const rows=[['Loose slots',a.Loose+' / '+a.LooseLimit],['Visible loose objects',a.Visible],['World objects',a.Total],['Stored or installed',a.Stored],['Storage slots',a.StoredSlots+' / '+a.StoredLimit],['Installed furniture',a.Furniture],['Unassigned storage slots',a.DepotStored+' / '+a.DepotLimit],['Buried',a.Buried+' / '+a.BuriedLimit],['Structures',a.Structures+' / '+a.StructureLimit],['Carried',a.Carried],['Reserved',a.Reserved],['Staged for projects',a.Staged],['Project supply slots',a.ProjectSupplySlots],['Hidden',a.Hidden],['Owned',a.Owned],['Unowned',a.Unowned],['Portable inventory',a.PersonalInventory],['Visitor cargo',a.VisitorCargo],['Pending custody transfers',a.Escrow],['Orphaned references',a.Orphaned]];
  for(const [kind,max] of Object.entries(a.CategoryLimits||{}))rows.push([tr('Loose slots')+' · '+tr(kind),(a.LooseByCategory?.[kind]||0)+' / '+max]);
  for(const [section,counts] of [['By location',a.ByLocation],['By type',a.ByKind],['By owner',a.ByOwner]]){
   const value=Object.entries(counts||{}).sort(([a],[b])=>a.localeCompare(b)).map(([key,n])=>(section==='By owner'?petName(key):tr(key))+' '+n).join(' · ');
   if(value)rows.push([section,value]);
  }
+ for(const [kind,reserve] of Object.entries(a.Reserves||{}))rows.push([tr('Stock reserve')+' · '+tr(kind),reserve.Stock+' / '+reserve.Target]);
  if(a.OrphanIDs?.length)rows.push(['Orphaned objects',a.OrphanIDs.join(', ')]);
  $('world-counts').replaceChildren(...rows.flatMap(([label,value])=>[node('dt',label),node('dd',String(value))]));
 }
@@ -55,9 +56,11 @@ async function workspace(fill=false){
  const all=[...(Objects||[]).filter(o=>!o.House||focus&&o.Owner===focus),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
  chooseOptions($('worlditems'),all.map(t=>[t.ID,buildingName(t)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
  if(pendingObject&&all.some(t=>t.ID===pendingObject)){ $('worlditems').value=pendingObject;pendingObject=null;$('worlditems').onchange();}
- chooseOptions($('inventory'),(Inventory||[]).map(t=>[t.ID,t.Name]));
+ $('world-open-house').disabled=!(Projects||[]).some(p=>p.ID===$('worlditems').value&&houseProject(p));
+ const portableStack=new Map((data.InventoryStacks||[]).flatMap(s=>s.IDs.map((id,i)=>[id,[i+1,s.IDs.length]])));
+ chooseOptions($('inventory'),(Inventory||[]).map(t=>{const [member,size]=portableStack.get(t.ID)||[1,1];return [t.ID,tr(t.Name)+(size>1?' · '+member+'/'+size:'')]}));
  chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,buildingName(p)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
- chooseOptions($('recipe'),Object.entries(buildNames).map(([k,n])=>[k,n]));
+ chooseOptions($('recipe'),Object.entries(buildNames).filter(([k])=>k!=='mosaic'));
  if($('fetchplayers')){
   const past=new Set([...$('fetchplayers').selectedOptions].map(o=>o.value));
   const host=fleet?.Online?.find(s=>s.Residents?.some(r=>r.ID===focus));
@@ -68,7 +71,7 @@ async function workspace(fill=false){
  chooseOptions($('helper'),residents.filter(r=>r.ID!==focus).map(r=>[r.ID,r.Name]));
  $('personalworld').hidden=!focus;
  const accounting=worldData.Accounting;
- $('worldsummary').textContent=Settings.Paused?tr('Simulation paused'):accounting?accounting.Loose+'/'+accounting.LooseLimit+' '+tr('Loose slots')+' · '+accounting.Stored+'/'+accounting.StoredLimit+' '+tr('Stored or installed')+' · '+accounting.Structures+' '+tr('Structures'):(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
+ $('worldsummary').textContent=Settings.Paused?tr('Simulation paused'):accounting?accounting.Loose+'/'+accounting.LooseLimit+' '+tr('Loose slots')+' · '+accounting.StoredSlots+'/'+accounting.StoredLimit+' '+tr('Storage slots')+' · '+accounting.Structures+' '+tr('Structures'):(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
  renderWorldAccounting(accounting);
  $('workspacepause').textContent=Settings.Paused?'Resume simulation':'Pause simulation';
  setBuildInfo();renderWorldMap();
@@ -124,8 +127,10 @@ $('projects').onchange=setBuildInfo;$('recipe').onchange=()=>{
 };
 $('worlditems').onchange=()=>{
  const t=[...(worldData?.Objects||[]),...(worldData?.Projects||[])].find(t=>t.ID===$('worlditems').value);
+ $('world-open-house').disabled=!(t&&houseProject(t));
  if(t){$('worldx').value=t.X;$('worldy').value=t.Y;}renderWorldMap();
 };
+wire('world-open-house',()=>location.assign(houseLink(workspaceChoice('worlditems'))));
 async function worldAction(Value,extra={},resident=true){
  pendingWorldActions++;
  worldRevision++;
@@ -197,7 +202,7 @@ setInterval(()=>{
 },3300);
 window.drawWorldObject=function(c,t,x,y,ticks){
  if(t.Hidden||t.State==='stored'||t.State==='carried'||t.State==='buried')return;
- if(t.Kind==='pixel'&&pixelArt(c,t,x,y,24))return;
+ if(t.Kind==='pixel'){pixelArt(c,t,x,y,24);return;}
  if(drawIllustratedWorld(c,t,x,y,()=>{if($('worldview').open)renderWorldMap()}))return;
  const building=buildingSprite(t);
  if(building){
@@ -243,6 +248,7 @@ window.drawWorldObject=function(c,t,x,y,ticks){
   }
   c.restore();return;
  }
+ if(t.Kind==='carpet'){c.fillStyle='#414e4b';c.fillRect(-12,-5,24,10);c.fillStyle='#63a39b';c.fillRect(-11,-4,22,8);c.fillStyle='#e3b777';c.fillRect(-6,-2,12,4);c.restore();return;}
  if(['chest','shelf','bench'].includes(t.Kind)){
   c.fillStyle='#b88c66';c.fillRect(-10,-6,20,13);c.fillStyle='#746153';c.fillRect(-10,-1,20,2);
   c.fillStyle='#e0bb7b';c.fillRect(-2,-2,4,4);c.restore();return;
@@ -275,7 +281,7 @@ function mapPoint(ev){
 }
 function renderWorldMap(){
  const c=mapCanvas.getContext('2d'),w=mapCanvas.width,h=mapCanvas.height;
- const dark=document.documentElement.dataset.theme==='dark';
+ const dark=document.documentElement.dataset.theme==='dark',labels=[];
  c.fillStyle=dark?'#20332a':'#dce9d8';c.fillRect(0,0,w,h);c.strokeStyle=dark?'#607a67':'#adc3ab';c.strokeRect(13,13,w-26,h-26);
  for(const t of worldPoints()){
   const p=mapDrag?.id===t.ID?mapDrag:t;
@@ -286,18 +292,23 @@ function renderWorldMap(){
   window.drawWorldObject?.(c,t,x,y,performance.now());
   const labelMode=$('ownerlabels')?.value;
   if((t.Structure&&t.Appearance||t.OwnerLabel)&&(labelMode==='always'||labelMode==='selected'&&t.ID===$('worlditems').value||labelMode==='hover'&&t.ID===mapHover)){
-   c.font='12px system-ui';const label=(t.Structure&&t.Appearance?buildingName(t):t.OwnerLabel).slice(0,54),lw=Math.min(w-6,c.measureText(label).width+10),lx=Math.max(3,Math.min(w-lw-3,x-lw/2)),ly=Math.max(3,Math.min(h-19,y+14));
-   c.fillStyle='#eff7e9';c.fillRect(lx,ly,lw,16);c.fillStyle='#284339';c.fillText(label,lx+5,ly+12,lw-10);
+   c.font='12px system-ui';
+   const label=t.Structure&&t.Appearance?buildingName(t):t.OwnerLabel;
+   const lw=Math.min(w-6,c.measureText(label).width+10),lx=Math.max(3,Math.min(w-lw-3,x-lw/2));
+   let ly=Math.max(3,Math.min(h-19,y+14));
+   for(let i=0;i<5&&labels.some(b=>lx<b.x+b.w&&lx+lw>b.x&&ly<b.y+16&&ly+16>b.y);i++)ly=Math.max(3,Math.min(h-19,ly+(i===3?-54:18)));
+   labels.push({x:lx,y:ly,w:lw});
+   c.fillStyle=dark?'#1e322b':'#eff7ed';c.fillRect(lx,ly,lw,16);c.fillStyle=dark?'#e4f0e9':'#284339';c.fillText(label,lx+5,ly+12,lw-10);
   }
  }
 }
 mapCanvas.onpointerdown=e=>{
- if(!$('mapedit').checked||e.button!==0)return;
+ if(e.button!==0)return;
  const p=mapPoint(e),w=mapCanvas.width-60,h=mapCanvas.height-52;
  const nearest=worldPoints().map(t=>({t,d:Math.hypot((t.X-p.X)*w/1000,(t.Y-p.Y)*h/1000)})).sort((a,b)=>a.d-b.d)[0];
  if(nearest&&nearest.d<(nearest.t.Structure?26:16)){
   const t=nearest.t;$('worlditems').value=t.ID;$('worlditems').onchange();
-  if(!t.Locked&&!t.Actor){mapDrag={id:t.ID,X:t.X,Y:t.Y};mapCanvas.setPointerCapture(e.pointerId)}
+  if($('mapedit').checked&&!t.Locked&&!t.Actor){mapDrag={id:t.ID,X:t.X,Y:t.Y};mapCanvas.setPointerCapture(e.pointerId)}
  }else{$('worldx').value=p.X;$('worldy').value=p.Y;}
 };
 mapCanvas.onpointermove=e=>{

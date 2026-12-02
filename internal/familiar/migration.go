@@ -89,7 +89,7 @@ func (h *Host) Summary() Summary {
 	var s Summary
 	h.DB.view(func(d *Durable) {
 		c := d.Config
-		s = Summary{IdentifyDisplays: identify, Desktop: c.Desktop, Language: c.Language, Graphics: c.GraphicsMode(), ReducedMotion: c.ReducedMotion, Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
+		s = Summary{IdentifyDisplays: identify, Desktop: c.Desktop, Language: c.Language, Theme: c.Theme, Graphics: c.GraphicsMode(), ReducedMotion: c.ReducedMotion, Version: legal.Version(), ReturnPath: true, Stages: h.stages(), Host: h.card(d), Owner: realm(d), Protocol: Protocol, Hardware: hw, Performance: resources(c, hw), Capacity: c.MaxResidents, Recommended: recommended(c, hw), Current: len(d.Residents), ReservedSlots: c.ReservedSlots, ReserveRAMMiB: c.ReserveRAMMiB, PerFamiliarMiB: c.PerFamiliarMiB, PerStateKiB: c.PerStateKiB, Profile: c.Profile, Draining: d.Draining, LowPower: c.LowPower, Residents: []Resident{}, Outgoing: map[string]string{}}
 		for _, v := range d.Deletions {
 			s.Deletions = append(s.Deletions, v)
 		}

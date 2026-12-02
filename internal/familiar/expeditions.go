@@ -246,7 +246,7 @@ func expeditionPlan(d *Durable, f Familiar, host string) Expedition {
 			continue
 		}
 		need := remainingImprovement(d, p)
-		if need["led chip"] <= 0 || resourceProfile(d).Rules["led chip"].Capacity > 0 || len(inventory(f)) >= worldSettings(d).Storage {
+		if need["led chip"] <= 0 || resourceProfile(d).Rules["led chip"].Capacity > 0 || storageSlots(inventory(f)) >= worldSettings(d).Storage {
 			continue
 		}
 		if len(missingKinds(need)) > 1 || hasImprovementMaterials(d, p, f.ID, map[string]int{"led chip": 1}) {
@@ -457,7 +457,7 @@ func planExpeditionSearch(d *Durable, f *Familiar, l *Life, host string) bool {
 	if tripSatisfied(trip) || worldSettings(d).Discovery == 0 || worldSettings(d).Carry == 0 || l.Cooldown["expedition search"] > now() {
 		return false
 	}
-	if len(inventory(*f)) >= worldSettings(d).Storage {
+	if storageSlots(inventory(*f)) >= worldSettings(d).Storage {
 		trip.Blocked = "Portable inventory is full"
 		writePreference(f, expeditionKey, trip)
 		return false
@@ -505,7 +505,7 @@ func planLeisureVisit(d *Durable, f *Familiar, l *Life, trip Expedition) bool {
 
 func tickExpeditionSearch(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	trip := tripOf(*f)
-	if trip.Phase != "Visiting" || trip.Destination != host || now() >= trip.ReturnAt || len(inventory(*f)) >= worldSettings(d).Storage || worldSettings(d).Discovery == 0 {
+	if trip.Phase != "Visiting" || trip.Destination != host || now() >= trip.ReturnAt || storageSlots(inventory(*f)) >= worldSettings(d).Storage || worldSettings(d).Discovery == 0 {
 		delete(d.Work, f.ID)
 		return
 	}

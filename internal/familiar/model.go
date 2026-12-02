@@ -90,6 +90,7 @@ type ModelConfig struct {
 }
 type ResidentBudget struct{ RAMMiB, StateKiB int }
 type Config struct {
+	Theme                                                                                   string          `json:",omitempty"`
 	Graphics                                                                                string          `json:",omitempty"`
 	ReducedMotion                                                                           bool            `json:",omitempty"`
 	Habitat                                                                                 string          `json:",omitempty"`
@@ -129,6 +130,7 @@ type Durable struct {
 	Wear            *WearSettings              `json:",omitempty"`
 	WearTime        int64                      `json:",omitempty"`
 	HouseExits      map[string]ExteriorExit    `json:",omitempty"`
+	Artworks        map[string]Artwork         `json:",omitempty"`
 	PixelStatus     PixelStatus                `json:",omitempty,omitzero"`
 	LastPixel       int64                      `json:",omitempty"`
 	ImagePatches    map[string][]ImagePatch    `json:",omitempty"`
@@ -188,6 +190,7 @@ type Resident struct {
 }
 type Handover struct{ ID, Familiar, From, To, Phase string }
 type Summary struct {
+	Theme                                                                                                string `json:",omitempty"`
 	Graphics                                                                                             string `json:",omitempty"`
 	ReducedMotion                                                                                        bool   `json:",omitempty"`
 	Identity                                                                                             HostIdentity

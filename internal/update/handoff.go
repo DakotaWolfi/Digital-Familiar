@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -14,8 +15,12 @@ type Plan struct {
 	Old, Root, Next, Expected, Directory, Host, Result, Admin string
 	Args, Residents                                           []string
 	Systemd                                                   bool
-	Hash                                                      string
+	Hash, GUIHash, Unit, Previous                             string
 }
+
+var userUnitPattern = regexp.MustCompile(`^[a-zA-Z0-9_:][a-zA-Z0-9_:.-]*(?:@[a-zA-Z0-9_:.\\-]+)?\.service$`)
+
+func ValidUserUnit(name string) bool { return len(name) <= 255 && userUnitPattern.MatchString(name) }
 
 func activeFile(dir string) string { return filepath.Join(dir, "active-update.json") }
 func Selected(dir, fallback string) string {
@@ -85,6 +90,12 @@ func StagePlan(p Plan, stage string) (string, error) {
 		return "", e
 	}
 	p.Hash = digest
+	if runtime.GOOS == "windows" {
+		p.GUIHash, e = FileSHA(filepath.Join(stage, "Familiar.exe"))
+		if e != nil {
+			return "", e
+		}
+	}
 	dest := filepath.Join(stage, "handoff.json")
 	b, _ := json.Marshal(p)
 	if e = os.WriteFile(dest, b, 0600); e != nil {

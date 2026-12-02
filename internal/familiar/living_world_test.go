@@ -110,7 +110,7 @@ func TestHouseTidyingRetrievalVisitorsAndSafeRemoval(t *testing.T) {
 	if _, e = h.world(Command{Value: "remove", Other: p.ID, Text: "remove virtual object"}); e == nil {
 		t.Fatal("direct removal lost contents")
 	}
-	perform(t, h, Command{Value: "house-move-item", Other: p.ID, Target: wood.ID, X: 770, Y: 300})
+	perform(t, h, Command{Value: "house-position", Other: p.ID, Target: wood.ID, Name: "storage", X: 770, Y: 300})
 	perform(t, h, Command{Value: "house-take", Other: p.ID, Target: wood.ID})
 	perform(t, h, Command{Value: "house-remove", Other: p.ID, Text: "remove house", Reserve: true})
 	view := h.worldView(f.ID)

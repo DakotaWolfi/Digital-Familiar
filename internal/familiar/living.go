@@ -33,6 +33,7 @@ type Toy struct {
 	Interior                       *InteriorPlacement    `json:",omitempty"`
 	ReservedFor                    string                `json:",omitempty"`
 	SupplyFor                      string                `json:",omitempty"`
+	Stack                          string                `json:",omitempty"`
 	SupplyCache                    bool                  `json:",omitempty"`
 	Condition                      map[string]int        `json:",omitempty"`
 	FoundBy, CraftedBy             string                `json:",omitempty"`
@@ -41,6 +42,7 @@ type Toy struct {
 	IsHouse                                   bool   `json:",omitempty"`
 	House                                     string `json:",omitempty"`
 	Discovered, Touched, Moved                int64  `json:",omitempty"`
+	Gift                                      bool   `json:",omitempty"`
 	Favourite                                 bool   `json:",omitempty"`
 	PixelSize                                 int    `json:",omitempty"`
 	Pixels, PixelSource, Texture              string `json:",omitempty"`

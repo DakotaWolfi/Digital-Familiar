@@ -92,6 +92,7 @@ func (h *Host) endUpdate(success bool) (any, error) {
 			if d.UpdateHost != s.HostID || !slices.Equal(s.Residents, d.UpdateResidents) {
 				return errors.New("host or resident identities differ from the upgrade checkpoint")
 			}
+			migrateHouseStorage(d)
 		}
 		d.UpdateHost = ""
 		d.UpdateResidents = nil

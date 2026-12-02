@@ -177,7 +177,7 @@ func (h *Host) flushVisitorEvents(ctx context.Context, link hubLink) error {
 				}
 				worldInit(d)
 				at, display := residentLocation(d, v.Peer)
-				d.Objects[v.Item] = Toy{ID: v.Item, Kind: v.Type, Owner: v.Peer, Created: now(), Display: display, X: at[0], Y: at[1]}.normal(h.ID)
+				d.Objects[v.Item] = Toy{ID: v.Item, Kind: v.Type, Gift: true, Owner: v.Peer, Created: now(), Display: display, X: at[0], Y: at[1]}.normal(h.ID)
 				delete(d.Global.Cargo[pending.Trip], v.Item)
 			}
 			delete(d.Global.Events, id)
@@ -204,6 +204,7 @@ func applyVisitExperiences(d *Durable, f *Familiar, trip HubTrip, entries []visi
 			given[e.Item] = true
 		}
 	}
+	acquired := 0
 	for _, e := range entries {
 		if !hubIdentifier(e.ID, 32) || seen[e.ID] {
 			continue
@@ -239,11 +240,12 @@ func applyVisitExperiences(d *Durable, f *Familiar, trip HubTrip, entries []visi
 			// The hub accepts at most four acquired objects per trip. Keep those
 			// actual IDs even if the ordinary inventory has filled during travel.
 			// Claiming fails closed if the resulting familiar exceeds its quota.
-			if len(items) >= worldSettings(d).Storage+4 {
+			if acquired >= 4 {
 				return errors.New("return needs room for acquired visitor possessions")
 			}
+			acquired++
 			owned[e.Item] = true
-			items = append(items, Toy{ID: e.Item, Kind: e.Type, Name: e.Type, Owner: f.ID, State: "stored", Durability: 100, Created: now()})
+			items = append(items, Toy{ID: e.Item, Kind: e.Type, Gift: e.Kind == "gift", Name: e.Type, Owner: f.ID, State: "stored", Durability: 100, Created: now()})
 			message = "Brought home a " + e.Type + " from a visit."
 		}
 		if message != "" {

@@ -1,17 +1,49 @@
 #!/usr/bin/env python3
 """Run the real detached updater on disposable resident stores with two builds."""
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from demo import Device, port
 
-def run(old, candidate):
+def create_service_double(place):
+    bin_dir=place/"service-bin"
+    bin_dir.mkdir()
+    command=bin_dir/"systemctl"
+    command.write_text("""#!/usr/bin/env python3
+import json, os, signal, subprocess, sys
+from pathlib import Path
+args=sys.argv[1:]
+if len(args)!=4 or args[0]!="--user" or args[2]!="--" or args[3]!=os.environ["DF_UNIT"]:
+    raise SystemExit(2)
+action=args[1]
+pid_file=Path(os.environ["DF_PID"])
+with open(os.environ["DF_ACTIONS"],"a") as log:
+    print(action,args[3],file=log)
+if action=="stop":
+    try:
+        os.kill(int(pid_file.read_text()),signal.SIGTERM)
+        pid_file.unlink()
+    except (ProcessLookupError,FileNotFoundError):
+        pass
+elif action=="start":
+    launch=json.loads(os.environ["DF_LAUNCH"])
+    with open(os.environ["DF_LOG"],"ab") as log:
+        proc=subprocess.Popen(launch,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
+    pid_file.write_text(str(proc.pid))
+else:
+    raise SystemExit(3)
+""")
+    command.chmod(0o755)
+    return bin_dir
+
+
+def run(old, candidate, service_helper=None):
     expected_version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip()
     target_tag="v"+expected_version
     win=os.name=="nt"
@@ -48,11 +80,25 @@ def run(old, candidate):
                 admin="127.0.0.1:"+str(port())
                 plan=stage/"handoff.json"
                 checksum=hashlib.sha256(dest.read_bytes()).hexdigest()
-                plan.write_text(json.dumps(dict(Old=str(previous),Next=str(dest),Expected=target_tag,
+                data=dict(Old=str(previous),Next=str(dest),Expected=target_tag,
                     Directory=str(pc.path),Host=pc.id,Residents=identities,Admin="http://"+admin,
                     Args=["--dir",str(pc.path),"serve","--admin",admin,"--listen","127.0.0.1:"+str(pc.port)],
-                    Hash=checksum if mode=="success" else "0"*64)))
-                code=subprocess.run([str(previous),"update-handoff",str(plan)],timeout=45).returncode
+                    Previous=original_version,Hash=checksum if mode=="success" else "0"*64)
+                env=dict(os.environ)
+                helper=previous
+                if service_helper:
+                    unit="pt35-familiar@living.service"
+                    data.update(Systemd=True,Unit=unit)
+                    bin_dir=create_service_double(place)
+                    env.update(PATH=str(bin_dir)+os.pathsep+env["PATH"], DF_UNIT=unit,
+                        DF_PID=str(place/"service.pid"), DF_ACTIONS=str(place/"service-actions.log"),
+                        DF_LAUNCH=json.dumps([str(previous),*data["Args"]]), DF_LOG=str(place/"service.log"))
+                    helper=service_helper
+                plan.write_text(json.dumps(data))
+                code=subprocess.run([str(helper),"update-handoff",str(plan)],env=env,timeout=45).returncode
+                if service_helper:
+                    actions=(place/"service-actions.log").read_text().splitlines()
+                    assert actions[0]==f"stop {unit}" and actions[-1]==f"start {unit}",actions
                 assert (code==0)==(mode=="success"),(mode,code)
                 pc.ep=json.loads((pc.path/"control.json").read_text())
                 s=pc.api("status")
@@ -88,4 +134,10 @@ def run(old, candidate):
                         time.sleep(1.2)
                 except FileNotFoundError:pass
 
-if __name__=="__main__":run(*sys.argv[1:3])
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("old",type=lambda s:Path(s).resolve())
+    parser.add_argument("candidate",type=lambda s:Path(s).resolve())
+    parser.add_argument("--service-helper",type=lambda s:Path(s).resolve())
+    args=parser.parse_args()
+    run(args.old,args.candidate,args.service_helper)

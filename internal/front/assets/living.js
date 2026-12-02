@@ -213,13 +213,14 @@ function habitatSpeech(c,text,center,anchor,w,h,elapsed,boxes){
  let y=Math.max(4,Math.min(h-height-4,anchor-height+Math.max(0,1-elapsed*4)*6));
  for(const b of boxes)if(x<b.x+b.width&&x+width>b.x&&y<b.y+b.height&&y+height>b.y)y=Math.max(4,b.y-height-3);
  boxes.push({x,y,width,height});
- c.globalAlpha=Math.min(1,.5+elapsed*2);c.fillStyle='#edf7ea';
+ const dark=document.documentElement.dataset.theme==='dark';
+ c.globalAlpha=Math.min(1,.5+elapsed*2);c.fillStyle=dark?'#1e322b':'#edf7ea';
  if(graphicsMode!=='classic'&&c.roundRect){
-  c.strokeStyle='#688376';c.lineWidth=1;c.beginPath();c.roundRect(x,y,width,height,9);c.fill();c.stroke();
+  c.strokeStyle=dark?'#8aa99e':'#688376';c.lineWidth=1;c.beginPath();c.roundRect(x,y,width,height,9);c.fill();c.stroke();
   const tip=Math.max(x+12,Math.min(x+width-12,center));
   c.beginPath();c.moveTo(tip-4,y+height-.5);c.lineTo(tip,y+height+6);c.lineTo(tip+4,y+height-.5);c.fill();
  }else c.fillRect(x,y,width,height);
- c.fillStyle='#2f463d';
+ c.fillStyle=dark?'#e4f0e9':'#2f463d';
  lines.forEach((s,i)=>c.fillText(s,x+8,y+17+i*16,width-16));
  c.restore();
 }

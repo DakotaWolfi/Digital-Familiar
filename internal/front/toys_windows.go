@@ -124,7 +124,7 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		var box rect
 		api(user, "GetClientRect", win, ptr(&box))
 		fill(dc, box, 0xff00ff)
-		sprite := buildingSpriteBox(box, t)
+		sprite := buildingSpriteBox(box, t, d.raiseNameplate(t))
 		switch {
 		case t.Kind == "pixel" && paintPixels(dc, sprite, t, false):
 		case d.illustratesToy(t):
@@ -133,7 +133,11 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 			paintObject(dc, sprite, t)
 		}
 		if t.Building != nil && t.Progress == 100 && box.R-box.L >= 28 {
-			bar := rect{box.L, box.B - nameplateHeight(box.B-box.T), box.R, box.B}
+			height := nameplateHeight(box.B - box.T)
+			bar := rect{box.L, box.B - height, box.R, box.B}
+			if d.raiseNameplate(t) {
+				bar.T, bar.B = box.T, box.T+height
+			}
 			fill(dc, bar, 0x346151)
 			api(gdi, "SetBkMode", dc, 1)
 			api(gdi, "SetTextColor", dc, 0xeff8ed)
@@ -148,7 +152,7 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		var rc rect
 		api(user, "GetClientRect", win, ptr(&rc))
 		p := clientPoint(win, l)
-		box := buildingSpriteBox(rc, t)
+		box := buildingSpriteBox(rc, t, d.raiseNameplate(t))
 		size, x, y := int(box.R-box.L), int(p.X)-int(box.L), int(p.Y)-int(box.T)
 		solid := false
 		if d.illustratesToy(t) {
@@ -291,7 +295,20 @@ func centeredToyBox(box rect) rect {
 	return box
 }
 
-func buildingSpriteBox(box rect, t familiar.Toy) rect {
+func (d *desk) raiseNameplate(t familiar.Toy) bool {
+	if t.Building == nil || t.Progress != 100 {
+		return false
+	}
+	for _, other := range d.local.Objects {
+		if other.Building != nil && other.Progress == 100 && !other.Hidden && other.ID < t.ID && other.Display == t.Display &&
+			math.Abs(float64(other.X-t.X)) <= 125 && math.Abs(float64(other.Y-t.Y)) <= 45 {
+			return true
+		}
+	}
+	return false
+}
+
+func buildingSpriteBox(box rect, t familiar.Toy, raised bool) rect {
 	box = centeredToyBox(box)
 	if t.Building == nil || t.Progress < 100 || box.R-box.L < 28 {
 		return box
@@ -299,7 +316,11 @@ func buildingSpriteBox(box rect, t familiar.Toy) rect {
 	height := nameplateHeight(box.B - box.T)
 	box.L += height / 2
 	box.R -= height - height/2
-	box.B -= height
+	if raised {
+		box.T += height
+	} else {
+		box.B -= height
+	}
 	return box
 }
 

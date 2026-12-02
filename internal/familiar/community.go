@@ -65,15 +65,11 @@ func (h *Host) communityView() CommunityView {
 			b := CommunityBuilding{Appearance: buildingAppearance(d, p), ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: d.Residents[p.Owner].Name, Public: communal(p), Finished: p.Finished != 0}
 			if b.Finished {
 				b.Level, b.Overall = condition(p).Level, conditionPercent(condition(p))
-				b.Capacity = houseSettings(p).Storage
+				space := houseSpace(d, p, "")
+				b.Capacity, b.Stored = space.Storage, space.Stored
 				b.Maintenance = maintenanceStatus(d, p)
 				cfg := houseSettings(p)
 				b.History = copyState(cfg.History[max(0, len(cfg.History)-6):])
-				for _, t := range d.Objects {
-					if t.House == p.ID {
-						b.Stored++
-					}
-				}
 				for _, house := range d.HouseOccupants {
 					if house == p.ID {
 						b.Occupants++
@@ -126,7 +122,7 @@ func planCommunity(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 	}
 	for _, p := range d.Projects {
-		if hasWorkshop(p) {
+		if hasWorkshop(d, p) {
 			benches++
 		}
 		if isHouse(p) && !communal(p) {
@@ -177,10 +173,17 @@ func planCommunity(d *Durable, f *Familiar, l *Life, host string) bool {
 }
 
 func donateCommunity(d *Durable, p Project, t Toy, actor string) error {
-	if !communal(p) || !isHouse(p) || t.ID == "" || t.House != "" || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") || t.Locked || t.Hidden || t.Favourite || t.State != "available" || t.Owner != "" && t.Owner != actor || !storedRoom(d, p.ID) {
+	if !communal(p) || !isHouse(p) || t.ID == "" || t.House != "" || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") || t.Locked || t.Hidden || t.Favourite || t.State != "available" || t.Owner != "" && t.Owner != actor {
 		return errors.New("select an available donation and a community building with space")
 	}
-	t.Owner, t.Shared, t.House, t.State = "", true, p.ID, "stored"
+	if t.Kind == "pixel" {
+		return errors.New("pixel fragments cannot be donated as communal supplies")
+	}
+	t.Owner, t.Shared = "", true
+	t = storageOwner(p, t, "")
+	if !canStore(d, p.ID, t) {
+		return errors.New("the community building has no storage space")
+	}
 	t.X, t.Y, t.Display, t.Touched = p.X, p.Y, p.Display, now()
 	d.Objects[t.ID] = t
 	logHouse(d, p.ID, actor, "donated", t.Name)
@@ -219,7 +222,7 @@ func planCommunityDonation(d *Durable, f *Familiar, l *Life) bool {
 	}
 	var depot Project
 	for _, p := range d.Projects {
-		if p.Kind == "community warehouse" && isHouse(p) && !p.Hidden && storedRoom(d, p.ID) {
+		if p.Kind == "community warehouse" && isHouse(p) && !p.Hidden && !p.Locked {
 			depot = p
 			break
 		}
@@ -235,7 +238,7 @@ func planCommunityDonation(d *Durable, f *Familiar, l *Life) bool {
 			continue
 		}
 		loose++
-		if len(contentsOf(d, t.ID)) == 0 && (candidate.ID == "" || t.ID < candidate.ID) {
+		if canStore(d, depot.ID, t) && len(contentsOf(d, t.ID)) == 0 && (candidate.ID == "" || t.ID < candidate.ID) {
 			candidate = t
 		}
 	}

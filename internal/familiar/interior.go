@@ -27,7 +27,7 @@ func roomFor(t Toy) string {
 		return "workshop"
 	case "ball", "puzzle":
 		return "playroom"
-	case "pixel", "decoration", "sign", "mosaic":
+	case "pixel", "decoration", "sign", "mosaic", "carpet":
 		return "gallery"
 	case "crystal", "rare collectible":
 		return "treasures"
@@ -50,6 +50,9 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 	if t.ID == "" || t.House != p.ID || t.Actor != "" || (t.ReservedFor != "" || t.SupplyFor != "") {
 		return nil, errors.New("select an available household item")
 	}
+	if fragmentDisplayed(d, t.ID) && c.Value != "house-label-item" {
+		return nil, errors.New("disassemble the artwork before moving a fragment")
+	}
 	if c.Value == "house-position" && interiorContainer(t) {
 		for _, o := range contentsOf(d, t.ID) {
 			if o.Locked || o.ReservedFor != "" || o.Actor != "" {
@@ -65,18 +68,25 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 		if !posValid(c.X, c.Y) || !contains(interiorRooms, c.Name) {
 			return nil, errors.New("choose a valid room and position")
 		}
+		if t.State == "installed" {
+			if err := canInstall(d, p, t, c.Name); err != nil {
+				return nil, err
+			}
+		}
 		if c.Text != "" {
 			target := d.Objects[c.Text]
-			if target.ID == t.ID || interiorContainer(t) || target.House != p.ID || !interiorContainer(target) || target.Actor != "" || (target.ReservedFor != "" || target.SupplyFor != "") {
+			if target.ID == t.ID || interiorContainer(t) || target.House != p.ID || !interiorContainer(target) || target.State != "installed" || t.State == "installed" || target.Actor != "" || (target.ReservedFor != "" || target.SupplyFor != "") {
 				return nil, errors.New("choose a shelf or chest in this house")
 			}
-			n := 0
-			for _, o := range d.Objects {
-				if o.ID != t.ID && o.Interior != nil && o.Interior.Container == target.ID {
-					n++
+			candidate := t
+			candidate.Interior = &InteriorPlacement{Room: c.Name, Container: target.ID, Manual: true}
+			items := []Toy{candidate}
+			for _, o := range contentsOf(d, target.ID) {
+				if o.ID != t.ID {
+					items = append(items, o)
 				}
 			}
-			if n >= 12 {
+			if storageSlots(items) > furnishedStorage(target) {
 				return nil, errors.New("this container is full")
 			}
 			if at := placementFor(target); at != nil {
@@ -100,6 +110,14 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 		case "favourite":
 			t.Favourite = c.Reserve
 		case "store":
+			if t.State == "installed" {
+				if len(contentsOf(d, t.ID)) > 0 {
+					return nil, errors.New("empty this container first")
+				}
+				if !canStore(d, p.ID, t) {
+					return nil, errors.New("make room in storage before uninstalling furniture")
+				}
+			}
 			t.State = "stored"
 			if at := placementFor(t); at != nil {
 				at = copyState(at)
@@ -181,31 +199,73 @@ func organiseHouse(d *Durable, f *Familiar, l *Life) bool {
 	}
 	var ids []string
 	for id, t := range d.Objects {
-		if t.House == p.ID && !t.Locked && !t.Hidden && t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" && placementFor(t) == nil && (t.Owner == f.ID || t.Owner == "") {
+		if t.House == p.ID && !t.Locked && !t.Hidden && t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" && placementFor(t) == nil && t.Kind != "pixel" && (t.Owner == f.ID || t.Owner == "") {
 			ids = append(ids, id)
 		}
 	}
-	if len(ids) == 0 {
+	if worldSettings(d).Carry == 0 {
 		return false
 	}
 	sort.Strings(ids)
-	t := d.Objects[ids[0]]
-	room := roomFor(t)
-	if character(*f, "collector", "curious", "neugierig") && t.Kind == "decoration" {
-		room = "treasures"
-	}
-	seed := seedOf(t.ID, 0)
-	t.Interior = &InteriorPlacement{X: 180 + int(seed%650), Y: 220 + int(seed/650%620), Room: room}
-	d.Objects[t.ID] = t
+	art := chooseArtwork(d, p, *f)
 	delay := int64(90)
 	if character(*f, "tidy", "organised", "ordentlich") {
 		delay = 35
 	}
-	l.Cooldown["room organisation"] = now() + delay
+	if len(art) > 0 && (len(ids) == 0 || taste(*f, "collect") >= 14 || character(*f, "creative", "kreativ")) {
+		t := d.Objects[art[0]]
+		if beginWork(d, f, l, t, p.ID, "artwork") == nil {
+			w := d.Work[f.ID]
+			w.Source = art[1]
+			d.Work[f.ID] = w
+			l.Cooldown["room organisation"] = now() + delay
+			return true
+		}
+	}
+	for _, id := range ids {
+		t := d.Objects[id]
+		if stackable(t) && (t.Stack == "" || !character(*f, "tidy", "organised", "ordentlich") && !sFull(d, p)) {
+			continue
+		}
+		if beginWork(d, f, l, t, p.ID, "organise") == nil {
+			l.Cooldown["room organisation"] = now() + delay
+			return true
+		}
+	}
+	return false
+}
+
+func finishOrganisation(d *Durable, f *Familiar, l *Life, p Project, t Toy, w Work) {
+	interruptWork(d, f.ID)
+	t = d.Objects[t.ID]
+	if w.Kind == "artwork" {
+		name := "Household mosaic"
+		if strings.EqualFold(f.mind().Language, "de") {
+			name = "Hausmosaik"
+		}
+		if _, err := makeArtwork(d, p, f.ID, name, []string{t.ID, w.Source}); err != nil {
+			return
+		}
+		taskActivity(f, l, "organising", "assemble a mosaic", "I arranged some of my fragments.")
+		return
+	}
+	room := roomFor(t)
+	if t.Favourite || character(*f, "collector", "curious", "neugierig") && t.Kind == "decoration" {
+		room = "treasures"
+	}
+	seed := seedOf(t.ID, 0)
+	t.Interior = &InteriorPlacement{X: 180 + int(seed%650), Y: 220 + int(seed/650%620), Room: room}
+	t.Stack = ""
+	if (t.Kind != "led" || !specialisedLighting(d, p, *f)) && furnitureInfo[t.Kind].Purpose != "" && canInstall(d, p, t, room) == nil {
+		t.State = "installed"
+	}
+	d.Objects[t.ID] = t
+	awardSkill(f, "organisation")
+	_ = enterHouse(d, *f, p)
 	taskActivity(f, l, "organising", "arrange "+t.Name, "I put a possession in its room.")
 	logHouse(d, p.ID, f.ID, "organised", t.Name)
-	return true
 }
+
 func occupantLocation(d *Durable, p Project, f Familiar) InteriorPlacement {
 	l := f.life()
 	room := "playroom"
