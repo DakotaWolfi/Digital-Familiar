@@ -36,6 +36,8 @@ type Probe struct {
 	path          string
 	idle, total   uint64
 	lastModelRate float64
+	// Optional sampler override, guarded by mu; nil uses real hardware.
+	sample        func(*Probe)
 }
 
 func newProbe(path string) *Probe {
@@ -56,7 +58,11 @@ func newProbe(path string) *Probe {
 func (p *Probe) refresh() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	sampleOS(p)
+	if p.sample != nil {
+		p.sample(p)
+	} else {
+		sampleOS(p)
+	}
 	p.hw.MeasuredAt = now()
 	p.hw.InferenceTokensPerSecond = p.lastModelRate
 }

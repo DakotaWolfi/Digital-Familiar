@@ -23,10 +23,14 @@ func machine(t *testing.T, name, role string) *Host {
 		t.Fatal(e)
 	}
 	h.Probe.mu.Lock()
+	// Keep synthetic hardware readings stable across background refreshes.
+	h.Probe.sample = func(*Probe) {}
 	h.Probe.hw.FreeRAMMiB = 8192
 	h.Probe.hw.DiskMiB = 4096
 	h.Probe.hw.CPUPercent = 1
 	h.Probe.hw.BatteryPercent = 88
+	charging := false
+	h.Probe.hw.Charging = &charging
 	h.Probe.hw.TemperatureC = 32
 	h.Probe.hw.HashMiBs = 200
 	h.Probe.mu.Unlock()
@@ -42,6 +46,22 @@ func machine(t *testing.T, name, role string) *Host {
 	t.Cleanup(h.Close)
 	return h
 }
+func TestSyntheticHardwareSurvivesRefresh(t *testing.T) {
+	h := machine(t, "collar", "collar")
+	for _, battery := range []int{88, 3, -1, 75} {
+		h.Probe.mu.Lock()
+		h.Probe.hw.BatteryPercent = battery
+		h.Probe.mu.Unlock()
+		h.Probe.refresh()
+		got := h.Probe.get()
+		if got.BatteryPercent != battery || got.Charging == nil || *got.Charging ||
+			got.FreeRAMMiB != 8192 || got.DiskMiB != 4096 ||
+			got.CPUPercent != 1 || got.TemperatureC != 32 || got.HashMiBs != 200 {
+			t.Fatalf("refresh replaced synthetic readings: %+v", got)
+		}
+	}
+}
+
 func enroll(t *testing.T, seed *Host, others ...*Host) {
 	t.Helper()
 	for _, v := range others {
