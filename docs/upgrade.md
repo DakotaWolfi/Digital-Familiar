@@ -1,5 +1,11 @@
 # Upgrade an inhabited household
 
+## Upgrading from v0.4.10 to v0.4.10.1
+
+On Windows and Linux, use **About → Check for updates** or replace the binaries with the verified package while the runtime is stopped. Keep the existing private state directory and updater backup. Android users can install the APK over the existing installation using the same package ID and permanent signing key. The regular and side-by-side APKs keep their own package IDs.
+
+Building and shelf counts may decrease as compatible items share storage. Every possession keeps its item ID, owner, container, deliberate split and provenance. The optional **Show automatically stored items** view changes how the floor plan displays existing objects. Travel Hub uses its existing protocol and storage. [Verification and screenshots](inventory-polish/README.md)
+
 ## Upgrading from v0.4.9 to v0.4.10
 
 Keep the same private state directory and updater backup on Windows and Linux. Older building storage and artwork are migrated with their item IDs and owners intact. Android users can install the corresponding APK over the existing installation using the same package ID and permanent signing key. Travel Hub uses its existing protocol and storage.

@@ -53,15 +53,18 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./travel-v047.exe ./familiar-demo.exe same
       - run: python scripts/legacy-fixture.py warm-base.exe 0.4.9
       - run: python scripts/upgrade-smoke.py ./warm-base.exe ./familiar-demo.exe same
-      - run: python scripts/inventory-upgrade-smoke.py ./warm-base.exe ./familiar-demo.exe
+      - run: python scripts/inventory-upgrade-smoke.py ./warm-base.exe ./familiar-demo.exe 0.4.9
+      - run: python scripts/legacy-fixture.py inventory-base.exe 0.4.10
+      - run: python scripts/upgrade-smoke.py ./inventory-base.exe ./familiar-demo.exe same
+      - run: python scripts/inventory-upgrade-smoke.py ./inventory-base.exe ./familiar-demo.exe 0.4.10
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery
         shell: bash
         run: |
-          python scripts/update-handoff-smoke.py ./warm-base.exe ./familiar-demo.exe
+          python scripts/update-handoff-smoke.py ./inventory-base.exe ./familiar-demo.exe
           if [ "${{ runner.os }}" = Linux ]; then
-            python scripts/update-handoff-smoke.py ./warm-base.exe ./familiar-demo.exe --service-helper ./familiar-demo.exe
+            python scripts/update-handoff-smoke.py ./inventory-base.exe ./familiar-demo.exe --service-helper ./familiar-demo.exe
           fi
       - if: runner.os == 'Windows'
         shell: pwsh
@@ -75,7 +78,7 @@ jobs:
           $env:FAMILIAR_GUI_TEST_EXE = (Resolve-Path dist/Familiar.exe).Path
           go test -v -count=1 -run TestNativeDesktop ./internal/front
       - if: runner.os == 'Windows'
-        run: python scripts/windows-upgrade-smoke.py ./warm-base.exe dist
+        run: python scripts/windows-upgrade-smoke.py ./inventory-base.exe dist
       - if: runner.os == 'Linux'
         name: Check touch and owner controls at PT35 and phone sizes
         run: |
@@ -84,6 +87,7 @@ jobs:
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/graphics-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/inventory-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
+            python scripts/inventory-polish-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
           else
@@ -91,6 +95,7 @@ jobs:
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe
             python scripts/graphics-smoke.py --binary ./familiar-demo.exe
             python scripts/inventory-smoke.py --binary ./familiar-demo.exe
+            python scripts/inventory-polish-smoke.py --binary ./familiar-demo.exe
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe
           fi
@@ -204,7 +209,7 @@ jobs:
             apk=dist/Familiar-android.apk
             if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
             badging=$("$bt/aapt2" dump badging "$apk")
-            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='20' versionName='$(cat VERSION)'" <<< "$badging"
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='21' versionName='$(cat VERSION)'" <<< "$badging"
             actual=$("$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}')
             test "$actual" = "$expected"
           done
@@ -273,13 +278,13 @@ jobs:
             keytool -genkeypair -keystore "$FAMILIAR_KEYSTORE" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable in-place test"
             export FAMILIAR_KEYPASS=android FAMILIAR_KEY_ALIAS=androiddebugkey
           fi
-          previous="$RUNNER_TEMP/android-v049-source"
+          previous="$RUNNER_TEMP/android-v0410-source"
           mkdir -p "$previous"
-          git fetch --depth 1 origin tag v0.4.9
-          git archive v0.4.9 | tar -x -C "$previous"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-19" "$previous/scripts/build-android.sh"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-20" scripts/build-android.sh
-          for code in 19 20; do
+          git fetch --depth 1 origin tag v0.4.10
+          git archive v0.4.10 | tar -x -C "$previous"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-20" "$previous/scripts/build-android.sh"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-21" scripts/build-android.sh
+          for code in 20 21; do
             manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
             grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
           done
@@ -296,7 +301,7 @@ jobs:
           api-level: 35
           arch: x86_64
           script: |
-            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-19/Familiar-android.apk" "$RUNNER_TEMP/in-place-20/Familiar-android.apk"
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-20/Familiar-android.apk" "$RUNNER_TEMP/in-place-21/Familiar-android.apk"
             adb uninstall ch.collarpet.familiar.living
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
             python3 scripts/android-https-smoke.py dist/debug/Familiar-android.apk
@@ -372,4 +377,4 @@ jobs:
           printf '\nAndroid public signer SHA-256 %s.\n' "$signer" >> "$RUNNER_TEMP/familiar-release-notes.md"
           test "$signer" = edb5e01166a7d3245537b35094fab08a3eb9e76a1f072294f771d2a89e41d6f4
           printf '\nThe APKs use the same permanent signer as v0.4.7.2. Update using the same Android package ID.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
-          gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag — A Place for Everything" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag — Everything in Its Place" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*
