@@ -255,3 +255,25 @@ func TestAutonomousArtworkUsesCarryAndKeepsOriginals(t *testing.T) {
 		return nil
 	}))
 }
+
+func TestVisitorStoresMaterialWithItsExactCustody(t *testing.T) {
+	d := Durable{}
+	worldInit(&d)
+	p := Project{ID: id(), Owner: "resident", Kind: "den", Finished: 1, House: &HomeInterior{Storage: 1, Capacity: 2, StorageSchema: 1}}
+	d.Projects[p.ID] = p
+	d.HouseOccupants = map[string]string{p.Owner: p.ID}
+	owned := Toy{ID: id(), Kind: "cloth", Owner: p.Owner, House: p.ID, State: "stored"}.normal("host")
+	carry := Toy{ID: id(), Kind: "cloth", Actor: p.Owner, State: "carried"}.normal("host")
+	d.Objects[owned.ID], d.Objects[carry.ID] = owned, carry
+	d.Work[p.Owner] = Work{Kind: "visit", Phase: "visit-inside", Object: carry.ID, Project: p.ID}
+
+	require(t, storeVisitItem(&d, Command{ID: p.Owner}, p))
+	stored := d.Objects[carry.ID]
+	if stored.Owner != p.Owner || stored.Shared || stored.Actor != "" || houseSpace(&d, p, "").Stored != 1 {
+		t.Fatalf("visitor storage disagreed with its capacity check: %+v", stored)
+	}
+	stacks := materialStacks(houseItems(&d, p.ID, ""))
+	if len(stacks) != 1 || len(stacks[0].IDs) != 2 {
+		t.Fatal(stacks)
+	}
+}

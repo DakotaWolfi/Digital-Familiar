@@ -164,11 +164,16 @@ func furnishedStorage(t Toy) int {
 	return furnitureInfo[t.Kind].Storage + 2*(min(3, max(1, item.Level))-1)
 }
 
-func storageOwner(p Project, t Toy, actor string) Toy {
-	if t.House != p.ID {
+func storedAt(t Toy, pid string) Toy {
+	if t.House != pid {
 		t.Stack, t.Interior = "", nil
 	}
-	t.State, t.House, t.Actor = "stored", p.ID, ""
+	t.State, t.House, t.Actor = "stored", pid, ""
+	return t
+}
+
+func storageOwner(p Project, t Toy, actor string) Toy {
+	t = storedAt(t, p.ID)
 	if t.Owner == "" && (!communal(p) || t.Kind == "pixel") {
 		t.Shared = false
 		t.Owner = p.Owner
@@ -180,8 +185,8 @@ func storageOwner(p Project, t Toy, actor string) Toy {
 }
 
 func canStore(d *Durable, pid string, incoming Toy) bool {
+	incoming = storedAt(incoming, pid)
 	if pid == "" {
-		incoming.State = "stored"
 		items := houseItems(d, "", incoming.ID)
 		used := storageSlots(items)
 		return storageSlots(append(items, incoming)) <= max(used, clutter(d).Stored)
@@ -191,7 +196,6 @@ func canStore(d *Durable, pid string, incoming Toy) bool {
 		return false
 	}
 	s := houseSpace(d, p, incoming.ID)
-	incoming = storageOwner(p, incoming, incoming.Owner)
 	items := houseItems(d, pid, incoming.ID)
 	return storageSlots(append(items, incoming)) <= max(s.Stored, s.Storage)
 }

@@ -192,7 +192,7 @@ func cleanupObjects(d *Durable, c Command) (CleanupPreview, error) {
 		t := d.Objects[id]
 		if c.Name == "store" {
 			p, ok := nearbyHouse(d, t)
-			if !ok || !canStore(d, p.ID, t) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+			if !ok || !canStore(d, p.ID, storageOwner(p, t, "")) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
 				continue
 			}
 			t = storageOwner(p, t, "")

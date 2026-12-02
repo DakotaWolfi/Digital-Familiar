@@ -328,7 +328,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		p.House = &h
 		d.Projects[p.ID] = p
 	case "house-store":
-		if t.ID == "" || t.Actor != "" || t.Locked || t.State == "buried" || t.State == "installed" || t.House != "" || (t.ReservedFor != "" || t.SupplyFor != "") || !canStore(d, p.ID, storageOwner(p, t, c.ID)) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+		if t.ID == "" || t.Actor != "" || t.Locked || t.State == "buried" || t.State == "installed" || t.House != "" || (t.ReservedFor != "" || t.SupplyFor != "") {
 			return nil, errors.New("object unavailable or house storage is full")
 		}
 		if t.Owner != "" && !houseAccess(p, t.Owner) {
@@ -341,6 +341,9 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			return nil, errors.New("choose the resident who will own the fragment")
 		}
 		t = storageOwner(p, t, c.ID)
+		if !canStore(d, p.ID, t) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+			return nil, errors.New("object unavailable or house storage is full")
+		}
 		t.X, t.Y, t.Touched = p.X, p.Y, now()
 		d.Objects[t.ID] = t
 		logHouse(d, p.ID, c.ID, "stored", t.Name)
@@ -430,8 +433,8 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 				if !canStore(d, target.ID, o) || o.Kind == "pixel" && !housePixelRoom(d, target.ID) {
 					return nil, errors.New("destination house storage is full")
 				}
-				o.State, o.House, o.X, o.Y = "stored", target.ID, target.X, target.Y
-				o.Interior = nil
+				o = storedAt(o, target.ID)
+				o.X, o.Y = target.X, target.Y
 				d.Objects[o.ID] = o
 			case "personal":
 				owner = d.Residents[o.Owner]

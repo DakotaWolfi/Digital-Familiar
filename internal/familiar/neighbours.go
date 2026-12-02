@@ -127,13 +127,14 @@ func storeVisitItem(d *Durable, c Command, p Project) error {
 	if d.HouseOccupants[c.ID] != p.ID || !houseAccess(p, c.ID) || w.Kind != "visit" || w.Phase != "visit-inside" || t.Actor != c.ID || t.State != "carried" {
 		return errors.New("only the visitor can store its carried item in an accessible house")
 	}
-	if !canStore(d, p.ID, storageOwner(p, t, c.ID)) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+	if t.Owner == "" {
+		t.Owner, t.Shared = c.ID, false
+	}
+	t = storedAt(t, p.ID)
+	if !canStore(d, p.ID, t) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
 		return errors.New("house storage is full")
 	}
-	if t.Owner == "" {
-		t.Owner = c.ID
-	}
-	t.House, t.State, t.Actor, t.Touched = p.ID, "stored", "", now()
+	t.Touched = now()
 	t.X, t.Y, t.Display = p.X, p.Y, p.Display
 	d.Objects[t.ID] = t
 	delete(d.Work, c.ID)
