@@ -57,6 +57,11 @@ metadata=json.loads((asset_dir/"animations.json").read_text())
 frames={}
 custom_sheets={}
 loading=set()
+art_mode="classic"
+motion_reduced=False
+translations={}
+labels=[]
+def tr(text):return translations.get(text,translations.get(text.lower(),text))
 def palette_id(f):
     colors=tuple(f.get("Palette") or ())
     if len(colors)!=7 or not all(re.fullmatch(r"#[a-fA-F0-9]{6}",c) for c in colors):colors=()
@@ -72,11 +77,15 @@ def load_palette(key):
     loading.add(key)
     def fetch():
         try:
-            species,colors,appearance,collar=key
+            species,colors,appearance,collar,*art=key
             args=[("species",species),("appearance",appearance)]
             args += [("rgb",value[1:]) for value in colors]
             if collar:args.append(("collar",collar))
-            with urllib.request.urlopen(endpoint["URL"]+"/palette.png?"+urllib.parse.urlencode(args),timeout=3) as r:
+            path="/palette.png"
+            if art:
+                path="/illustrated.png"
+                args.extend((("mode",art[1]),("pose",art[0])))
+            with urllib.request.urlopen(endpoint["URL"]+path+"?"+urllib.parse.urlencode(args),timeout=3) as r:
                 responses.put(("palette",(key,base64.b64encode(r.read()).decode())))
         except OSError:responses.put(("palette",(key,None)))
     threading.Thread(target=fetch,daemon=True).start()
@@ -84,9 +93,12 @@ def pose_frame(state,n,palette,right=True):
     key=(state,n,palette,right)
     if len(frames)>420:frames.clear()
     if key in frames:return frames[key]
-    source=metadata["states"][state];sx=n*32;sy=source["row"]*32
+    source=metadata["states"][state]
+    illustrated=len(palette)==6
+    size=(128 if palette[5]=="full" else 64) if illustrated else 32
+    sx=n*size;sy=0 if illustrated else source["row"]*size
     image=tk.PhotoImage(width=64,height=64)
-    root.tk.call(str(image),"copy",str(custom_sheets.get(palette,sheet)),"-from",sx,sy,sx+32,sy+32,"-zoom",2,2)
+    root.tk.call(str(image),"copy",str(custom_sheets.get(palette,sheet)),"-from",sx,sy,sx+size,sy+size,"-zoom",max(1,64//size),max(1,64//size),"-subsample",max(1,size//64),max(1,size//64))
     if not right:
         mirrored=tk.PhotoImage(width=64,height=64)
         for x0 in range(64):
@@ -121,10 +133,10 @@ def command(action):
     threading.Thread(target=work,daemon=True).start()
 bar=ttk.Frame(frame);bar.pack(fill="x",pady=7)
 for title,fn in [("Return Home",lambda:command("return-home")),("Prepare to Leave",lambda:command("prepare-to-leave")),("Dashboard",lambda:dashboard())]:
-    ttk.Button(bar,text=title,command=fn).pack(side="left")
+    widget=ttk.Button(bar,text=title,command=fn);widget.pack(side="left");labels.append((widget,title))
 for key,title in [("through","Click through"),("top","Always on top"),("quiet","Distraction-free")]:
-    ttk.Checkbutton(frame,variable=settings[key],text=title,command=persist).pack(anchor="w")
-ttk.Label(frame,text="Frames per second").pack(side="left")
+    widget=ttk.Checkbutton(frame,variable=settings[key],text=title,command=persist);widget.pack(anchor="w");labels.append((widget,title))
+widget=ttk.Label(frame,text="Frames per second");widget.pack(side="left");labels.append((widget,"Frames per second"))
 ttk.OptionMenu(frame,settings["fps"],settings["fps"].get(),6,12,24,command=lambda _:persist()).pack(side="left")
 status=tk.StringVar();ttk.Label(root,textvariable=status).pack()
 def sync():
@@ -143,7 +155,7 @@ def sync():
         exterior={"id":None,"y":float(height),"target_y":height,"exit_until":0}
         pets[f["ID"]]=[win,float(pos),label,rng,pos,0,None,True,exterior]
 def animate():
-    now=time.monotonic();fps=max(1,settings["fps"].get());width=max(1,root.winfo_screenwidth()-64)
+    now=time.monotonic();fps=max(1,settings["fps"].get());fps=min(fps,8) if art_mode=="eco" else fps;width=max(1,root.winfo_screenwidth()-64)
     for fid,p in list(pets.items()):
         f=next((v for v in residents if v["ID"]==fid),None)
         if f and f.get("Guest") and f["Guest"]["LeaseAt"]<=time.time()*1000:
@@ -188,8 +200,16 @@ def animate():
             if abs(dist)>9:p[7]=dist>0
             if abs(dist)<3 and pose in ("walking","exploring","running"):pose="looking around"
         desc=metadata["states"][pose];n=int(now*1000/desc["ms"])%desc["frames"]
-        palette=palette_id(f);load_palette(palette)
+        palette=palette_id(f)
+        if art_mode!="classic":
+            actual=act if act in ("giving gift","receiving gift","building","maintaining","collecting","greeting","socialising") and not moving else pose
+            palette=(*(palette or ("wolf",(),"silver wolf","")),actual,art_mode)
+        load_palette(palette)
         key=palette if palette in custom_sheets else ()
+        if len(key)==6:
+            phases=10 if key[5]=="full" else 4
+            rate=phases/(2 if pose in ("standing","resting","sleeping") else .5)
+            n=0 if motion_reduced else int(now*rate)%phases
         if (pose,n,key,p[7])!=p[6]:
             img,regions=pose_frame(pose,n,key,p[7]);p[2].configure(image=img);shape_window(p[0],regions);p[6]=(pose,n,key,p[7])
         p[0].geometry(f"+{int(p[1])}+{int(min(height,max(0,exterior['y'])))}")
@@ -202,14 +222,14 @@ def sync_buildings():
         if ident not in visible:win.destroy();del buildings[ident]
     for ident,building in visible.items():
         style=building["Building"]
-        key=(building["Kind"],style["Tier"],style["Variant"])
+        key=(building["Kind"],style["Tier"],style["Variant"],art_mode)
         if key not in building_images:
             if key not in building_loading:
                 building_loading.add(key)
                 def fetch(k=key):
                     try:
                         query=urllib.parse.urlencode(dict(kind=k[0],tier=k[1],variant=k[2]))
-                        with urllib.request.urlopen(endpoint["URL"]+"/building.png?"+query,timeout=3) as image:
+                        with urllib.request.urlopen(endpoint["URL"]+("/building.png?" if k[3]=="classic" else "/world-art.png?")+query,timeout=3) as image:
                             responses.put(("building",(k,base64.b64encode(image.read(65536)).decode())))
                     except OSError:responses.put(("building",(k,None)))
                 threading.Thread(target=fetch,daemon=True).start()
@@ -241,11 +261,16 @@ def sync_buildings():
 
 def poll():
     def read():
-        try:responses.put(("fleet",(api("status"),api("fleet"))))
+        try:
+            host=api("status")
+            words={}
+            if host.get("Language")=="de":
+                with urllib.request.urlopen(endpoint["URL"]+"/de.json",timeout=3) as response:words=json.load(response)
+            responses.put(("fleet",(host,api("fleet"),words)))
         except Exception as e:responses.put(("message",str(e)))
     threading.Thread(target=read,daemon=True).start();root.after(6000,poll)
 def consume():
-    global rows,residents,world_paused,world_buildings
+    global rows,residents,world_paused,world_buildings,art_mode,translations,motion_reduced
     while not responses.empty():
         kind,data=responses.get_nowait()
         if kind=="message":status.set(data);continue
@@ -259,13 +284,19 @@ def consume():
             key,png=data;building_loading.discard(key)
             if png:
                 if len(building_images)>=128:building_images.pop(next(iter(building_images)))
-                building_images[key]=tk.PhotoImage(data=png).zoom(2,2)
+                picture=tk.PhotoImage(data=png)
+                building_images[key]=picture.zoom(2,2) if key[3]=="classic" else picture
                 sync_buildings()
             continue
-        local,fleet=data;world_buildings=local.get("Objects") or [];prev=selected();world_paused=local.get("WorldPaused",False);residents=[f for f in local["Residents"] + (local.get("Guests") or []) if not (f.get("Scene") or {}).get("Inside")]
+        local,fleet,words=data
+        translations=words
+        for widget,title in labels:widget.configure(text=tr(title))
+        art_mode=local.get("Graphics","classic")
+        motion_reduced=local.get("ReducedMotion",False)
+        world_buildings=local.get("Objects") or [];prev=selected();world_paused=local.get("WorldPaused",False);residents=[f for f in local["Residents"] + (local.get("Guests") or []) if not (f.get("Scene") or {}).get("Inside")]
         rows=[(f["ID"],f["Name"]+" — "+s["Host"]["Name"]) for s in fleet["Online"] for f in s["Residents"]]
         combo["values"]=[v for _,v in rows]
         if rows:combo.current(next((i for i,r in enumerate(rows) if r[0]==prev),0))
-        status.set(local["Host"]["Name"] if display else "Desktop overlays require X11 Shape support.");sync();sync_buildings()
+        status.set(local["Host"]["Name"] if display else tr("Desktop overlays require X11 Shape support."));sync();sync_buildings()
     root.after(120,consume)
 poll();consume();animate();root.mainloop()

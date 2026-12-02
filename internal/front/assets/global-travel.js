@@ -79,7 +79,7 @@ async function refreshHub(){
   if(activity && activity!=='paused'){
    const img=node('img',undefined,'face portrait');img.width=52;img.height=52;img.alt='';
    const palette=['base','light','dark','ear','nose','eye','mark'].map(k=>t.appearance.palette?.[k]||'');
-   img.src=spriteURL(palette,t.appearance.appearance,t.appearance.species,undefined,activity);
+   img.src=spriteURL(palette,t.appearance.appearance,t.appearance.species,t.appearance.collar,activity);
    line.append(img);
   }
   const detail=[t.appearance.name,tr(hubTripState[t.state]||t.state),activity?tr(activity):'',tr('Checkpoint revision')+' '+t.revision].filter(Boolean).join(' · ');

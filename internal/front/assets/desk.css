@@ -84,3 +84,9 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 
 .visitor-profile{margin-bottom:10px}.visitor-profile output{grid-column:1/-1;color:var(--muted);overflow-wrap:anywhere}.visitor-profile output:empty{display:none}
 #world-counts{grid-template-columns:minmax(5rem,auto) minmax(0,1fr);margin:8px 0}#world-counts dd{min-width:0}
+
+#create-preview{display:block;max-width:100%;margin:4px 0 14px;background:var(--room-alt);border:1px solid var(--divider);border-radius:16px}
+:root[data-graphics="eco"] :is(.portrait,.card .face,#colourpreview,#house-exterior),
+:root[data-graphics="full"] :is(.portrait,.card .face,#colourpreview,#house-exterior){image-rendering:auto}
+#display-settings :is(button,select){max-width:100%;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}

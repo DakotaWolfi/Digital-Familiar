@@ -38,15 +38,15 @@ wire('downloadupdate',async()=>{await call('update-download');await updates()});
 wire('prefsupdate',()=>preferences());
 wire('skipupdate',async()=>{await preferences(releaseStatus?.Latest?.Version);await call('update-check')});
 wire('recoverupdate',async()=>{
- if(!confirm('Release the update lock after verifying that only this host owns its residents?'))return;
+ if(!confirm(tr('Release the update lock after verifying that only this host owns its residents?')))return;
  try{await call('update-finish',{Value:'verified'})}catch{await call('update-finish',{Value:'cancel'})}
  await updates(true);
 });
 wire('installupdate',async()=>{
- if(!confirm('Install the verified update? The host will pause transfers, save its residents and restart.'))return;
+ if(!confirm(tr('Install the verified update? The host will pause transfers, save its residents and restart.')))return;
  if(/Android/i.test(navigator.userAgent)){location.assign('/local-install');return}
  await call('update-install',{Value:'install'});
- $('updateprogress').textContent='Waiting for the host to restart…';
+ $('updateprogress').textContent=tr('Waiting for the host to restart…');
  setTimeout(()=>location.reload(),7500);
 });
 $('about').ontoggle=()=>{if($('about').open){about().catch(e=>$('notice').textContent=e.message);updates(true).catch(()=>{})}};

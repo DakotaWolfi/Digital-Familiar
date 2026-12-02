@@ -15,6 +15,7 @@ let collarDraft={},baselineCollar={};
 let paletteDraft=[], editingDefault=false,editID,baselinePalette=[];
 const recoloured=new Map();
 function spriteURL(palette,appearance,species,collar,portrait){
+ if(portrait&&graphicsMode!=='classic')return illustratedURL({Palette:palette,Appearance:appearance,Species:species,Collar:collar},portrait,true);
  const params=new URLSearchParams();if(portrait)params.set('portrait',portrait);if(collar?.Style&&collar.Style!=='none')params.set('collar',JSON.stringify(collar));if(species&&species!=='wolf')params.set('species',species);
  if((palette||[]).length===7&&palette.every(v=>validHex.test(v)))for(const v of palette)params.append('rgb',v.slice(1));
  else if(appearance)params.set('appearance',appearance);
@@ -28,7 +29,21 @@ function spriteFor(r){
  }
  const i=recoloured.get(path);return i.complete&&i.naturalWidth?i:null;
 }
+const defaultCoats=new Map(), requestedCoats=new Set();
 function basePalette(a){
+ const editor=$('paletteeditor'), species=editor.dataset.species||'wolf';
+ const query=new URLSearchParams({species,appearance:a||''});
+ const key=query.toString();
+ if(defaultCoats.has(key))return defaultCoats.get(key);
+ if((graphicsMode!=='classic'||!['wolf','cat','fox','dragon'].includes(species))&&!requestedCoats.has(key)){
+  requestedCoats.add(key);
+  fetch('/palette-defaults.json?'+query).then(r=>r.json()).then(colors=>{
+   if(colors.length!==7)return;
+   defaultCoats.set(key,colors);
+   if(editingDefault&&editor.dataset.species===species&&editor.dataset.appearance===a)setDraft(colors);
+  }).catch(()=>requestedCoats.delete(key));
+ }
+
  if(/red|copper|rust|amber/i.test(a))return palettes.Copper;
  if(/night|dark|black/i.test(a))return palettes.Night;
  if(/snow|white/i.test(a))return palettes.Snow;
@@ -51,15 +66,17 @@ function loadCustom(f){
 }
 function cancelPalette(){
  editingDefault=baselinePalette.length!==7;
+ const label=$('palettefields').children[1]?.firstChild;
+ if(label)label.textContent=tr(['snow-leopard','cheetah','panther','cat','dog'].includes($('paletteeditor').dataset.species)?'Marking colour':'Secondary fur');
  setDraft(editingDefault?basePalette($('paletteeditor').dataset.appearance):baselinePalette);
  setCollar(baselineCollar);
 }
 for(const [n,i] of regions.map((s,i)=>[s,i])){
  const label=node('label',n),pair=node('div',undefined,'colourpair');
- const picker=node('input');picker.type='color';picker.id='rgb'+i;picker.setAttribute('aria-label',n+' colour picker');
- const hex=node('input');hex.type='text';hex.id='hex'+i;hex.maxLength=7;hex.spellcheck=false;hex.setAttribute('aria-label',n+' hexadecimal RGB');
+ const picker=node('input');picker.type='color';picker.id='rgb'+i;picker.setAttribute('aria-label',tr(n)+' · '+tr('Colour picker'));
+ const hex=node('input');hex.type='text';hex.id='hex'+i;hex.maxLength=7;hex.spellcheck=false;hex.setAttribute('aria-label',tr(n)+' · RGB');
  picker.oninput=()=>{editingDefault=false;paletteDraft[i]=picker.value;hex.value=picker.value;hex.setCustomValidity('')};
- hex.oninput=()=>{const ok=validHex.test(hex.value);hex.setCustomValidity(ok?'':'Enter #RRGGBB');if(ok){editingDefault=false;picker.value=hex.value;paletteDraft[i]=hex.value}};
+ hex.oninput=()=>{const ok=validHex.test(hex.value);hex.setCustomValidity(ok?'':tr('Enter #RRGGBB'));if(ok){editingDefault=false;picker.value=hex.value;paletteDraft[i]=hex.value}};
  pair.append(picker,hex);label.append(pair);$('palettefields').append(label);
 }
 for(const [key,value] of Object.entries(collarColors)){
@@ -86,25 +103,41 @@ wire('savepalette',async()=>{
  if(!editID)return;
  if([...$('paletteeditor').querySelectorAll('input')].some(x=>!x.reportValidity()))return;
  await call('palette',{ID:editID,Hosts:editingDefault?[]:paletteDraft,Text:JSON.stringify(collarDraft)});
- $('paletteeditor').open=false;await refresh();$('notice').textContent='Appearance saved.';
+ $('paletteeditor').open=false;await refresh();$('notice').textContent=tr('Appearance saved.');
 });
 $('paletteeditor').querySelector('summary').onclick=()=>{if(!$('paletteeditor').open)cancelPalette()};
+for(const id of ['newspecies','species']){
+ const select=$(id);
+ select.replaceChildren(...Object.entries(speciesNames).map(([id,label])=>new Option(tr(label),id)));
+ addEventListener('familiar-language',()=>{for(const option of select.options)option.textContent=tr(speciesNames[option.value]);});
+}
+function creationPreview(){
+ const f={Species:$('newspecies').value,Appearance:'silver wolf'};
+ $('create-preview').src=spriteURL(f.Palette,f.Appearance,f.Species,undefined,'standing');
+}
+$('newspecies').addEventListener('change',creationPreview);
+addEventListener('familiar-graphics',creationPreview);
+creationPreview();
+$('species').addEventListener('change',()=>{$('paletteeditor').dataset.species=$('species').value;});
 let previewAt=0,previewTimer=0;
 $('paletteeditor').ontoggle=()=>{clearInterval(previewTimer);if(!$('paletteeditor').open)return;previewTimer=setInterval(()=>{
  if(!window.spriteMetaReady?.())return;
- const cv=$('colourpreview'),img=spriteFor({Palette:editingDefault?[]:paletteDraft,Appearance:$('paletteeditor').dataset.appearance,Species:$('paletteeditor').dataset.species,Collar:collarDraft});
- const c=cv.getContext('2d');if(!img)return;
- c.clearRect(0,0,cv.width,cv.height);c.imageSmoothingEnabled=false;
- const r=window.spriteMetaReady().states[['walking','being petted','sleeping'][Math.floor(previewAt/16)%3]];
+ const cv=$('colourpreview'),f={Palette:editingDefault?[]:paletteDraft,Appearance:$('paletteeditor').dataset.appearance,Species:$('paletteeditor').dataset.species,Collar:collarDraft};
+ const c=cv.getContext('2d'), pose=['walking','being petted','sleeping'][Math.floor(previewAt/18)%3];
+ c.clearRect(0,0,cv.width,cv.height);
+ if(drawIllustrated(c,f,pose,previewAt*125,16,0,96)){previewAt++;return;}
+ const img=spriteFor(f);if(!img)return;
+ const r=window.spriteMetaReady().states[pose];
+ c.imageSmoothingEnabled=false;
  c.drawImage(img,(previewAt++%r.frames)*32,r.row*32,32,32,16,0,96,96);
- },170)};
+ },125)};
 wire('renamefamiliar',async()=>{
  await call('rename',{ID:focus,Name:$('editname').value});
- await refresh();$('notice').textContent='Name saved.';
+ await refresh();$('notice').textContent=tr('Name saved.');
 });
 $('deletefamiliar').onclick=()=>{
  const name=$('deletefamiliar').dataset.name;
- $('deletetitle').textContent='Delete '+name+'?';
+ $('deletetitle').textContent=tr('Delete {name}?').replace('{name}',()=>name);
  $('deleteconfirm').value='';$('deletebackup').checked=true;
  $('deleteerror').textContent='';$('deletedialog').showModal();
 };
@@ -115,8 +148,8 @@ $('deletionapply').onclick=async()=>{
    const result=await call('delete',{ID:focus,Value:'delete',Name:$('deleteconfirm').value,Reserve:$('deletebackup').checked});
    $('deletedialog').close();focus=null;
    history.replaceState(null,'',location.pathname);
-   await refresh();$('notice').textContent=result.Backup?'Familiar deleted. A private copy was saved on its former host.':'Familiar deleted.';
- }catch(e){$('deleteerror').textContent=e.message}
+   await refresh();$('notice').textContent=tr(result.Backup?'Familiar deleted. A private copy was saved on its former host.':'Familiar deleted.');
+ }catch(e){$('deleteerror').textContent=tr(e.message)}
  finally{button.disabled=false}
 };
 if(new URLSearchParams(location.search).has('rename')){

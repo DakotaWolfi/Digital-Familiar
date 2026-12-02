@@ -223,7 +223,7 @@ def main():
         expect(page.locator("#language-result")).to_contain_text("Meine aktuelle Aktivität")
         expect(page.locator("#diagnostic-output")).to_contain_text("Antworte ausschliesslich auf Deutsch")
         assert "Wölfchen" not in page.locator("#diagnostic-output").inner_text()
-        page.locator("#providerpanel summary").click()
+        page.locator("#display-settings summary").click()
         page.locator("#interface-language").select_option("de")
         page.locator("#uilanguage").click()
         expect(page.locator("#refresh")).to_have_text("Aktualisieren",timeout=12000)

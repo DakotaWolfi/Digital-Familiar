@@ -112,7 +112,12 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		var box rect
 		api(user, "GetClientRect", win, ptr(&box))
 		fill(dc, box, 0xff00ff)
-		paintObject(dc, buildingSpriteBox(box, t), t)
+		sprite := buildingSpriteBox(box, t)
+		if d.local.Graphics != "classic" && d.local.Graphics != "" && t.Texture == "" {
+			paintWorldArt(dc, sprite, t)
+		} else {
+			paintObject(dc, sprite, t)
+		}
 		if t.Building != nil && t.Progress == 100 && box.R-box.L >= 28 {
 			bar := rect{box.L, box.B - 15, box.R, box.B}
 			fill(dc, bar, 0x346151)
@@ -130,7 +135,14 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		api(user, "GetClientRect", win, ptr(&rc))
 		p := clientPoint(win, l)
 		box := buildingSpriteBox(rc, t)
-		if !objectOpaque(t, int(box.R-box.L), int(p.X)-int(box.L), int(p.Y)-int(box.T)) {
+		size, x, y := int(box.R-box.L), int(p.X)-int(box.L), int(p.Y)-int(box.T)
+		solid := false
+		if d.local.Graphics != "classic" && d.local.Graphics != "" && t.Texture == "" {
+			solid = objectFrame(t).at(x, y, size, true).A >= 128
+		} else {
+			solid = objectOpaque(t, size, x, y)
+		}
+		if !solid {
 			return ^uintptr(0), true
 		}
 		return 1, true
@@ -274,6 +286,26 @@ func paintObject(dc uintptr, box rect, t familiar.Toy) {
 		x, y := box.L+size/4, box.T+size/2
 		paintPixels(dc, rect{x, y, x + size/4, y + size/4}, t)
 	}
+}
+
+func paintWorldArt(dc uintptr, box rect, t familiar.Toy) {
+	img := illustratedObject(t)
+	const width = 64
+	pixels := make([]byte, width*width*4)
+	for y := 0; y < width; y++ {
+		for x := 0; x < width; x++ {
+			c := img.NRGBAAt(x, y)
+			i := 4 * (y*width + x)
+			if c.A < 128 {
+				pixels[i], pixels[i+2] = 255, 255
+				continue
+			}
+			pixels[i], pixels[i+1], pixels[i+2] = c.B, c.G, c.R
+		}
+	}
+	info := bitmap{Size: 40, Width: width, Height: -width, Planes: 1, Bits: 32}
+	size := box.R - box.L
+	api(gdi, "StretchDIBits", dc, uintptr(box.L), uintptr(box.T), uintptr(size), uintptr(size), 0, 0, width, width, ptr(&pixels[0]), ptr(&info), 0, 0xcc0020)
 }
 
 func objectOpaque(t familiar.Toy, size, x, y int) bool {

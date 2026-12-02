@@ -185,7 +185,9 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
             pages.append(page)
 
         owner, destination = pages
-        traveller = home.api("create", Name="Dashboard traveller")["ID"]
+        traveller = home.api("create", Name="Dashboard traveller", Value="snow-leopard")["ID"]
+        collar = dict(Style="cyber", Tag="heart", Primary="#ae5252", Secondary="#644979", Buckle="#eac577", Glow="#66e4db")
+        home.api("palette", ID=traveller, Text=json.dumps(collar))
         guide = guest.api("create", Name="Dashboard guide")["ID"]
         quiet_world(guest)
         home.api("remember", ID=traveller, Text="Private dashboard fixture", Value="private")
@@ -217,6 +219,9 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
         assert traveller not in local_ids(home)
         submit(destination, "#hub-sync", "global-sync")
         expect(destination.locator("#hub-guests")).to_contain_text("Dashboard traveller · Visiting")
+        visiting = guest.api("status")["Guests"][0]
+        assert visiting["Species"] == "snow-leopard" and visiting["Appearance"] == original["Appearance"] and visiting["Collar"] == collar
+        expect(destination.locator("#hub-guests img")).to_have_attribute("src", re.compile(r"/illustrated\.png\?.*species=snow-leopard"))
         expect(destination.locator("#hub-guests")).not_to_contain_text("Private dashboard fixture")
         expect(destination.get_by_role("button", name="Offer virtual keepsake")).to_be_visible()
         destination.locator("#refresh").click()

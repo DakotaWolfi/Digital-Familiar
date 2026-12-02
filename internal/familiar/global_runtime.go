@@ -289,6 +289,12 @@ func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) error {
 	if err := h.hubPost(ctx, link, link.Token, "poll", nil, &poll); err != nil {
 		return err
 	}
+	for i := range poll.Owned {
+		poll.Owned[i].Appearance = poll.Owned[i].Appearance.localProjection()
+	}
+	for i := range poll.Offers {
+		poll.Offers[i].Appearance = poll.Offers[i].Appearance.localProjection()
+	}
 	h.globalViewMu.Lock()
 	h.globalView.Owned = poll.Owned
 	h.globalView.Guests = poll.Offers
@@ -447,6 +453,7 @@ func (h *Host) renewGuest(ctx context.Context, link hubLink, t HubTrip, g hubGue
 		activity.Name, activity.Until = "arriving", now()+4
 		activity.Position = [2]int{150 + int(seedOf(t.ID, 0)%700), 825}
 	}
+	receipt.Appearance = receipt.Appearance.localProjection()
 	activity.Trip, activity.Deadline = receipt, deadline
 	h.globalActivities[t.ID] = activity
 	for i := range h.globalView.Guests {

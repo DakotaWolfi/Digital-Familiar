@@ -178,7 +178,7 @@ func waylandCompanion(dir string, ep familiar.LocalEndpoint, p companionSettings
 			o.announce(msg)
 		case s := <-fetch:
 			o.summary = s
-			tick.Reset(companionCadence(o.prefs, s.Performance.FPS))
+			tick.Reset(companionCadence(o.prefs, artworkFPS(s.Graphics, s.Performance.FPS)))
 		case <-prefs.C:
 			o.prefs = companionPrefs(dir)
 			if o.prefs.Hidden {
@@ -192,7 +192,7 @@ func waylandCompanion(dir string, ep familiar.LocalEndpoint, p companionSettings
 				o.queue(familiar.Command{Action: "world", Value: "desktop-hold", ID: o.drag.ID})
 				o.drag.renew = time.Now()
 			}
-			tick.Reset(companionCadence(o.prefs, o.summary.Performance.FPS))
+			tick.Reset(companionCadence(o.prefs, artworkFPS(o.summary.Graphics, o.summary.Performance.FPS)))
 			o.reportOutputs()
 		case t := <-tick.C:
 			if err := o.paint(t, t.Sub(before).Seconds()); err != nil {

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 )
 
 func scalePet(win uintptr) int {
@@ -126,6 +127,10 @@ func (d *desk) paintPet(win uintptr) {
 		return
 	}
 	s := p.size
+	if p.artMode != "classic" {
+		paintIllustratedPet(dc, p)
+		return
+	}
 	fill(dc, rect{0, 0, int32(s), int32(s)}, 0xff00ff)
 	info := bitmap{Size: 40, Width: 32, Height: -32, Planes: 1, Bits: 32}
 	x, width := 0, s
@@ -145,6 +150,70 @@ func (d *desk) paintPet(win uintptr) {
 		paintObject(dc, p.carryRect(), *t)
 	}
 }
+func (p *companion) setArtwork(mode string) {
+	if mode != "eco" && mode != "full" {
+		mode = "classic"
+	}
+	if mode == p.artMode {
+		return
+	}
+	if p.artMode == "classic" {
+		// A window that has used a color key must reset WS_EX_LAYERED before
+		// switching to UpdateLayeredWindow's per-pixel alpha.
+		style := api(user, "GetWindowLongPtrW", p.win, ^uintptr(19))
+		api(user, "SetWindowLongPtrW", p.win, ^uintptr(19), style&^uintptr(0x80000))
+		api(user, "SetWindowLongPtrW", p.win, ^uintptr(19), style)
+	}
+	p.artMode = mode
+	if mode == "classic" {
+		api(user, "SetLayeredWindowAttributes", p.win, 0xff00ff, 255, 1)
+	}
+}
+
+func paintIllustratedPet(dc uintptr, p *companion) {
+	s := p.size
+	if s <= 0 {
+		return
+	}
+	mem := api(gdi, "CreateCompatibleDC", dc)
+	if mem == 0 {
+		return
+	}
+	defer api(gdi, "DeleteDC", mem)
+	info := bitmap{Size: 40, Width: int32(s), Height: -int32(s), Planes: 1, Bits: 32}
+	var data unsafe.Pointer
+	dib := api(gdi, "CreateDIBSection", mem, ptr(&info), 0, ptr(&data), 0, 0)
+	if dib == 0 || data == nil {
+		return
+	}
+	defer api(gdi, "DeleteObject", dib)
+	previous := api(gdi, "SelectObject", mem, dib)
+	defer api(gdi, "SelectObject", mem, previous)
+	pixels := unsafe.Slice((*byte)(data), s*s*4)
+	frame := artMotion(p.f, p.motion, p.artMode, p.reducedMotion)
+	for y := 0; y < s; y++ {
+		for x := 0; x < s; x++ {
+			uploadedPixel(pixels[4*(y*s+x):], frame.at(x, y, s, p.motion.FaceRight))
+		}
+	}
+	if t := p.f.Scene.Carry; t != nil {
+		b := p.carryRect()
+		n := int(b.R - b.L)
+		carried := objectFrame(*t)
+		for y := int(b.T); y < int(b.B); y++ {
+			for x := int(b.L); x < int(b.R); x++ {
+				c := carried.at(x-int(b.L), y-int(b.T), n, true)
+				if c.A > 0 {
+					uploadedPixel(pixels[4*(y*s+x):], c)
+				}
+			}
+		}
+	}
+	size, origin := point{int32(s), int32(s)}, point{}
+	blend := uint32(0x01ff0000)
+	api(user, "UpdateLayeredWindow", p.win, 0, 0, ptr(&size), mem, ptr(&origin), 0, ptr(&blend), 2)
+}
+
 func (d *desk) animate() {
 	blink := time.Now().UnixMilli() / 550
 	if blink != d.blink {
@@ -374,12 +443,20 @@ func (p *companion) carryRect() rect {
 	s := int32(p.size)
 	n := s / 4
 	mx, my := p.motion.anchor("mouth")
+	if p.artMode != "classic" && p.artMode != "" {
+		at := artMouth(artMotion(p.f, p.motion, p.artMode, p.reducedMotion), p.size, p.motion.FaceRight)
+		mx, my = 32*at.X/p.size, 32*at.Y/p.size
+	}
 	x := max(0, min(s-n, int32(mx)*s/32-n/2))
 	y := max(0, min(s-n, int32(my)*s/32-n/4))
 	return rect{x, y, x + n, y + n}
 }
 func (p *companion) opaque(x, y int) bool {
-	if p.motion.opaqueSpecies(x, y, p.size, p.f.Species) {
+	if p.artMode != "classic" && p.artMode != "" {
+		if artMotion(p.f, p.motion, p.artMode, p.reducedMotion).at(x, y, p.size, p.motion.FaceRight).A > 20 {
+			return true
+		}
+	} else if p.motion.opaqueSpecies(x, y, p.size, p.f.Species) {
 		return true
 	}
 	if t := p.f.Scene.Carry; t != nil {

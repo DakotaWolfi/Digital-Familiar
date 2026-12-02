@@ -51,7 +51,7 @@ jobs:
       - run: python scripts/upgrade-smoke.py ./habitat-base.exe ./familiar-demo.exe same
       - run: python scripts/legacy-fixture.py travel-v047.exe 0.4.7
       - run: python scripts/upgrade-smoke.py ./travel-v047.exe ./familiar-demo.exe same
-      - run: python scripts/legacy-fixture.py warm-base.exe 0.4.8.1
+      - run: python scripts/legacy-fixture.py warm-base.exe 0.4.8.2
       - run: python scripts/upgrade-smoke.py ./warm-base.exe ./familiar-demo.exe same
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
@@ -77,11 +77,13 @@ jobs:
           python -m pip install playwright==1.62.0
           if command -v google-chrome >/dev/null; then
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
+            python scripts/graphics-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
           else
             python -m playwright install chromium --only-shell
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe
+            python scripts/graphics-smoke.py --binary ./familiar-demo.exe
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe
           fi
@@ -132,7 +134,7 @@ jobs:
           python3 scripts/upgrade-smoke.py ./legacy-fixture ./familiar-demo
           python3 scripts/legacy-fixture.py travel-v047 0.4.7
           python3 scripts/upgrade-smoke.py ./travel-v047 ./familiar-demo same
-          python3 scripts/legacy-fixture.py warm-base 0.4.8.1
+          python3 scripts/legacy-fixture.py warm-base 0.4.8.2
           python3 scripts/upgrade-smoke.py ./warm-base ./familiar-demo same
           python3 scripts/demo.py --binary ./familiar-demo
           python3 scripts/demo.py --binary ./familiar-demo --faults
@@ -195,7 +197,7 @@ jobs:
             apk=dist/Familiar-android.apk
             if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
             badging=$("$bt/aapt2" dump badging "$apk")
-            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='17' versionName='$(cat VERSION)'" <<< "$badging"
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='19' versionName='$(cat VERSION)'" <<< "$badging"
             actual=$("$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}')
             test "$actual" = "$expected"
           done
@@ -264,13 +266,13 @@ jobs:
             keytool -genkeypair -keystore "$FAMILIAR_KEYSTORE" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable in-place test"
             export FAMILIAR_KEYPASS=android FAMILIAR_KEY_ALIAS=androiddebugkey
           fi
-          previous="$RUNNER_TEMP/android-v0481-source"
+          previous="$RUNNER_TEMP/android-v0482-source"
           mkdir -p "$previous"
-          git fetch --depth 1 origin tag v0.4.8.1
-          git archive v0.4.8.1 | tar -x -C "$previous"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-16" "$previous/scripts/build-android.sh"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-17" scripts/build-android.sh
-          for code in 16 17; do
+          git fetch --depth 1 origin tag v0.4.8.2
+          git archive v0.4.8.2 | tar -x -C "$previous"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-17" "$previous/scripts/build-android.sh"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-19" scripts/build-android.sh
+          for code in 17 19; do
             manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
             grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
           done
@@ -287,7 +289,7 @@ jobs:
           api-level: 35
           arch: x86_64
           script: |
-            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-16/Familiar-android.apk" "$RUNNER_TEMP/in-place-17/Familiar-android.apk"
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-17/Familiar-android.apk" "$RUNNER_TEMP/in-place-19/Familiar-android.apk"
             adb uninstall ch.collarpet.familiar.living
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
             python3 scripts/android-https-smoke.py dist/debug/Familiar-android.apk

@@ -34,6 +34,7 @@ type guestAppearance struct {
 	Species    string            `json:"species"`
 	Appearance string            `json:"appearance"`
 	Palette    map[string]string `json:"palette"`
+	Collar     *Collar           `json:"collar,omitempty"`
 }
 
 type HubDestination struct {
@@ -328,7 +329,11 @@ func hubAppearance(f Familiar) guestAppearance {
 	if appearance == "" {
 		appearance = "silver wolf"
 	}
-	return guestAppearance{f.Name, m.Species, appearance, p}
+	projection := guestAppearance{Name: f.Name, Species: m.Species, Appearance: appearance, Palette: p}
+	if collar := CollarOf(f); collar.Style != "" {
+		projection.Collar = &collar
+	}
+	return projection
 }
 
 var hubPaletteRoles = [...]string{"base", "light", "dark", "ear", "nose", "eye", "mark"}
@@ -544,7 +549,7 @@ func (h *Host) flushDeparture(ctx context.Context, link hubLink, tx string, j hu
 		home = f.Home
 	}
 	err := h.hubPost(ctx, link, link.Token, "depart", map[string]any{"id": tx, "familiar": f.ID, "home": home,
-		"epoch": f.Epoch, "destination": j.Target, "minutes": j.Minutes, "appearance": hubAppearance(f), "snapshot": j.Snapshot}, &t)
+		"epoch": f.Epoch, "destination": j.Target, "minutes": j.Minutes, "appearance": hubAppearance(f).portalProjection(), "snapshot": j.Snapshot}, &t)
 	if err != nil {
 		var reject hubOperationError
 		if errors.As(err, &reject) && (reject.Code == 400 || reject.Code == 403 || reject.Code == 409) {

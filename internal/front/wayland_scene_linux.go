@@ -103,6 +103,17 @@ func (p *overlayImage) sprite(box image.Rectangle, m motion, f familiar.Resident
 		}
 	}
 }
+func (p *overlayImage) illustrated(box image.Rectangle, frame artFrame, right bool) {
+	for y := max(0, box.Min.Y); y < min(p.height, box.Max.Y); y++ {
+		for x := max(0, box.Min.X); x < min(p.width, box.Max.X); x++ {
+			c := frame.at(x-box.Min.X, y-box.Min.Y, box.Dx(), right)
+			if c.A != 0 {
+				uploadedPixel(p.data[4*(y*p.width+x):], c)
+			}
+		}
+	}
+}
+
 func (p *overlayImage) blit(sprite *overlayImage, box image.Rectangle) []image.Rectangle {
 	runs := sprite.alphaRuns(image.Rect(0, 0, sprite.width, sprite.height))
 	var mask []image.Rectangle
@@ -234,6 +245,8 @@ func (o *overlay) paint(t time.Time, dt float64) error {
 func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.Time) error {
 	tl := image.Pt(int(out.pos.X), int(out.pos.Y))
 	size := o.prefs.Size
+	mode := o.summary.Graphics
+	illustrated := mode == "eco" || mode == "full"
 	drawn := false
 	for _, m := range o.motions {
 		if m.Display == out.info.ID {
@@ -285,7 +298,11 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 		}
 		box := itemBox(a[i].point(v.X, v.Y, float64(n)), n).Sub(tl)
 		sprite := itemImage(n)
-		sprite.toy(image.Rect(0, 0, n, n), v)
+		if illustrated && v.Texture == "" {
+			sprite.illustrated(image.Rect(0, 0, n, n), objectFrame(v), true)
+		} else {
+			sprite.toy(image.Rect(0, 0, n, n), v)
+		}
 		runs := p.blit(&sprite, box)
 		for _, r := range runs {
 			items = append(items, hitItem{id: v.ID, house: v.IsHouse, box: r})
@@ -302,12 +319,26 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 		}
 		box := itemBox(m.Pos, size).Sub(tl)
 		sprite := itemImage(size)
-		sprite.sprite(image.Rect(0, 0, size, size), *m, f)
+		var frame artFrame
+		if illustrated {
+			frame = artMotion(f, *m, mode, o.summary.ReducedMotion)
+			sprite.illustrated(image.Rect(0, 0, size, size), frame, m.FaceRight)
+		} else {
+			sprite.sprite(image.Rect(0, 0, size, size), *m, f)
+		}
 		runs := p.blit(&sprite, box)
 		if f.Scene.Carry != nil {
 			x, y := m.anchor("mouth")
-			r := image.Rect(0, 0, size/3, size/3).Add(box.Min.Add(image.Pt(x*size/32-size/6, y*size/32)))
-			p.toy(r, *f.Scene.Carry)
+			at := image.Pt(x*size/32, y*size/32)
+			if illustrated {
+				at = artMouth(frame, size, m.FaceRight)
+			}
+			r := image.Rect(0, 0, size/3, size/3).Add(box.Min.Add(at.Sub(image.Pt(size/6, 0))))
+			if illustrated && f.Scene.Carry.Texture == "" {
+				p.illustrated(r, objectFrame(*f.Scene.Carry), true)
+			} else {
+				p.toy(r, *f.Scene.Carry)
+			}
 			p.rects = append(p.rects, r)
 		}
 		for _, r := range runs {

@@ -152,6 +152,9 @@ func validateConfig(c Config) error {
 			return e
 		}
 	}
+	if c.Graphics != "" && !ValidGraphics(c.Graphics) {
+		return errors.New("Choose Classic, Illustrated Eco, or Illustrated Full.")
+	}
 	if !contains([]string{"", "en", "de"}, c.Language) {
 		return errors.New("unsupported interface language")
 	}

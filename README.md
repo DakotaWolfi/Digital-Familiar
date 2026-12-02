@@ -1,6 +1,8 @@
 # Digital Familiar
 
-**Making Friends (v0.4.8.2)** adds resident–visitor encounters, proximity-checked gifts, and independent loose-object and storage budgets. [Release notes](docs/release-notes.md) · [Verification](docs/verification-v0482.md)
+**Making Friends (v0.4.8.2)** adds resident–visitor encounters, proximity-checked gifts, and independent loose-object and storage budgets. [Release notes](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.8.2) · [Verification](docs/verification-v0482.md)
+
+[Illustrated graphics previews and verification](docs/verification-v049.md)
 
 [Global Travel Hub](docs/global-travel.md) supports opt-in cross-household visits, encrypted transit custody, and return after a destination outage. The PHP website is maintained separately on the `travel-portal` branch.
 

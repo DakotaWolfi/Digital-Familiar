@@ -44,7 +44,8 @@ $('interface-language').onchange=()=>{$('interface-language').dataset.edited='ye
 wire('uilanguage',async()=>{
  const Value=$('interface-language').value;
  await call('interface-language',{Value});
- localStorage.setItem('familiar-language',Value);location.reload();
+ delete $('interface-language').dataset.edited;
+ await initLocale(Value);await refresh();
 });
 const models={LanguageCorrection:'model-language-correction',Engine:'engine',URL:'modelurl',Model:'hostmodel',Background:'modelbackground',Provide:'modelpeer',SharePrivateContext:'modelprivate',Workers:'modelworkers',MinimumRAMMiB:'modelram',ContextBytes:'modelcontext',ReplyTokens:'modelreply',TimeoutSeconds:'modeltimeout'};
 const flags=new Set(['Provide','SharePrivateContext','Background','LanguageCorrection']), numeric=new Set(['Workers','MinimumRAMMiB','ContextBytes','ReplyTokens','TimeoutSeconds']);
