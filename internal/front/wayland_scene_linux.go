@@ -3,12 +3,10 @@
 package front
 
 import (
-	"encoding/hex"
 	"image"
 	"image/color"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -50,31 +48,19 @@ func (p *overlayImage) toy(box image.Rectangle, t familiar.Toy) {
 		r := image.Rect(int(x)*w/16, int(y)*w/16, int(x+a)*w/16, int(y+b)*w/16).Add(box.Min)
 		p.fill(r, color.NRGBA{R: byte(c), G: byte(c >> 8), B: byte(c >> 16), A: 255})
 	}
-	n, raw := t.PixelSize, t.Pixels
-	if size, texture, ok := strings.Cut(t.Texture, ":"); ok {
-		n, _ = strconv.Atoi(size)
-		raw = texture
-	}
 	if t.Building != nil {
 		drawBuilding(t, put)
 	}
-	if n >= 4 && n <= 32 && len(raw) == n*n*6 {
-		if data, e := hex.DecodeString(raw); e == nil {
-			k := min(n, 12)
-			for y := 0; y < k; y++ {
-				for x := 0; x < k; x++ {
-					i := 3 * (y*n/k*n + x*n/k)
-					startX, startY, extent := w/8, w/8, w-w/4
-					if t.Building != nil {
-						startX, startY, extent = w/4, w/2, max(1, w/4)
-					}
-					r := image.Rect(startX+x*extent/k, startY+y*extent/k, startX+(x+1)*extent/k, startY+(y+1)*extent/k)
-					p.fill(r.Add(box.Min), color.NRGBA{R: data[i], G: data[i+1], B: data[i+2], A: 255})
-				}
-			}
-			drawHouseWear(t, put)
-			return
+	if src := fragmentImage(t); src != nil {
+		area := box
+		if t.Building != nil {
+			area = image.Rect(w/4, w/2, w/2, w*3/4).Add(box.Min)
+		} else if t.Kind != "pixel" {
+			area = box.Inset(w / 8)
 		}
+		fragmentCells(src, area, p.fill)
+		drawHouseWear(t, put)
+		return
 	}
 	drawObject(t, put, func(c uintptr) {
 		for y := 0; y < w; y++ {
@@ -293,13 +279,21 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 			continue
 		}
 		n := max(18, size*3/8)
+		if v.Kind == "pixel" && v.PixelSize > 0 {
+			n = v.PixelSize * max(1, n/v.PixelSize)
+		}
 		if v.Structure {
 			n = max(42, size*7/8)
 		}
 		box := itemBox(a[i].point(v.X, v.Y, float64(n)), n).Sub(tl)
 		sprite := itemImage(n)
-		if illustrated && v.Texture == "" {
+		if illustrated && v.Kind != "pixel" && v.Pixels == "" && (v.Texture == "" || v.Building != nil) {
 			sprite.illustrated(image.Rect(0, 0, n, n), objectFrame(v), true)
+			if v.Texture != "" {
+				if src := fragmentImage(v); src != nil {
+					fragmentCells(src, image.Rect(n*5/8, n*5/8, n*7/8, n*7/8), sprite.fill)
+				}
+			}
 		} else {
 			sprite.toy(image.Rect(0, 0, n, n), v)
 		}
@@ -309,7 +303,7 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 		}
 		inputs = append(inputs, runs...)
 		if v.Building != nil && v.Progress == 100 {
-			p.label(box.Min.X, box.Max.Y-4, clampText(v.Building.Title, 24))
+			p.buildingLabel((box.Min.X+box.Max.X)/2, box.Max.Y-4, v.Building.Title)
 		}
 	}
 	for _, f := range o.summary.Companions() {

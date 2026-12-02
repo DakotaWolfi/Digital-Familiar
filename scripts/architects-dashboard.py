@@ -71,22 +71,30 @@ def main():
                 row = page.locator("#cards .card").filter(has_text="Aster")
                 expect(row.locator(".where")).to_contain_text("Lebt hier")
                 img = row.locator("img")
-                expect(img).to_have_js_property("naturalWidth", 32)
-                expect(img).to_have_js_property("naturalHeight", 32)
-                assert img.evaluate("""image => {
-                  const src=new URL(image.src), c=document.createElement('canvas');
-                  c.width=c.height=32;
-                  const ctx=c.getContext('2d');
-                  ctx.drawImage(image,0,0);
-                  const rgba=ctx.getImageData(0,0,32,32).data;
-                  let fur=false,collar=false;
-                  for(let i=0;i<rgba.length;i+=4){
-                    fur ||= rgba[i]===18 && rgba[i+1]===75 && rgba[i+2]===175 && rgba[i+3]===255;
-                    collar ||= rgba[i]===255 && rgba[i+1]===0 && rgba[i+2]===153 && rgba[i+3]===255;
-                  }
-                  return fur && collar && src.searchParams.get('species')==='fox' &&
-                    getComputedStyle(image).imageRendering==='pixelated';
-                }""")
+                # Fresh hosts default to Eco. Verify each renderer keeps the
+                # same customized fur/collar and the same on-screen portrait size.
+                for mode, extent, rendering in (("eco", 64, "auto"), ("classic", 32, "pixelated"), ("full", 128, "auto"), ("eco", 64, "auto")):
+                    host.api("graphics", Value=mode)
+                    page.locator("#refresh").click()
+                    expect(img).to_have_js_property("naturalWidth", extent)
+                    expect(img).to_have_js_property("naturalHeight", extent)
+                    assert img.evaluate("""(image, expected) => {
+                      const src=new URL(image.src), c=document.createElement('canvas');
+                      c.width=c.height=image.naturalWidth;
+                      const ctx=c.getContext('2d');
+                      ctx.drawImage(image,0,0);
+                      const rgba=ctx.getImageData(0,0,c.width,c.height).data;
+                      let fur=false,collar=false;
+                      for(let i=0;i<rgba.length;i+=4){
+                        fur ||= rgba[i]===18 && rgba[i+1]===75 && rgba[i+2]===175 && rgba[i+3]===255;
+                        collar ||= rgba[i]===255 && rgba[i+1]===0 && rgba[i+2]===153 && rgba[i+3]===255;
+                      }
+                      const style=getComputedStyle(image);
+                      return fur && collar && src.searchParams.get('species')==='fox' &&
+                        style.imageRendering===expected[1] && style.width==='64px' && style.height==='64px' &&
+                        (expected[0]==='classic' ? src.pathname==='/palette.png' :
+                          src.pathname==='/illustrated.png' && src.searchParams.get('mode')===expected[0]);
+                    }""", [mode, rendering]), (width, mode)
                 page.locator("#theme-choice").select_option("dark")
                 attr = row.locator("img").element_handle()
                 row.locator("input").check()

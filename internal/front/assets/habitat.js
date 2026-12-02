@@ -65,13 +65,20 @@ function choice(id,rows){
  el.replaceChildren(...rows.map(([id,label])=>new Option(label,id)));
  if(rows.some(([id])=>id===before))el.value=before;
 }
-function sign(text,x,y){
- const w=Math.min(177,ctx.measureText(text).width+10),l=Math.min(viewWidth-w-4,Math.max(4,x-w/2));
+function sign(text,x,y,limit=177){
+ const available=Math.min(limit,viewWidth-8)-10;
+ let label=text;
+ if(ctx.measureText(label).width>available){
+  const letters=Array.from(text);
+  do{letters.pop();label=letters.join('')+'…';}while(letters.length&&ctx.measureText(label).width>available);
+ }
+ const w=ctx.measureText(label).width+10,l=Math.min(viewWidth-w-4,Math.max(4,x-w/2));
  ctx.fillStyle=low?'#fff':'#19382b';
  if(graphicsMode!=='classic'&&!low&&ctx.roundRect){
   ctx.beginPath();ctx.roundRect(l,y,w,16,6);ctx.fill();
  }else ctx.fillRect(l,y,w,14);
- ctx.fillStyle=low?'#111':'#f1f5e4';ctx.fillText(text,l+5,y+11,w-10);
+ ctx.fillStyle=low?'#111':'#f1f5e4';ctx.fillText(label,l+5,y+11);
+ return {left:l,right:l+w,top:y,bottom:y+16};
 }
 let backdrop, backdropTheme;
 function illustratedLandscape(dark){
@@ -111,11 +118,12 @@ function paint(move){
  for(const t of state.Objects||[]){
   if(t.Hidden||['stored','carried','buried'].includes(t.State))continue;
   const x=28+t.X*584/1000,y=44+t.Y*218/1000;
+  if(t.Kind==='pixel'&&pixelArt(ctx,t,x,y,24))continue;
   if(t.Building){
    const img=asset('/building.png?'+new URLSearchParams({kind:t.Kind,variant:t.Building.Variant,tier:t.Building.Tier}));
    if(!drawIllustratedWorld(ctx,t,x,y,()=>paint(false))&&img)ctx.drawImage(img,x-27,y-47,54,54);
-   sign(name(t),x,y+6);
-   hits.push({id:t.ID,building:true,x,y:y-10,r:28});
+   const title=name(t),label=sign(title,x,y+6,viewWidth*.49);
+   hits.push({id:t.ID,building:true,x,y:y-10,r:28,title,label});
   }else{
    if(drawIllustratedWorld(ctx,t,x,y,()=>paint(false)))continue;
    ctx.fillStyle=t.Kind==='ball'?'#446da3':'#526657';ctx.fillRect(x-4,y-4,8,7);
@@ -149,7 +157,10 @@ function paint(move){
   ctx.save();ctx.translate(current.x,current.y);ctx.scale(face,1);
   if((low||!drawIllustrated(ctx,f,activity,performance.now(),-28,-42,56,()=>paint(false)))&&img)ctx.drawImage(img,-28,-42,56,56);
   ctx.restore();
-  if(f.Scene?.Carry)drawIllustratedWorld(ctx,{...f.Scene.Carry,State:'available'},current.x+21*face,current.y-10,()=>paint(false));
+  if(f.Scene?.Carry){
+   const item=f.Scene.Carry,x=current.x+21*face,y=current.y-10;
+   if(!pixelArt(ctx,item,x,y,16))drawIllustratedWorld(ctx,{...item,State:'available'},x,y,()=>paint(false));
+  }
   sign(f.Name+(f.Guest?' · '+tr('visiting'):''),current.x,current.y+9);
   if(!low&&f.Scene?.Speech&&Date.now()/1000-f.Scene.SpokenAt<7)sign(tr(f.Scene.Speech),current.x,Math.max(3,current.y-53));
   hits.push({id:f.ID,x:current.x,y:current.y-12,r:28});
@@ -169,6 +180,7 @@ async function refreshHabitat(){
   if(requested)by('embedded-resident').value=requested.ID;
   updateGuestControls();
   choice('embedded-building',(state.Objects||[]).filter(t=>t.Building&&!t.Hidden&&t.Progress===100).map(t=>[t.ID,name(t)]));
+  updateBuildingTitle();
   const alive=new Set(companions().map(r=>r.ID));for(const id of positions.keys())if(!alive.has(id))positions.delete(id);
   if(low)positions.clear();
   paint(true);
@@ -181,17 +193,27 @@ by('embedded-pet').onclick=async()=>{
 by('embedded-resident').onchange=updateGuestControls;
 by('embedded-inspect').onclick=()=>{const id=by('embedded-resident').value;if(selectedGuest()){updateGuestControls();by('guest-controls').scrollIntoView();}else if(id)location.assign(link('?id='+encodeURIComponent(id)))};
 by('embedded-building-open').onclick=()=>{const id=by('embedded-building').value;if(id)location.assign(link('?house='+encodeURIComponent(id)))};
+const buildingSelect=by('embedded-building');
+function updateBuildingTitle(){buildingSelect.title=buildingSelect.selectedOptions[0]?.textContent||'';}
+buildingSelect.addEventListener('change',updateBuildingTitle);
+function buildingHit(hit,p){
+ return hit.label&&p.x>=hit.label.left&&p.x<=hit.label.right&&p.y>=hit.label.top&&p.y<=hit.label.bottom;
+}
 function canvasPoint(e){const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*viewWidth/r.width,y:(e.clientY-r.top)*viewHeight/r.height};}
 canvas.onpointerdown=e=>{
- const p=canvasPoint(e),hit=[...hits].reverse().find(h=>Math.hypot(h.x-p.x,h.y-p.y)<h.r);
+ const p=canvasPoint(e),hit=[...hits].reverse().find(h=>buildingHit(h,p)||Math.hypot(h.x-p.x,h.y-p.y)<h.r);
  if(!hit)return;
- if(hit.building){by('embedded-building').value=hit.id;return;}
+ if(hit.building){buildingSelect.value=hit.id;updateBuildingTitle();return;}
  if(routedGuest&&hit.id!==selectedGuest()?.ID)return;
  by('embedded-resident').value=hit.id;updateGuestControls();
  if(!selectedGuest()||low)return;
  drag={id:hit.id,start:p,point:p,moved:false};canvas.setPointerCapture(e.pointerId);
 };
-canvas.onpointermove=e=>{if(!drag)return;const p=canvasPoint(e);if(!drag.moved&&Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>8){drag.moved=true;drag.hold=control('world',{Value:'desktop-hold',ID:drag.id}).catch(()=>{});}if(drag.moved){drag.point={x:Math.max(28,Math.min(612,p.x)),y:Math.max(46,Math.min(280,p.y))};paint(false);}};
+canvas.onpointerleave=()=>{canvas.removeAttribute('title');};
+canvas.onpointermove=e=>{
+ const p=canvasPoint(e);
+ if(!drag){const hit=[...hits].reverse().find(h=>h.building&&(buildingHit(h,p)||Math.hypot(h.x-p.x,h.y-p.y)<h.r));canvas.title=hit?.title||'';return;}
+ if(!drag.moved&&Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>8){drag.moved=true;drag.hold=control('world',{Value:'desktop-hold',ID:drag.id}).catch(()=>{});}if(drag.moved){drag.point={x:Math.max(28,Math.min(612,p.x)),y:Math.max(46,Math.min(280,p.y))};paint(false);}};
 canvas.onpointerup=async()=>{if(!drag)return;const d=drag;drag=null;try{if(d.moved){await d.hold;await control('world',{ID:d.id,Value:'desktop-place',X:Math.round((d.point.x-28)*1000/584),Y:Math.round(Math.max(0,Math.min(218,d.point.y-44))*1000/218)});}else await interaction('engage','pet');await refreshHabitat();}catch(e){by('guest-detail').textContent=tr(e.message);}};
 canvas.onpointercancel=canvas.onlostpointercapture=()=>{if(drag){const d=drag;drag=null;if(d.moved)Promise.resolve(d.hold).then(()=>control('world',{ID:d.id,Value:'desktop-cancel'})).catch(()=>{});}};
 async function interaction(action,value){

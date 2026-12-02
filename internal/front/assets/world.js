@@ -197,6 +197,7 @@ setInterval(()=>{
 },3300);
 window.drawWorldObject=function(c,t,x,y,ticks){
  if(t.Hidden||t.State==='stored'||t.State==='carried'||t.State==='buried')return;
+ if(t.Kind==='pixel'&&pixelArt(c,t,x,y,24))return;
  if(drawIllustratedWorld(c,t,x,y,()=>{if($('worldview').open)renderWorldMap()}))return;
  const building=buildingSprite(t);
  if(building){

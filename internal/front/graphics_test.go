@@ -3,9 +3,13 @@ package front
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/png"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"collar.pet/familiar/internal/familiar"
@@ -125,6 +129,69 @@ func BenchmarkGraphicsHabitat(b *testing.B) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestPixelFragmentRetainsEverySourceCell(t *testing.T) {
+	var raw strings.Builder
+	for i := range 64 {
+		fmt.Fprintf(&raw, "%02x%02x%02x", 4*i, 255-i, i)
+	}
+	obj := familiar.Toy{Kind: "pixel", PixelSize: 8, Pixels: raw.String()}
+	sprite := objectFrame(obj).image
+	if sprite.Bounds() != image.Rect(0, 0, 8, 8) {
+		t.Fatalf("fragment used generic object art: %v", sprite.Bounds())
+	}
+	for _, size := range []int{8, 16, 24, 30} {
+		area := image.Rect(2, 4, size+2, size+4)
+		screen := image.NewNRGBA(area)
+		fragmentCells(sprite, area, func(box image.Rectangle, c color.NRGBA) {
+			draw.Draw(screen, box, image.NewUniform(c), image.Point{}, draw.Src)
+		})
+		for i := range 64 {
+			x, y := i%8, i/8
+			for py := y * size / 8; py < (y+1)*size/8; py++ {
+				for px := x * size / 8; px < (x+1)*size/8; px++ {
+					got := screen.NRGBAAt(px+2, py+4)
+					want := color.NRGBA{R: byte(4 * i), G: byte(255 - i), B: byte(i), A: 255}
+					if got != want {
+						t.Fatalf("%d px fragment cell (%d,%d) = %v, want %v", size, x, y, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestIllustratedBuildingStagesAndTypes(t *testing.T) {
+	seen := map[[32]byte]string{}
+	for _, kind := range []string{"den", "community warehouse", "community workshop"} {
+		for _, stage := range []int{50, 75, 100} {
+			pixels := illustratedObject(familiar.Toy{Kind: kind, Progress: stage, Structure: true}).Pix
+			sum := sha256.Sum256(pixels)
+			label := fmt.Sprintf("%s at %d%%", kind, stage)
+			if prev := seen[sum]; prev != "" {
+				t.Fatalf("%s and %s share their artwork", label, prev)
+			}
+			seen[sum] = label
+		}
+	}
+}
+
+func TestIllustratedCompanionFramesFitDesktopCell(t *testing.T) {
+	for _, kind := range familiar.Species {
+		f := familiar.Resident{Species: kind}
+		for _, activity := range []string{"standing", "walking", "running", "resting", "sleeping", "carried"} {
+			for phase := range 10 {
+				frame := illustratedFrame(f, activity, phase, 10, 128)
+				for i := range 128 {
+					if frame.image.NRGBAAt(0, i).A > 20 || frame.image.NRGBAAt(127, i).A > 20 ||
+						frame.image.NRGBAAt(i, 0).A > 20 || frame.image.NRGBAAt(i, 127).A > 20 {
+						t.Fatalf("%s %s phase %d reaches frame edge at %d", kind, activity, phase, i)
+					}
+				}
+			}
 		}
 	}
 }

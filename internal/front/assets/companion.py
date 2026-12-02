@@ -12,7 +12,7 @@ import time
 import math
 import random
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font, ttk
 import urllib.request
 import urllib.parse
 import webbrowser
@@ -234,28 +234,36 @@ def sync_buildings():
                     except OSError:responses.put(("building",(k,None)))
                 threading.Thread(target=fetch,daemon=True).start()
             continue
-        title=style["Title"][:22]
+        title=style["Title"]
         info=(key,title,building["X"],building["Y"])
         if ident in buildings and buildings[ident][2]==info:continue
         if ident in buildings:buildings.pop(ident)[0].destroy()
         img=building_images[key]
         win=tk.Toplevel(root);win.overrideredirect(True);win.attributes("-topmost",bool(settings["top"].get()))
-        cv=tk.Canvas(win,width=132,height=78,borderwidth=0,highlightthickness=0,background="#dbe8e0")
-        cv.create_image(34,0,anchor="nw",image=img)
-        cv.create_text(66,70,text=title,width=126)
+        text_font=font.nametofont("TkDefaultFont")
+        plate=max(88,min(310,root.winfo_screenwidth()-10,text_font.measure(title)+12))
+        label=title
+        if text_font.measure(label)>plate-12:
+            while label and text_font.measure(label+"…")>plate-12:label=label[:-1]
+            label+="…"
+        left=(plate-64)//2
+        cv=tk.Canvas(win,width=plate,height=80,borderwidth=0,highlightthickness=0,background="#dbe8e0")
+        cv.create_image(left,0,anchor="nw",image=img)
+        cv.create_text(plate//2,71,text=label,font=text_font)
         cv.pack()
         link=endpoint["URL"]+"/?house="+urllib.parse.quote(ident)+"#key="+endpoint["Token"]
         win.bind("<Double-Button-1>",lambda _, u=link:webbrowser.open(u))
-        width=max(0,root.winfo_screenwidth()-132);height=max(0,root.winfo_screenheight()-78)
-        win.geometry(f"+{width*building['X']//1000}+{height*building['Y']//1000}")
+        width=max(0,root.winfo_screenwidth()-64);height=max(0,root.winfo_screenheight()-80)
+        x=max(0,min(root.winfo_screenwidth()-plate,width*building['X']//1000-left))
+        win.geometry(f"+{x}+{height*building['Y']//1000}")
         mask=[]
         for y in range(64):
             start=None
             for x0 in range(65):
                 opaque=x0<64 and not img.transparency_get(x0,y)
                 if opaque and start is None:start=x0
-                if not opaque and start is not None:mask.append(Rectangle(34+start,y,x0-start,1));start=None
-        bounds=mask+[Rectangle(0,63,132,15)]
+                if not opaque and start is not None:mask.append(Rectangle(left+start,y,x0-start,1));start=None
+        bounds=mask+[Rectangle(0,63,plate,17)]
         shape_window(win,(Rectangle*len(bounds))(*bounds),(Rectangle*len(mask))(*mask))
         buildings[ident]=(win,img,info)
 

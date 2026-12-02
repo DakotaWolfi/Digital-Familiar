@@ -100,18 +100,18 @@ type animalDesign struct {
 	ears, markings                                           string
 }
 
-// Original companion silhouettes. Every measurement is in a shared 128-unit
-// view box and uses the same ground baseline for portraits and native windows.
+// The shoulder, hip and paws share a ground line across the nine profiles.
+// Keeping that line fixed also aligns the art with the existing desktop hit mask.
 var illustratedAnimals = map[string]animalDesign{
-	"wolf":         {[7]uint32{0x8294aa, 0x4c5c74, 0xe7d9bb, 0xc68a86, 0x536178, 0xb9c4c6, 0xd3a762}, 74, 17, 90, 54, 19, 17, 9, 15, 21, 28, 8, 1, "pointed", "ruff"},
-	"fox":          {[7]uint32{0xd47d48, 0xb6533c, 0xffebc7, 0xb77372, 0x4b3742, 0xf5ddba, 0xdcae57}, 77, 13, 91, 57, 16, 15, 7, 17, 24, 31, 11, 1.15, "pointed", "bibs"},
-	"cat":          {[7]uint32{0xa4846d, 0x735758, 0xf1d6b3, 0xd49d9d, 0x866650, 0x604c50, 0x94bb84}, 79, 13, 94, 58, 16, 16, 7, 7, 16, 29, 4, .85, "pointed", "tabby"},
-	"dragon":       {[7]uint32{0x619c84, 0x456880, 0xe5ce8b, 0xdd9293, 0x3c747b, 0xd8a0a4, 0xf2bc59}, 80, 16, 92, 55, 18, 16, 9, 12, 17, 31, 6, .78, "horned", "scales"},
-	"sabertooth":   {[7]uint32{0xbc895b, 0x795b54, 0xf3dbb7, 0xb77b76, 0xa17960, 0x795849, 0xe5ab4f}, 73, 21, 92, 54, 21, 20, 13, 9, 9, 12, 6, .72, "round", "saber"},
-	"snow-leopard": {[7]uint32{0xcad3d6, 0x6f7a8d, 0xf4eee2, 0xc4929d, 0xaeb9c4, 0x808297, 0x7eacbf}, 77, 16, 91, 56, 18, 16, 9, 8, 9, 34, 8, .88, "round", "rosettes"},
-	"panther":      {[7]uint32{0x414057, 0x292a40, 0x77718b, 0x876f88, 0x38354a, 0x67637c, 0xe4c56a}, 76, 16, 92, 55, 17, 16, 9, 8, 10, 31, 5, .9, "round", "shadow"},
-	"cheetah":      {[7]uint32{0xe0ae66, 0x704d41, 0xf8e2b2, 0xc27b75, 0xc89658, 0x745451, 0xa1673c}, 69, 13, 95, 52, 15, 14, 6, 6, 9, 29, 5, 1.4, "round", "spots"},
-	"dog":          {[7]uint32{0xca9b77, 0x84584b, 0xf4dfbd, 0xb77e7d, 0xf1d5ad, 0x9c6a51, 0x684338}, 76, 17, 89, 55, 19, 16, 10, 11, 18, 22, 6, 1.05, "floppy", "patches"},
+	"wolf":         {[7]uint32{0x8294aa, 0x4c5c74, 0xe7d9bb, 0xc68a86, 0x536178, 0xb9c4c6, 0xd3a762}, 72, 17, 91, 52, 16, 13, 9.5, 15, 13, 26, 7.5, 1, "pointed", "ruff"},
+	"fox":          {[7]uint32{0xd47d48, 0xb6533c, 0xffebc7, 0xb77372, 0x4b3742, 0xf5ddba, 0xdcae57}, 79, 12, 94, 65, 13, 12, 6, 16, 19, 34, 10, 1.15, "pointed", "bibs"},
+	"cat":          {[7]uint32{0xa4846d, 0x735758, 0xf1d6b3, 0xd49d9d, 0x866650, 0x604c50, 0x94bb84}, 81, 13, 94, 64, 13, 12, 6.5, 6, 12, 29, 3.8, .85, "pointed", "tabby"},
+	"dragon":       {[7]uint32{0x619c84, 0x456880, 0xe5ce8b, 0xdd9293, 0x3c747b, 0xd8a0a4, 0xf2bc59}, 82, 16, 96, 59, 15, 13, 9, 12, 10, 34, 6.7, .78, "horned", "scales"},
+	"sabertooth":   {[7]uint32{0xbc895b, 0x795b54, 0xf3dbb7, 0xb77b76, 0xa17960, 0x795849, 0xe5ab4f}, 74, 20, 96, 59, 17, 15, 12, 8, 8, 9, 5, .72, "round", "saber"},
+	"snow-leopard": {[7]uint32{0xcad3d6, 0x6f7a8d, 0xf4eee2, 0xc4929d, 0xaeb9c4, 0x808297, 0x7eacbf}, 78, 16, 97, 63, 15, 12, 9, 7, 7, 36, 6.3, .88, "round", "rosettes"},
+	"panther":      {[7]uint32{0x414057, 0x292a40, 0x77718b, 0x876f88, 0x38354a, 0x67637c, 0xe4c56a}, 77, 14, 99, 65, 14, 11, 8, 7, 7, 34, 3.8, .9, "round", "shadow"},
+	"cheetah":      {[7]uint32{0xe0ae66, 0x704d41, 0xf8e2b2, 0xc27b75, 0xc89658, 0x745451, 0xa1673c}, 68, 13, 98, 53, 12, 10.5, 5.2, 6, 7, 31, 3.6, 1.4, "round", "spots"},
+	"dog":          {[7]uint32{0xca9b77, 0x84584b, 0xf4dfbd, 0xb77e7d, 0xf1d5ad, 0x9c6a51, 0x684338}, 76, 15, 93, 58, 16, 13.5, 9, 9, 15, 24, 4.7, 1.05, "floppy", "patches"},
 }
 
 func animalArt(kind string) animalDesign {
@@ -226,7 +226,7 @@ func renderAnimal(k artKey) artFrame {
 	a := animalArt(k.species)
 	colors := animalColors(a, familiar.Resident{Species: k.species, Appearance: k.appearance, Palette: k.palette})
 	base, detail, muzzle, inner, paw, tip, iris := colors[0], colors[1], colors[2], colors[3], colors[4], colors[5], colors[6]
-	ink, shine := tone(base, rgb(0x191d2b), 78), tone(base, rgb(0xfff0d7), 32)
+	ink, shine := tone(base, rgb(0x1d2533), 77), tone(base, rgb(0xfff0d7), 28)
 	far := tone(base, detail, 55)
 	seconds := float64(k.phase) / float64(k.phases)
 	osc := float32(math.Sin(seconds * 2 * math.Pi))
@@ -280,69 +280,57 @@ func renderAnimal(k artKey) artFrame {
 		body += osc * .8
 	}
 
-	tailY := body - 7 + osc*3
-	if a.markings == "bibs" || a.markings == "ruff" {
-		tailY += 8
+	hip, shoulder := float32(43), float32(82)
+	belly := body + a.bodyHeight*.58
+	back := body - a.bodyHeight*.62
+	if sitting {
+		hip -= 4
+		belly += 5
 	}
-	if k.action == "happy" || k.action == "play" {
-		tailY -= osc * 6
-	}
-	if sleeping || resting {
-		tailY = floor - 3 + osc
-	}
-	tx := max(8, 40-a.tailLength)
-	tailSize := a.tailWidth
-	d.path(pt(45, body+2), ink, pt(30, body), pt(tx+3, tailY+8), pt(tx, tailY),
-		pt(tx-4, tailY-tailSize), pt(tx+5, tailY-tailSize-4), pt(tx+11, tailY-tailSize),
-		pt(tx+17, tailY), pt(33, body-7), pt(46, body-9))
-	d.path(pt(43, body-1), base, pt(28, body-2), pt(tx+4, tailY+3), pt(tx+2, tailY-3),
-		pt(tx, tailY-tailSize), pt(tx+7, tailY-tailSize-1), pt(tx+12, tailY-tailSize+2),
-		pt(tx+17, tailY), pt(33, body-9), pt(46, body-7))
-	d.oval(tx+5, tailY-tailSize*.6, 3+a.tailWidth*.27, a.tailWidth*.58, tip)
+	d.animalTail(a, body, floor, osc, k.action, base, detail, tip, ink)
 
-	leg := func(x, y, offset, rise float32, fur color.NRGBA) {
-		ankle := pt(x+offset, floor-rise-4)
-		joint := pt(x+offset*.44-2, (y+ankle.y)/2+1)
-		start := pt(x, y)
-		w := a.legWidth
-		d.line(start, joint, w+3, ink)
-		d.line(joint, ankle, w*.72+3, ink)
-		d.oval(ankle.x+2, ankle.y+1, w*.68, 4.6, ink)
-		d.line(start, joint, w, fur)
-		d.line(joint, ankle, w*.72, fur)
-		d.oval(ankle.x+2, ankle.y, w*.57, 3.8, paw)
-		if k.phases > 4 {
-			d.oval(ankle.x+4, ankle.y+.4, 1.2, .7, tone(paw, muzzle, 36))
-		}
-	}
 	flex := osc * stride
 	if !resting && !sleeping {
-		leg(46, body+3, flex*.72+4, max(0, flex*.5)+1, far)
-		leg(80, body+2, -flex*.76+3, max(0, -flex*.5)+2, far)
+		d.animalLeg(pt(hip+3, body+3), floor-1, flex*.76+3, max(0, flex*.45)+1, a.legWidth*.9, true, far, tone(paw, ink, 25), ink)
+		d.animalLeg(pt(shoulder+4, body+2), floor-1, -flex*.74+4, max(0, -flex*.45)+1, a.legWidth*.9, false, far, tone(paw, ink, 25), ink)
 	}
-	bodyWidth := float32(30)
-	if a.markings == "saber" {
-		bodyWidth = 33
-	}
-	if a.markings == "spots" {
-		bodyWidth = 32
-	}
-	d.oval(62, body, bodyWidth+2, a.bodyHeight+2, ink)
-	d.oval(62, body-1, bodyWidth, a.bodyHeight, base)
-	d.oval(61, body+5, bodyWidth-6, a.bodyHeight*.61, far)
-	d.oval(56, body-7, bodyWidth*.67, a.bodyHeight*.37, shine)
-	d.oval(39, body+1, 7, a.bodyHeight*.68, base)
-	d.oval(81, body+1, 13, a.bodyHeight*.87, base)
+	d.path(pt(hip-11, body+7), ink,
+		pt(hip-15, body), pt(hip-10, back-5), pt(hip+4, back-2),
+		pt(hip+18, back+2), pt(shoulder-13, back+4), pt(shoulder-4, back-4),
+		pt(shoulder+17, back-10), pt(shoulder+21, body+14), pt(shoulder+4, body+a.bodyHeight*.76),
+		pt(shoulder-15, belly+1), pt(hip+20, belly-4), pt(hip+10, belly+3),
+		pt(hip-1, belly+8), pt(hip-8, belly+3), pt(hip-11, body+7))
+	d.path(pt(hip-8, body+6), base,
+		pt(hip-12, body), pt(hip-8, back-3), pt(hip+4, back),
+		pt(hip+20, back+3), pt(shoulder-11, back+6), pt(shoulder-3, back-2),
+		pt(shoulder+15, back-7), pt(shoulder+19, body+13), pt(shoulder+3, body+a.bodyHeight*.76-2),
+		pt(shoulder-15, belly-1), pt(hip+20, belly-6), pt(hip+9, belly+1),
+		pt(hip-3, belly+5), pt(hip-7, belly+2), pt(hip-8, body+6))
+	d.path(pt(hip-6, body+7), tone(base, detail, 32),
+		pt(hip+7, belly+2), pt(shoulder-25, belly-11), pt(shoulder-5, body+4),
+		pt(shoulder+2, body+6), pt(shoulder+10, body+10), pt(shoulder+6, body+14),
+		pt(shoulder-15, belly+1), pt(hip+19, belly-6), pt(hip+8, belly+2),
+		pt(hip+2, belly+4), pt(hip-4, belly+2), pt(hip-6, body+7))
+	d.path(pt(hip-5, back+5), tone(base, shine, 45),
+		pt(hip+5, back-1), pt(hip+14, back+2), pt(hip+22, back+4),
+		pt(shoulder-8, back+8), pt(shoulder-5, back+3), pt(shoulder+5, back+3),
+		pt(shoulder-6, back+7), pt(shoulder-7, back+11), pt(hip+17, back+9),
+		pt(hip+7, back+5), pt(hip+1, back+4), pt(hip-5, back+5))
 	if resting || sleeping {
-		d.oval(60, floor-3, 24, 7, ink)
-		d.oval(61, floor-4, 22, 5, base)
-		d.oval(86, floor-3, 13, 6, ink)
-		d.oval(87, floor-4, 12, 4, paw)
+		d.oval(49, floor-5, 14, 6, ink)
+		d.oval(49, floor-6, 12, 4.4, base)
+		d.oval(88, floor-4, 15, 5.5, ink)
+		d.oval(89, floor-4, 13, 3.5, paw)
 	} else {
-		leg(46, body+7, -flex-3, max(0, -flex*.53), base)
-		leg(83, body+8, flex+reach, max(0, flex*.55)+max(0, osc*reach), base)
+		hipDepth := float32(4)
+		if sitting {
+			hipDepth = 11
+		}
+		d.animalLeg(pt(hip, body+hipDepth), floor, -flex-2, max(0, -flex*.54), a.legWidth, true, base, paw, ink)
+		d.animalLeg(pt(shoulder+1, body+4), floor, flex+reach, max(0, flex*.55)+max(0, osc*reach), a.legWidth, false, base, paw, ink)
 	}
 	d.markAnimal(a.markings, body, base, detail, shine)
+	d.animalNeck(a, hx, hy, body, base, detail, muzzle, ink)
 	if a.markings == "scales" {
 		d.path(pt(54, body+4), ink, pt(47, body-3), pt(42, body-11), pt(33, body-27),
 			pt(47, body-27), pt(52, body-23), pt(55, body-19),
@@ -355,6 +343,115 @@ func renderAnimal(k artKey) artFrame {
 	return artFrame{d.finish(), mouth}
 }
 
+func (d *drawing) animalLeg(root artPoint, floor, offset, rise, width float32, hind bool, fur, paw, ink color.NRGBA) {
+	foot := pt(root.x+offset, floor-rise)
+	upper := pt(root.x-2+offset*.32, (root.y+foot.y)*.5)
+	hock := pt(foot.x, foot.y-7)
+	thigh := width * .56
+	if hind {
+		upper.x = root.x + 4 + offset*.38
+		hock.x -= 4
+		thigh *= 1.45
+	}
+	shin := max(1.7, width*.26)
+	draw := func(border float32, shade color.NRGBA) {
+		d.path(pt(root.x-thigh-border, root.y), shade,
+			pt(root.x-thigh-border, root.y-6), pt(root.x+thigh+border, root.y-7), pt(root.x+thigh+border, root.y),
+			pt(root.x+thigh, root.y+8), pt(upper.x+width*.36+border, upper.y-2), pt(upper.x+width*.36+border, upper.y+2),
+			pt(upper.x+width*.2, upper.y+6), pt(hock.x+shin+border, hock.y-2), pt(foot.x+shin+border, foot.y-4),
+			pt(foot.x+shin, foot.y), pt(foot.x-shin, foot.y), pt(foot.x-shin-border, foot.y-4),
+			pt(hock.x-shin-border, hock.y), pt(upper.x-width*.38-border, upper.y+3), pt(upper.x-width*.38-border, upper.y-1),
+			pt(upper.x-width*.42, upper.y-4), pt(root.x-thigh-border, root.y+6), pt(root.x-thigh-border, root.y))
+	}
+	draw(1.25, ink)
+	draw(0, fur)
+	d.oval(foot.x+width*.18, foot.y-.8, max(3.2, width*.46)+1.2, 3.8, ink)
+	d.oval(foot.x+width*.22, foot.y-1.2, max(3.1, width*.46), 2.65, paw)
+	d.line(pt(foot.x+width*.4, foot.y-1.7), pt(foot.x+width*.4, foot.y-.2), .75, tone(paw, ink, 42))
+}
+
+func (d *drawing) animalTail(a animalDesign, body, floor, wave float32, action string, base, dark, tip, ink color.NRGBA) {
+	root := pt(38, body-2)
+	end := pt(max(a.tailWidth*.9+4, 41-a.tailLength), body-9+wave*4)
+	bend := pt(22, body+10)
+	switch a.markings {
+	case "ruff":
+		end.y = body + 23 + wave*4
+		bend = pt(21, body+12)
+	case "bibs":
+		end.y = body + 7 + wave*4
+		bend = pt(17, body+14)
+	case "tabby", "shadow":
+		end.y = body - 31 + wave*5
+		bend = pt(10, body-10)
+	case "rosettes":
+		end.y = body + 1 + wave*4
+		bend = pt(11, body+22)
+	case "spots":
+		end.y = body - 11 + wave*5
+		bend = pt(13, body+12)
+	case "patches":
+		end.y = body - 24 + wave*6
+		end.x += 4
+		bend = pt(17, body-7)
+	case "saber":
+		end.y = body + 9 + wave*3
+		bend = pt(26, body+1)
+	case "scales":
+		end.y = body + 8 + wave*8
+		bend = pt(13, body+21)
+	}
+	if action == "sleep" || action == "rest" {
+		end.y = floor - 8
+		bend.y = floor - 2
+	}
+	if action == "happy" || action == "play" {
+		end.y -= wave * 6
+	}
+	w := a.tailWidth
+	draw := func(pad float32, shade color.NRGBA) {
+		d.path(root.add(pt(1, -w*.45-pad)), shade,
+			pt(28, body+1-w*.5-pad), pt(bend.x+w*.35, bend.y-w-pad), end.add(pt(2, -w*.34-pad)),
+			end.add(pt(-2, -w*.76-pad)), end.add(pt(-w*.8-pad, -w*.12)), end.add(pt(-w*.59-pad, w*.45+pad)),
+			pt(bend.x-w*.67-pad, bend.y+w*.66+pad), pt(28, body+10+w*.6+pad), root.add(pt(3, w*.55+pad)))
+	}
+	draw(1.55, ink)
+	draw(0, base)
+	d.path(end.add(pt(1, -w*.32)), tip,
+		end.add(pt(-2, -w*.62)), end.add(pt(-w*.68, -w*.12)), end.add(pt(-w*.54, w*.32)),
+		end.add(pt(-w*.25, w*.43)), end.add(pt(w*.35, w*.32)), end.add(pt(w*.84, w*.1)),
+		end.add(pt(w*.68, .03)), end.add(pt(w*.40, -w*.22)), end.add(pt(1, -w*.32)))
+	if a.markings == "rosettes" || a.markings == "spots" || a.markings == "tabby" {
+		d.line(end.add(pt(.5, -w*.23)), end.add(pt(w*.1, w*.26)), 1.6, dark)
+	}
+	if a.markings == "scales" {
+		d.poly(dark, end.add(pt(-2, 1)), end.add(pt(-7, -3)), end.add(pt(-4, 5)), end.add(pt(2, 5)))
+	}
+}
+
+func (d *drawing) animalNeck(a animalDesign, x, y, body float32, base, dark, muzzle, ink color.NRGBA) {
+	shoulder := pt(78, body-9)
+	draw := func(pad float32, shade color.NRGBA) {
+		d.path(pt(x-12-pad, y-5), shade,
+			pt(x-16-pad, y+3), pt(shoulder.x-6, shoulder.y-5), pt(shoulder.x-9, shoulder.y+8),
+			pt(shoulder.x-3, body+12), pt(shoulder.x+12, body+15+pad), pt(shoulder.x+17, body+8),
+			pt(shoulder.x+22, body+2), pt(x+13+pad, y+20), pt(x+9+pad, y+5),
+			pt(x+6, y), pt(x-6, y-9-pad), pt(x-12-pad, y-5))
+	}
+	draw(1.5, ink)
+	draw(0, base)
+	if a.markings == "ruff" || a.markings == "bibs" || a.markings == "rosettes" || a.markings == "saber" {
+		d.path(pt(x+5, y+5), tone(base, muzzle, 72),
+			pt(x-2, y+11), pt(x-4, y+12), pt(x-8, y+13),
+			pt(x-6, y+14), pt(x-5, y+15), pt(x-10, y+20),
+			pt(x-4, y+18), pt(x-2, y+19), pt(x-6, y+25),
+			pt(x-1, y+23), pt(x+2, body+8), pt(x+2, body+6),
+			pt(x+7, body+4), pt(x+8, y+10), pt(x+5, y+5))
+	} else {
+		d.line(pt(x+2, y+12), pt(shoulder.x+13, body+6), 2, tone(base, dark, 48))
+	}
+}
+
 func (d *drawing) markAnimal(mark string, y float32, base, dark, shine color.NRGBA) {
 	switch mark {
 	case "rosettes", "spots", "shadow":
@@ -364,9 +461,10 @@ func (d *drawing) markAnimal(mark string, y float32, base, dark, shine color.NRG
 			if mark == "shadow" {
 				ink = tone(base, dark, 69)
 			}
-			d.oval(p.x, y+p.y, width, width*.8, ink)
+			py := y + p.y*.63 - 1
+			d.oval(p.x, py, width, width*.8, ink)
 			if mark == "rosettes" {
-				d.oval(p.x+.5, y+p.y-.3, width*.50, width*.36, tone(base, shine, 45))
+				d.oval(p.x+.5, py-.3, width*.50, width*.36, tone(base, shine, 45))
 			}
 		}
 	case "tabby":
@@ -412,33 +510,58 @@ func (d *drawing) animalHead(a animalDesign, k artKey, x, y, osc float32, base, 
 			d.poly(inner, pt(ex-width+4, ey+1), pt(ex-2+lean, ey-high+8), pt(ex+width-4, ey+1))
 		}
 	}
-	ear(x+w*.49, y-h*.62, 6, a.earHeight*.83, true)
+	ear(x+w*.23, y-h*.74, 5, a.earHeight*.68, true)
 	if a.ears != "floppy" {
-		ear(x-w*.53, y-h*.62, 7, a.earHeight, false)
+		earWidth := float32(7)
+		if a.markings == "ruff" {
+			earWidth = 8.5
+		}
+		ear(x-w*.47, y-h*.67, earWidth, a.earHeight, false)
 	}
 	if a.ears == "horned" {
-		d.poly(ink, pt(x-7, y-h+1), pt(x-5, y-h-23), pt(x+2, y-h-18), pt(x+6, y-h+1))
-		d.poly(muzzle, pt(x-5, y-h), pt(x-4, y-h-20), pt(x+3, y-h+1))
-		d.poly(dark, pt(x-17, y+2), pt(x-29, y-4), pt(x-25, y+9), pt(x-17, y+13))
+		d.path(pt(x-10, y-h+5), ink, pt(x-10, y-h-2), pt(x-15, y-h-13), pt(x-21, y-h-18),
+			pt(x-9, y-h-16), pt(x-4, y-h-9), pt(x-2, y-h+3))
+		d.path(pt(x-9, y-h+2), muzzle, pt(x-10, y-h-5), pt(x-15, y-h-12), pt(x-18, y-h-16),
+			pt(x-9, y-h-12), pt(x-6, y-h-7), pt(x-4, y-h+2))
 	}
-	d.oval(x, y, w+1.6, h+1.5, ink)
-	d.oval(x, y-.8, w, h, base)
-	d.oval(x-4, y-8, w*.64, h*.39, shine)
-	d.oval(x-4, y+8, w*.72, h*.45, muzzle)
+	end := min(x+w*.60+a.muzzle, 122)
+	my := y + 6
+	bridge := y - h*.45
+	if a.markings == "ruff" || a.markings == "bibs" {
+		bridge = y - h*.23
+	}
+	draw := func(pad float32, shade color.NRGBA) {
+		d.path(pt(x-w-pad, y-3), shade,
+			pt(x-w-pad, y-h), pt(x-7, y-h-pad), pt(x+1, y-h-pad),
+			pt(x+9, y-h-pad), pt(x+w*.54, y-h*.78), pt(x+w*.66, bridge),
+			pt(x+w*.80, bridge+4), pt(end-2, bridge+4), pt(end+pad, my-3),
+			pt(end+3+pad, my+4), pt(end-4, my+8+pad), pt(x+w*.36, my+7+pad),
+			pt(x+w*.07, y+h+pad), pt(x-5, y+h+pad), pt(x-10, y+h*.68),
+			pt(x-16, y+h*.56), pt(x-w-pad, y+5), pt(x-w-pad, y-3))
+	}
+	draw(1.7, ink)
+	draw(0, base)
+	d.path(pt(x-w+3, y-6), shine,
+		pt(x-9, y-h+1), pt(x-1, y-h+1), pt(x+6, y-h+3),
+		pt(x+4, y-h+4), pt(x+2, y-h+6), pt(x+1, y-h+8),
+		pt(x-6, y-h+7), pt(x-9, y-7), pt(x-w+3, y-6))
+	d.path(pt(x-w+3, y+1), muzzle,
+		pt(x-7, y+6), pt(x+1, my+2), pt(x+6, my-2),
+		pt(x+9, my-2), pt(end-2, my-3), pt(end, my),
+		pt(end, my+4), pt(end-7, my+7), pt(x+w*.36, my+6),
+		pt(x+1, y+h), pt(x-4, y+h-1), pt(x-8, y+h*.66),
+		pt(x-11, y+h*.60), pt(x-w+4, y+6), pt(x-w+3, y+1))
 	if a.ears == "floppy" {
 		ear(x-w*.53, y-h*.36, 8, a.earHeight, false)
 	}
-
-	end := float32(math.Min(float64(x+w*.63+a.muzzle), 123))
-	my := y + 6
-	d.path(pt(x+1, my-4), ink, pt(x+9, my-10), pt(end-3, my-7), pt(end, my-4),
-		pt(end+4, my+6), pt(end-5, my+10), pt(x+7, my+9), pt(x+1, my+7), pt(x+1, my+1), pt(x+1, my-4))
-	d.path(pt(x+2, my-3), muzzle, pt(x+10, my-8), pt(end-4, my-6), pt(end-1, my-3),
-		pt(end+1, my+5), pt(end-4, my+9), pt(x+7, my+8), pt(x+2, my+6), pt(x+2, my+1), pt(x+2, my-3))
-	d.oval(end-2, my-2, 3.6, 2.7, ink)
-	d.oval(end-1, my-3, 1.2, .65, tone(ink, muzzle, 42))
-	d.path(pt(end-3, my+3), ink, pt(end-5, my+6), pt(x+10, my+7), pt(x+8, my+4),
-		pt(x+13, my+7), pt(end-6, my+7), pt(end-3, my+3))
+	d.path(pt(end-5, my-4), ink,
+		pt(end-2, my-6), pt(end+2, my-5), pt(end+1, my-3),
+		pt(end, my-1), pt(end-2, my), pt(end-3, my+.8),
+		pt(end-4, my-1), pt(end-5, my-2), pt(end-5, my-4))
+	d.oval(end-2.4, my-4, 1.3, .65, tone(ink, muzzle, 53))
+	d.path(pt(end-3, my+1), ink,
+		pt(end-6, my+5), pt(x+10, my+5), pt(x+7, my+3),
+		pt(x+12, my+7), pt(end-6, my+8), pt(end-3, my+1))
 	if a.markings == "saber" {
 		for _, dx := range []float32{5, 12} {
 			p := end - dx
@@ -448,46 +571,57 @@ func (d *drawing) animalHead(a animalDesign, k artKey, x, y, osc float32, base, 
 				pt(p, my+13), pt(p-2, my+15), pt(p-3, my+16), pt(p-1, my+10), pt(p-2, my+7), pt(p-1, my+4))
 		}
 	}
-	ex, ey := x+5, y-5
+	ex, ey := x+4, y-3
 	if a.markings == "spots" {
-		d.line(pt(ex+2, ey+4), pt(end-5, my+3), 2.1, dark)
+		d.line(pt(ex+2, ey+2), pt(end-4, my+2), 2.5, dark)
 		d.oval(x-6, y-1, 1.6, 1.5, dark)
-		d.oval(x-8, y+4, 1.3, 1.4, dark)
+		d.oval(x-8, y+3, 1.3, 1.4, dark)
 	}
 	if a.markings == "rosettes" {
 		d.oval(x-5, y-3, 2, 1.6, dark)
 		d.oval(x-9, y+1, 1.5, 1.3, dark)
 	}
 	if a.markings == "tabby" {
-		d.poly(dark, pt(x-7, y-h+3), pt(x-2, y-h+3), pt(x+1, y-8))
-		d.poly(dark, pt(x, y-h+3), pt(x+5, y-h+4), pt(x+5, y-9))
+		d.poly(dark, pt(x-7, y-h+2), pt(x-2, y-h+1), pt(x+1, y-6))
+		d.poly(dark, pt(x, y-h+1), pt(x+5, y-h+2), pt(x+5, y-8))
 	}
 	closed := k.action == "sleep" || k.action == "happy" && osc > .1 || k.phases >= 8 && k.phase == k.phases-1
 	if closed {
-		d.path(pt(ex-5, ey+1), ink, pt(ex-1, ey-4), pt(ex+3, ey-4), pt(ex+6, ey+1), pt(ex+3, ey-1), pt(ex-2, ey-1), pt(ex-5, ey+1))
+		d.path(pt(ex-4, ey), ink, pt(ex-1, ey-2.5), pt(ex+2, ey-3), pt(ex+5, ey-.5),
+			pt(ex+2, ey+.6), pt(ex-2, ey+.5), pt(ex-4, ey))
 	} else {
-		d.oval(ex, ey, 5.7, 5.5, ink)
-		d.oval(ex+.4, ey-.1, 4.5, 4.4, rgb(0xfff3e2))
-		d.oval(ex+1.5, ey+.2, 3.15, 3.75, iris)
-		pupil := float32(1.65)
+		height := float32(4)
+		if a.markings == "ruff" || a.markings == "shadow" || a.markings == "spots" {
+			height = 3
+		}
+		d.path(pt(ex-5, ey), ink,
+			pt(ex-2, ey-height-1), pt(ex+2, ey-height-1), pt(ex+5, ey-.8),
+			pt(ex+4, ey+height), pt(ex, ey+height+1), pt(ex-5, ey))
+		d.oval(ex+.7, ey-.3, 3.35, height*.79, iris)
+		pupil := float32(1.6)
 		if a.markings == "tabby" || a.markings == "scales" {
 			pupil = 1.05
 		}
-		d.oval(ex+2, ey+.4, pupil, 2.7, ink)
-		d.oval(ex+.6, ey-1.6, 1.05, 1, rgb(0xfff9e9))
+		d.oval(ex+1.55, ey-.22, pupil, height*.58, ink)
+		d.oval(ex+.1, ey-height*.37, 1.03, .86, rgb(0xfff9e9))
+		if a.markings != "spots" {
+			d.path(pt(ex-6, ey-3.5), tone(base, dark, 55),
+				pt(ex-3, ey-height-2.9), pt(ex+1, ey-height-3), pt(ex+4, ey-height-.8),
+				pt(ex+1, ey-height-1.6), pt(ex-3, ey-height-1), pt(ex-6, ey-3.5))
+		}
 	}
 	if k.action == "happy" || k.action == "greet" {
 		d.oval(x-3, y+4, 5, 2.3, tone(inner, muzzle, 24))
 	}
-	if k.phases > 4 && (a.markings == "tabby" || a.markings == "rosettes" || a.markings == "shadow" || a.markings == "spots") {
+	if k.size >= 64 && (a.markings == "tabby" || a.markings == "rosettes" || a.markings == "shadow" || a.markings == "spots") {
 		for _, dy := range []float32{0, 2.6, 5} {
-			d.line(pt(x+6, my+dy), pt(x-8, my+dy*1.8-3), .65, tone(ink, muzzle, 53))
+			d.line(pt(x+6, my+dy), pt(x-11, my+dy*1.8-3), .75, tone(ink, muzzle, 62))
 		}
 	}
 	c := makeCollar(k.collar)
 	if c.style != "" && c.style != "none" {
-		edge := pt(x-w*.72, y+h*.70)
-		to := pt(x-w*.24, y+h+3)
+		edge := pt(x-w*.78, y+h*.44)
+		to := pt(x-w*.19, y+h+1)
 		d.line(edge, to, 6, ink)
 		d.line(edge, to, 4.1, c.primary)
 		d.line(edge.add(pt(1, -1.8)), to.add(pt(1, -1.8)), 1.6, c.secondary)
@@ -511,7 +645,7 @@ func (d *drawing) animalHead(a animalDesign, k artKey, x, y, osc float32, base, 
 			d.poly(c.buckle, to.add(pt(-3.9, 4)), to.add(pt(3.9, 4)), to.add(pt(0, 9)))
 		}
 	}
-	return pt(end-1, my+5)
+	return pt(end-2, my+3)
 }
 
 func illustratedAtlas(f familiar.Resident, pose string, phases, size int) *image.NRGBA {

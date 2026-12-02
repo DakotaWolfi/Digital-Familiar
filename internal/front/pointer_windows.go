@@ -45,6 +45,9 @@ func (d *desk) startPointer(win uintptr, double bool) {
 	if api(user, "GetWindowRect", win, ptr(&r)) == 0 {
 		return
 	}
+	if _, object := d.toys[win]; object {
+		r = centeredToyBox(r)
+	}
 	s := float64(r.R - r.L)
 	threshold := float64(max(4, int(api(user, "GetSystemMetrics", 68)), int(api(user, "GetSystemMetrics", 69))))
 	threshold = max(threshold, threshold*float64(scalePet(win))/80)

@@ -24,7 +24,11 @@ All screenshots use the application renderer. The two habitats use the same loca
 | --- | --- |
 | ![Classic habitat at 640 by 480](artwork/classic.webp) | ![Illustrated Full habitat at 640 by 480](artwork/full.webp) |
 
-![Side-by-side Classic and Illustrated portraits for all nine species](artwork/species.webp)
+![Classic and Illustrated Full for all nine species at 80 pixels](artwork/species.webp)
+
+[Open the enlarged 160 × 160 comparison for all nine species](artwork/species-enlarged.webp). The 80-pixel cells match the Windows companion window at 100% display scaling. Both sheets are Chromium captures of the shared renderer.
+
+The habitat fixture shows a private house, community workshop, community warehouse, a shelter under construction, loose resources, and an original 8 × 8 fragment. Building labels use measured width where available. In the embedded habitat the complete building name is also available on hover or in the building selector. The Windows inspector displays the complete name.
 
 ## Measured rendering cost
 
@@ -38,13 +42,14 @@ Linux x64, Go 1.27.4, AMD EPYC 9V74. Each sample represents six sprites, equival
 | Illustrated Eco | 190–205 µs | 169–182 µs | 0 B |
 | Illustrated Full | 197–211 µs | 169–183 µs | 0 B |
 
-These are workstation measurements. Power draw, sustained compositor frame rate, and device temperature on PT35, Collar Pet and Android require physical measurements.
+These workstation baseline measurements were taken before the final artwork pass. The final pass retained the same warm Illustrated frame path and zero allocations in the sprite benchmark. Power draw, sustained compositor frame rate, and device temperature on PT35, Collar Pet and Android require physical measurements.
 
 ## Compatibility and validation
 
 - Go regressions exercise original identities and state, all nine species through a paired-host migration and return, permanent home preservation, Classic artwork, alpha masks and facing, palette and accessory overrides, authoritative activities, and staged construction.
 - The Chromium graphics and dashboard fixtures cover English and German language switching, familiar names and speech, all nine live creation previews, reduced motion, colour editing, and 640 × 480 and phone layouts. The graphics fixture can regenerate the comparison images with `--output`.
 - The Travel Hub still accepts its existing v1 schema. It receives a legacy species fallback with a compact display tag carried in the existing public appearance field. Current hosts restore the species and collar at the visitor destination. Older hosts display the legacy silhouette. TLS verification, checkpoint encryption, authenticated custody and ownership decisions follow the existing protocol.
-- Windows x64 and Linux ARM64 cross-builds and the Linux upgrade smoke exercise build portability and upgrade compatibility separately. Physical Windows monitor transitions, Raspberry Pi and Orange Pi performance, and Android ARM64 display and touch remain owner acceptance checks.
+- The owner verified Illustrated Full, roaming companions, buildings and objects on physical Windows before the final artwork pass. The polished branch was checked with Windows x64 and Linux ARM64 cross-builds. The final artwork and wider native plates still await another physical Windows check. [Owner feedback](https://github.com/DakotaWolfi/Digital-Familiar/pull/11#issuecomment-7342100529)
+- The original Ubuntu touch and owner-controls job failed in the architects fixture. It expected a 32 × 32 Classic image even though a fresh host correctly loaded a 64 × 64 Illustrated Eco image. The updated test checks 32, 64 and 128-pixel source sizes for Classic, Eco and Full, along with the same 64-pixel CSS size, palette, collar and expected image sampling at all three viewport sizes. The habitat regression samples all 64 source colours of an imported fragment at 640 × 480 in each mode. [Original Ubuntu job](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46856422945/job/143374060653)
 - PR #8 was open when work started. This branch is based on stable `main` and does not include that unmerged change. Recheck the overlap in version metadata and the Travel Hub Go code after the two changes are combined.
 - The JavaScript and native localization audit covers the main screens and new controls. Existing operating-system diagnostics and any messages without a German translation use English fallback. User-entered content and familiar speech remain independent of interface language.

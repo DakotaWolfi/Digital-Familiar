@@ -55,7 +55,14 @@ func uploadedPixel(b []byte, c color.NRGBA) {
 	b[3] = c.A
 }
 
-func objectFrame(t familiar.Toy) artFrame { return artFrame{image: illustratedObject(t)} }
+func objectFrame(t familiar.Toy) artFrame {
+	if t.Kind == "pixel" || t.Pixels != "" {
+		if img := fragmentImage(t); img != nil {
+			return artFrame{image: img}
+		}
+	}
+	return artFrame{image: illustratedObject(t)}
+}
 
 func artworkFPS(mode string, configured int) int {
 	switch mode {

@@ -34,22 +34,3 @@ $('habitsettings').ontoggle=async()=>{
  }
 };
 wire('savesettingshabitat',()=>worldAction('habitat-settings',{Text:JSON.stringify(Object.fromEntries(Object.entries(settingsHabitat).map(([k,id])=>[k,k==='Weights'?JSON.parse($(id).value||'null'):$(id).type==='checkbox'?$(id).checked:Number($(id).value)])))},false));
-function pixelArt(c,t,x,y,extent){
- let raw=t.Pixels,n=t.PixelSize;
- if(t.Texture){const parts=t.Texture.split(':');n=Number(parts[0]);raw=parts[1]}
- if(!raw||!n||raw.length!==n*n*6)return false;
- let art=pixelArt.cache.get(raw);
- if(!art){
-  art=node('canvas');art.width=art.height=n;
-  const cx=art.getContext('2d'),im=cx.createImageData(n,n);
-  for(let i=0;i<n*n;i++){
-   for(let ch=0;ch<3;ch++)im.data[i*4+ch]=parseInt(raw.slice(i*6+ch*2,i*6+ch*2+2),16);
-   im.data[i*4+3]=255;
-  }
-  cx.putImageData(im,0,0);
-  if(pixelArt.cache.size>=48)pixelArt.cache.delete(pixelArt.cache.keys().next().value);
-  pixelArt.cache.set(raw,art);
- }
- c.imageSmoothingEnabled=false;c.drawImage(art,x-extent/2,y-extent/2,extent,extent);return true;
-}
-pixelArt.cache=new Map();
