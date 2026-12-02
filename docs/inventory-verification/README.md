@@ -29,6 +29,16 @@ The gallery displays unscaled source pixels through integer nearest-neighbor ren
 
 ## Physical verification still needed
 
-The Windows and Android counts came from the owner's v0.4.9 physical-device observations. This branch was verified in Linux and browser fixtures. Repeat the in-place upgrade and touch checks on Windows, Android, PT35 and Collar Pet before release. In particular, the v0.4.9 updater assumed the unit name `familiar.service`. That assumption is now removed, but the original PT35 symptom remains unconfirmed on hardware. An installation already running v0.4.9 under a differently named unit can still use the existing management procedure for its first upgrade, since its old executable starts that handoff. Keep the existing unit configuration and use only a verified package when doing so.
+The Windows and Android counts came from the owner's v0.4.9 physical-device observations. This branch was verified in Linux and browser fixtures. In-place upgrade and touch checks on physical Windows, Android, PT35 and Collar Pet remain outstanding. In particular, the v0.4.9 updater assumed the unit name `familiar.service`. That assumption is now removed, but the original PT35 symptom remains unconfirmed on hardware. An installation already running v0.4.9 under a differently named unit can still use the existing management procedure for its first upgrade, since its old executable starts that handoff. Keep the existing unit configuration and use only a verified package when doing so.
 
 Community building and gallery access are governed by the existing household rules. Completed v0.4.9 exterior mosaics store an image composite, so that legacy display stays intact without reconstructing item ownership from a composite. New gallery mosaics are reversible.
+
+## Integration checks
+
+The five hosted jobs at [Kira’s verified contributor commit](https://github.com/DakotaWolfi/Digital-Familiar/actions/runs/46921124093) passed Windows, Linux x64 and ARM64, the Android emulator and the disposable Travel Hub integration. Those results are separate from CI for the final release commit.
+
+The integration adds a published v0.4.9 binary upgrade fixture with four synthetic residents, six buildings and 203 stored possessions. It compares all persisted item IDs, owners and fragment bytes, the legacy shelf’s improvement, host and resident records, and post-upgrade storage after restart. A separate regression exercises a familiar physically carrying material to a compatible shelf and rejects stack editing while a unit is on loan.
+
+The unattended lighting expedition passed 40 consecutive local race-enabled runs. The isolated earlier failure did not recur. The regression continues to require one active authority, a round trip, and consumption of the actual portable LED at the original home.
+
+After the release workflow publishes, verify all four downloads against `SHA256SUMS` and both APKs against the permanent certificate SHA-256 `edb5e01166a7d3245537b35094fab08a3eb9e76a1f072294f771d2a89e41d6f4`. The release workflow checks architectures, package contents, license bytes and the signer before publishing. [Release downloads](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.10)

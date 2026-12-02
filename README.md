@@ -1,5 +1,7 @@
 # Digital Familiar
 
+**A Place for Everything (v0.4.10)** brings building-based storage, bounded material stacks, functional furniture, touch inventory and reversible pixel artwork. [Verification and screenshots](docs/inventory-verification/README.md)
+
 **Making Friends (v0.4.8.2)** adds resident–visitor encounters, proximity-checked gifts, and independent loose-object and storage budgets. [Release notes](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.8.2) · [Verification](docs/verification-v0482.md)
 
 **A Little More Alive (v0.4.9)** adds nine illustrated species, three graphics modes, improved English and German coverage, and more reliable Travel Hub connectivity. [Artwork and verification](docs/verification-v049.md)
@@ -22,9 +24,9 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 [Host Management & Embedded Habitats in v0.4.6](docs/embedded-habitats.md) adds trusted-host controls, recognisable neighbourhood buildings, a PT35 habitat, and experimental Printstation integration.
 
-## Download v0.4.9
+## Download v0.4.10
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.9/Digital-Familiar-0.4.9-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.9/Digital-Familiar-0.4.9-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.9/Digital-Familiar-0.4.9-Android-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.9/SHA256SUMS)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/Digital-Familiar-0.4.10-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/Digital-Familiar-0.4.10-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/Digital-Familiar-0.4.10-Android-arm64.apk) · [Android side-by-side APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/Digital-Familiar-0.4.10-Android-Side-by-Side-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/SHA256SUMS)
 
 **Android users.** Compare the published APK signer with your installed version. If it changed, evacuate and verify all residents before replacing the empty application. An encrypted empty-host checkpoint can preserve host identity in v0.4.8.2. [Android signing](docs/android-signing.md)
 
@@ -34,7 +36,7 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 | Platform | Start the host | Open the interface |
 | --- | --- | --- |
-| Windows 10/11 x64 | Double-click **Familiar.exe**. The first launch starts a background process under your account. | Use the native window or tray icon. **Dashboard** opens the complete owner controls. |
+| Windows 10/11 x64 | Double-click **Familiar.exe**. The first launch starts a background process under your account. | Use **Open Digital Familiar** in the tray to open the dashboard. |
 | Orange Pi Zero 3W or PT35 | Copy the Linux ARM64 binary, name it `familiar`, make it executable and run `familiar serve --role collar --name "Collar Pet"` or `familiar serve --role portable --name PT35`. | `familiar gui` opens the local dashboard. Use the CLI over SSH on a headless collar. |
 | Linux desktop or server | Run the matching Linux binary with `familiar serve`. A sanctuary uses `--role sanctuary`. | `familiar gui` opens the dashboard. `familiar companion` opens native Wayland pets on Sway, or optional X11 pets with Python 3, Tk and X Shape. |
 | Android ARM64, API 26+ | Install the downloaded **Android ARM64 APK** and open **Digital Familiar Living**. The app starts a foreground host service. | Open the app or tap its ongoing notification. |

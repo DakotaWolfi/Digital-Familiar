@@ -1,5 +1,11 @@
 # Upgrade an inhabited household
 
+## Upgrading from v0.4.9 to v0.4.10
+
+Keep the same private state directory and updater backup on Windows and Linux. Older building storage and artwork are migrated with their item IDs and owners intact. Android users can install the corresponding APK over the existing installation using the same package ID and permanent signing key. Travel Hub uses its existing protocol and storage.
+
+On PT35, the first upgrade may require a manual executable replacement because v0.4.9 starts the update handoff and expects the default `familiar.service` unit. If the in-app update cannot use your custom systemd user service, verify the Linux ZIP against `SHA256SUMS`, stop the current runtime safely, make a private backup, replace its installed `familiar` binary with the ARM64 binary, and restart the same user service with its existing configuration and state path. The original symptom remains unconfirmed on physical PT35 hardware. [Verification and physical checks](inventory-verification/README.md)
+
 ## Upgrading from v0.4.8.2 to v0.4.9
 
 Keep the existing private state directory when updating Windows or Linux. On Android install the matching package with the same permanent signer. The release reuses existing enrollment, settings, familiar state and travel journals with the current portal schema. Existing installations with no graphics preference start in Classic. Choose Illustrated Eco or Full in Display and language. [Travel Hub verification](global-travel.md#v049-travel-hub-verification)

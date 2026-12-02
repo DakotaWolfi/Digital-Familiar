@@ -23,6 +23,7 @@ for name,digest in sums.items():
 
 docs={"README.md","LICENSE","THIRD_PARTY_NOTICES.txt",*["docs/"+s+".md" for s in ("architecture","hardware","licensing","verification","verification-v020","verification-v021","verification-v030","verification-v031","little-engineers","android-signing","upgrade","troubleshooting","release-notes","minds","verification-v040","verification-v041","living-world","neighbours","verification-v042","verification-v043","home-improvement","companionship","verification-v044","little-architects","verification-v045","embedded-habitats","verification-v046","global-travel","verification-v0471","verification-v0472","verification-v048","verification-v0481","verification-v0482","verification-v049")] }
 docs.update("docs/artwork/"+name+".webp" for name in ("classic","full","species","species-enlarged"))
+docs.update(["docs/inventory-verification/README.md", "docs/inventory-verification/gallery-phone.png", "docs/inventory-verification/inventory-640.png"])
 native={"Familiar.exe","familiar-cli.exe","Upgrade-Familiar.ps1"}
 linuxfiles={"familiar-linux-amd64","familiar-linux-arm64","packaging/systemd/familiar.service","packaging/familiar-shutdown","scripts/power-sample.py","packaging/launcher/digital-familiar-habitat.desktop","packaging/printstation/familiar_station.py"}
 for name,expected in [(win,docs|native),(linux,docs|linuxfiles)]:
