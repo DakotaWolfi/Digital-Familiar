@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"image"
 
 	"net/url"
 	"os"
@@ -129,7 +130,7 @@ type result struct {
 	refresh     bool
 }
 type desk struct {
-	bubbleBoxes                   []rect
+	bubbleBoxes                   []image.Rectangle
 	language                      string
 	blink                         int64
 	pen                           uintptr

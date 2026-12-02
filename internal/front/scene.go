@@ -474,6 +474,30 @@ func wrapText(s string, width int, measure func(string) int) []string {
 	return lines
 }
 
+func placeCaption(bounds, wanted image.Rectangle, others []image.Rectangle) (image.Rectangle, bool) {
+	w, h := wanted.Dx(), wanted.Dy()
+	if w < 1 || h < 1 || w > bounds.Dx() || h > bounds.Dy() {
+		return image.Rectangle{}, false
+	}
+	x := max(bounds.Min.X, min(bounds.Max.X-w, wanted.Min.X))
+	step := h + 3
+	for _, offset := range [...]int{0, step, -step, 2 * step, -2 * step, 3 * step, -3 * step} {
+		y := max(bounds.Min.Y, min(bounds.Max.Y-h, wanted.Min.Y+offset))
+		box := image.Rect(x, y, x+w, y+h)
+		free := true
+		for _, other := range others {
+			if box.Inset(-2).Overlaps(other) {
+				free = false
+				break
+			}
+		}
+		if free {
+			return box, true
+		}
+	}
+	return image.Rectangle{}, false
+}
+
 func (m motion) anchor(name string) (int, int) {
 	v := poses.States[poseOf(m.Pose, "")]
 	p := [2]int{16, 18}

@@ -117,3 +117,27 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 .interior-artwork[hidden]{display:none}
 .room-artwork{display:grid;justify-items:center;gap:4px;max-width:100%;min-height:44px;overflow-wrap:anywhere}
 .room-artwork .artwork-tiles{margin:0}
+
+.header-link{color:var(--label);display:inline-flex;align-items:center;min-height:44px;padding-inline:8px;font-weight:650}
+#buildings{scroll-margin:12px}
+#buildings>details{margin-top:12px}
+#community-buildings .building-card{display:flex;flex-direction:column;gap:4px;padding:12px}
+.building-card h3,.inventory-name,.inventory-kind,.item-panel dd{overflow-wrap:anywhere;min-width:0}
+.building-card .open-building{margin:6px 0 0;padding:4px 10px;align-self:start;border-radius:6px;background:var(--inset)}
+.item-panel{display:grid;gap:7px;position:static}
+.item-panel dd{margin:0}
+.item-panel dt{font-weight:600;color:var(--muted)}
+#inspection-location:empty,#community-error:empty{display:none}
+#inventory-breakdown,#interior-storage-summary,#stack-info{color:var(--muted);font-size:.875rem;margin:5px 0}
+.container-filter{max-width:28rem}
+#member-list{padding:0;margin:6px 0;list-style:none;max-height:17rem;overflow:auto}
+#member-list li{padding:5px 6px;border-bottom:1px solid var(--divider)}
+#member-list button{min-height:36px;width:100%;text-align:left;overflow-wrap:anywhere}
+#member-list button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+#member-list small{display:block;color:var(--muted);margin:2px 0}
+.room-storage:not([hidden]){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(88px,100%),1fr));gap:4px;padding:5px;border-top:1px dashed var(--border);background:var(--inset)}
+.room-storage-item{min-height:44px;min-width:0;display:grid;justify-items:center;align-content:center;overflow-wrap:anywhere;font-size:.75rem;padding:3px}
+.room-item span{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+@media(max-width:480px){[data-view="list"] .inventory-card{grid-template-columns:40px minmax(0,1fr) 2.8em;row-gap:1px}[data-view="list"] .inventory-card canvas{width:36px;height:36px;grid-row:span 2}[data-view="list"] .inventory-kind{grid-column:2}[data-view="list"] .inventory-quantity{grid-column:3;grid-row:1 / span 2}}
+#house-page .storage-help{padding:7px 10px;margin:6px 0;font-size:.86rem}
+#house-page .storage-help p{margin:5px 0}

@@ -281,7 +281,7 @@ function mapPoint(ev){
 }
 function renderWorldMap(){
  const c=mapCanvas.getContext('2d'),w=mapCanvas.width,h=mapCanvas.height;
- const dark=document.documentElement.dataset.theme==='dark',labels=[];
+ const dark=document.documentElement.dataset.theme==='dark',labels=[],captions=[];
  c.fillStyle=dark?'#20332a':'#dce9d8';c.fillRect(0,0,w,h);c.strokeStyle=dark?'#607a67':'#adc3ab';c.strokeRect(13,13,w-26,h-26);
  for(const t of worldPoints()){
   const p=mapDrag?.id===t.ID?mapDrag:t;
@@ -292,15 +292,11 @@ function renderWorldMap(){
   window.drawWorldObject?.(c,t,x,y,performance.now());
   const labelMode=$('ownerlabels')?.value;
   if((t.Structure&&t.Appearance||t.OwnerLabel)&&(labelMode==='always'||labelMode==='selected'&&t.ID===$('worlditems').value||labelMode==='hover'&&t.ID===mapHover)){
-   c.font='12px system-ui';
-   const label=t.Structure&&t.Appearance?buildingName(t):t.OwnerLabel;
-   const lw=Math.min(w-6,c.measureText(label).width+10),lx=Math.max(3,Math.min(w-lw-3,x-lw/2));
-   let ly=Math.max(3,Math.min(h-19,y+14));
-   for(let i=0;i<5&&labels.some(b=>lx<b.x+b.w&&lx+lw>b.x&&ly<b.y+16&&ly+16>b.y);i++)ly=Math.max(3,Math.min(h-19,ly+(i===3?-54:18)));
-   labels.push({x:lx,y:ly,w:lw});
-   c.fillStyle=dark?'#1e322b':'#eff7ed';c.fillRect(lx,ly,lw,16);c.fillStyle=dark?'#e4f0e9':'#284339';c.fillText(label,lx+5,ly+12,lw-10);
+   captions.push({x,y,text:t.Structure&&t.Appearance?buildingName(t):t.OwnerLabel,priority:t.ID===$('worlditems').value||t.ID===mapHover});
   }
  }
+ captions.sort((a,b)=>Number(b.priority)-Number(a.priority));
+ for(const caption of captions)paintCaption(c,caption.text,caption.x,caption.y+15,w,h,labels,{limit:205});
 }
 mapCanvas.onpointerdown=e=>{
  if(e.button!==0)return;

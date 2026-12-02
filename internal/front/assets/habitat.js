@@ -36,6 +36,7 @@ function configureHabitatCanvas(){
 }
 function link(query=''){return '/'+query+'#key='+encodeURIComponent(key);}
 by('embedded-dashboard').href=link();
+by('embedded-buildings').href=link('?buildings=1');
 async function control(Action,extra={}){
  const res=await fetch('/local',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({Action,...extra})});
  const r=await res.json();if(r.Error)throw Error(r.Error);return r.Data;
@@ -64,23 +65,6 @@ function choice(id,rows){
  if(el.options.length===rows.length&&rows.every(([id,label],i)=>el.options[i].value===id&&el.options[i].textContent===label))return;
  el.replaceChildren(...rows.map(([id,label])=>new Option(label,id)));
  if(rows.some(([id])=>id===before))el.value=before;
-}
-function sign(text,x,y,limit=177,boxes=null){
- const available=Math.min(limit,viewWidth-8)-10;
- let label=text;
- if(ctx.measureText(label).width>available){
-  const letters=Array.from(text);
-  do{letters.pop();label=letters.join('')+'…';}while(letters.length&&ctx.measureText(label).width>available);
- }
- const w=ctx.measureText(label).width+10,l=Math.min(viewWidth-w-4,Math.max(4,x-w/2));
- if(boxes)for(let attempt=0;attempt<5&&boxes.some(b=>l<b.right&&l+w>b.left&&y<b.bottom&&y+16>b.top);attempt++)y=Math.max(2,Math.min(viewHeight-17,y+(attempt===3?-51:17)));
- const dark=document.documentElement.dataset.theme==='dark';
- ctx.fillStyle=low||!dark?'#eff7ed':'#1e322b';
- if(graphicsMode!=='classic'&&!low&&ctx.roundRect){
-  ctx.beginPath();ctx.roundRect(l,y,w,16,6);ctx.fill();
- }else ctx.fillRect(l,y,w,14);
- ctx.fillStyle=low||!dark?'#284339':'#e4f0e9';ctx.fillText(label,l+5,y+11);
- return {left:l,right:l+w,top:y,bottom:y+16};
 }
 let backdrop, backdropTheme;
 function illustratedLandscape(dark){
@@ -125,8 +109,7 @@ function paint(move){
   if(t.Building){
    const img=asset('/building.png?'+new URLSearchParams({kind:t.Kind,variant:t.Building.Variant,tier:t.Building.Tier}));
    if(!drawIllustratedWorld(ctx,t,x,y,()=>paint(false))&&img)ctx.drawImage(img,x-27,y-47,54,54);
-   const title=name(t),label=sign(title,x,y+6,viewWidth*.62,labels);
-   labels.push(label);
+   const title=name(t),label=paintCaption(ctx,title,x,y+9,viewWidth,viewHeight,labels,{limit:230,low});
    hits.push({id:t.ID,building:true,x,y:y-10,r:28,title,label});
   }else{
    if(drawIllustratedWorld(ctx,t,x,y,()=>paint(false)))continue;
@@ -165,8 +148,11 @@ function paint(move){
    const item=f.Scene.Carry,x=current.x+21*face,y=current.y-10;
    if(!pixelArt(ctx,item,x,y,16))drawIllustratedWorld(ctx,{...item,State:'available'},x,y,()=>paint(false));
   }
-  sign(f.Name+(f.Guest?' · '+tr('visiting'):''),current.x,current.y+9);
-  if(!low&&f.Scene?.Speech&&Date.now()/1000-f.Scene.SpokenAt<7)sign(f.Scene.Speech,current.x,Math.max(3,current.y-53));
+  const elapsed=Date.now()/1000-f.Scene?.SpokenAt;
+  if(!low&&f.SpeechMode!=='disabled'&&f.Scene?.Speech&&elapsed>=0&&elapsed<Math.min(28,Math.max(5,3+Array.from(f.Scene.Speech).length/15))){
+   paintCaption(ctx,f.Scene.Speech,current.x,current.y-40,viewWidth,viewHeight,labels,{speech:true,elapsed});
+  }
+  paintCaption(ctx,f.Name+(f.Guest?' · '+tr('visiting'):''),current.x,current.y+9,viewWidth,viewHeight,labels,{limit:150,low});
   hits.push({id:f.ID,x:current.x,y:current.y-12,r:28});
  }
 }

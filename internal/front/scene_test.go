@@ -2,6 +2,7 @@ package front
 
 import (
 	"collar.pet/familiar/internal/familiar"
+	"image"
 	"math"
 	"strings"
 	"testing"
@@ -176,5 +177,21 @@ func TestVisitorRendezvousKeepsVisibleContact(t *testing.T) {
 	}
 	if distance(a.Pos, b.Pos) < 48 || distance(a.Pos, b.Pos) > 80 || !hitSafe(a, w) || !hitSafe(b, w) || a.Pose != "playing" || b.Pose != "playing" {
 		t.Fatal(a, b)
+	}
+}
+
+func TestCaptionPlacementStaysVisibleWithoutOverlap(t *testing.T) {
+	bounds := image.Rect(-640, 0, 0, 480)
+	want := image.Rect(-100, 449, 130, 472)
+	first, ok := placeCaption(bounds, want, nil)
+	if !ok || !first.In(bounds) {
+		t.Fatal(first)
+	}
+	second, ok := placeCaption(bounds, want, []image.Rectangle{first})
+	if !ok || !second.In(bounds) || second.Overlaps(first) {
+		t.Fatal(first, second)
+	}
+	if _, ok := placeCaption(bounds, want, []image.Rectangle{bounds}); ok {
+		t.Fatal("caption should be skipped when no position fits")
 	}
 }

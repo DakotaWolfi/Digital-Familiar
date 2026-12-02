@@ -26,11 +26,11 @@ function inventoryIcon(t,extent=48){
  }
  return cv;
 }
-function inventoryRows(){
- const lookup=new Map(itemsInside().map(t=>[t.ID,t]));
+function inventoryRows(items=itemsInside()){
+ const lookup=new Map(items.map(t=>[t.ID,t]));
  const grouped=new Set();
  const rows=[];
- for(const stack of currentHouse?.Stacks||[]){
+ for(const stack of currentHouse?.InventoryGroups||[]){
   const ids=stack.IDs.filter(id=>lookup.has(id));
   if(!ids.length)continue;
   ids.forEach(id=>grouped.add(id));
@@ -39,8 +39,8 @@ function inventoryRows(){
  const decorations=new Map();
  for(const item of lookup.values()){
   if(grouped.has(item.ID))continue;
-  if(item.Kind==='decoration'&&!item.Locked&&!item.Hidden&&!item.Actor&&!item.ReservedFor){
-   const key=JSON.stringify([item.Name,item.Owner,item.State]);
+  if(item.Kind==='decoration'&&!item.Gift&&!item.Locked&&!item.Hidden&&!item.Actor&&!item.ReservedFor&&!item.SupplyFor&&!item.Favourite){
+   const key=JSON.stringify([item.Name,item.State,item.Durability,item.Improvement||null]);
    if(decorations.has(key)){decorations.get(key).ids.push(item.ID);continue;}
    const group={item,ids:[item.ID]};
    decorations.set(key,group);
@@ -51,30 +51,67 @@ function inventoryRows(){
  }
  return rows;
 }
+const isStorageFurniture=t=>!!currentHouse?.Containers?.[t?.ID];
+const ownerOf=t=>t.OwnerLabel||tr(t.Owner?'Owner away':'Unowned');
+const itemPlace=t=>tr(roomNames[fallbackRoom(t)]);
+const sourceOf=t=>tr(t.ResourceOrigin||t.PixelSource||(t.Discovered?'World discovery':t.CraftedBy?'Workshop':'Placed in the world'));
+const conditionOf=t=>t.Improvement?.Condition??t.Durability??100;
+const reservationOf=t=>t.Actor?tr('In use')+' · '+knownResidentName(t.Actor):tr(t.ReservedFor||t.SupplyFor?'Reserved for a project':'None');
+function storageScope(){
+ const id=$('inventory-container').value;
+ return itemsInside().filter(t=>!id||id==='room'&&!t.Interior?.Container||t.Interior?.Container===id);
+}
+function setupStorageScope(){
+ const boxes=itemsInside().filter(isStorageFurniture);
+ chooseOptions($('inventory-container'),[['','Entire building'],['room','Outside containers'],...boxes.map(t=>[t.ID,tr(t.Name)+' · '+itemPlace(t)])]);
+}
+function openStorage(id){
+ $('inventory-container').value=id;
+ $('inventory-category').value='';
+ $('inventory-filter').value='';
+ paintInventory();
+ $('inventory-container').focus();
+ $('inventory-title').scrollIntoView({block:'start'});
+}
+let inventoryRender='';
 function paintInventory(){
  if(!currentHouse)return;
  const category=$('inventory-category').value, filter=$('inventory-filter').value.trim().toLocaleLowerCase(), sort=$('inventory-sort').value;
- const rows=inventoryRows().filter(({item})=>(!category||inventoryCategory(item)===category)&&
-  (!filter||[item.Name,item.Kind,item.OwnerLabel,item.State].some(s=>tr(s||'').toLocaleLowerCase().includes(filter))));
+ const scope=storageScope(),lookup=new Map(scope.map(t=>[t.ID,t])),groups=inventoryRows(scope);
+ const box=currentHouse.Containers?.[$('inventory-container').value];
+ $('inventory-breakdown').textContent=tr('Items')+' '+scope.length+' · '+tr('Inventory groups')+' '+groups.length+(box?' · '+tr('Container slots')+' '+box.Stored+' / '+box.Capacity:'');
+ const rows=groups.filter(({item,ids})=>(!category||inventoryCategory(item)===category)&&
+  (!filter||ids.some(id=>{const t=lookup.get(id);return [t.Name,t.Kind,t.OwnerLabel,t.State,itemPlace(t),sourceOf(t)].some(s=>tr(s||'').toLocaleLowerCase().includes(filter))})));
  rows.sort((a,b)=>{
   const byName=tr(a.item.Name).localeCompare(tr(b.item.Name),uiLanguage);
   if(sort==='quantity')return b.ids.length-a.ids.length||byName;
   if(sort==='recent')return (b.item.Touched||b.item.Created)-(a.item.Touched||a.item.Created)||byName;
-  if(sort==='condition')return (a.item.Improvement?.Condition??100)-(b.item.Improvement?.Condition??100)||byName;
+  if(sort==='condition')return conditionOf(a.item)-conditionOf(b.item)||byName;
   return byName;
  });
  const list=$('inventory-results');
  list.dataset.view=$('inventory-view').value;
+ const signature=JSON.stringify([uiLanguage,graphicsMode,rows.map(({item,ids})=>[
+  item.ID,item.Kind,item.State,item.Name,item.Pixels,item.PixelSize,item.Texture,item.Building,item.OwnerLabel,item.Gift,item.ResourceRarity,conditionOf(item),
+  ids.map(id=>[id,lookup.get(id).Owner])
+ ])]);
+ if(signature===inventoryRender)return;
+ inventoryRender=signature;
  const active=document.activeElement?.dataset.inventoryId;
  list.replaceChildren(...rows.map(({item,ids})=>{
   const card=node('button',undefined,'inventory-card');card.type='button';card.dataset.inventoryId=item.ID;
   card.setAttribute('aria-pressed',String(ids.includes(lastInspection)));
+  const owners=new Set(ids.map(id=>lookup.get(id).Owner));
+  const subtitle=[ids.length>1&&owners.size>1?tr('Multiple owners'):ownerOf(item),
+   item.Gift?tr('Gift'):undefined,item.ResourceRarity&&item.ResourceRarity!=='common'?tr(item.ResourceRarity):undefined,
+   conditionOf(item)<100?tr('Condition')+' '+conditionOf(item)+'%':undefined].filter(Boolean).join(' · ');
   card.append(inventoryIcon(item),node('span',tr(item.Name),'inventory-name'),
-   node('small',tr(inventoryCategory(item))+' · '+tr(item.State),'inventory-kind'));
+   node('small',tr(inventoryCategory(item))+' · '+subtitle,'inventory-kind'));
   if(ids.length>1)card.append(node('b','×'+ids.length,'inventory-quantity'));
   card.onclick=()=>{
    showHouseItem(item.ID);
-   $('inspection-title').scrollIntoView({block:'nearest'});
+   $('inventory-members').open=ids.length>1;
+   $('inspection-title').focus();
   };
   return card;
  }));
@@ -82,27 +119,64 @@ function paintInventory(){
  const next=[...list.children].find(el=>el.dataset.inventoryId===active);
  next?.focus({preventScroll:true});
 }
-for(const id of ['inventory-category','inventory-sort','inventory-view'])$(id).onchange=paintInventory;
+for(const id of ['inventory-category','inventory-container','inventory-sort','inventory-view'])$(id).onchange=()=>{
+ paintInventory();
+ if(currentHouse)showHouseItem(lastInspection);
+};
 $('inventory-filter').oninput=paintInventory;
 
 function paintStackControls(item){
- const rows=inventoryRows();
- const row=rows.find(v=>v.ids.includes(item?.ID));
- const active=(currentHouse?.Stacks||[]).some(s=>s.IDs.includes(item?.ID));
- $('stack-controls').hidden=!row||!active;
- if(!row||!active)return;
- const items=itemsInside();
- chooseOptions($('stack-member'),row.ids.map((id,i)=>[id,(i+1)+' · '+(items.find(t=>t.ID===id)?.FoundBy||id.slice(0,8))]));
+ const scope=storageScope();
+ const row=inventoryRows(scope).find(v=>v.ids.includes(item?.ID))||inventoryRows().find(v=>v.ids.includes(item?.ID));
+ const memberPanel=$('inventory-members');
+ memberPanel.hidden=!row||row.ids.length<2;
+ const stacks=currentHouse?.Stacks||[];
+ const active=stacks.find(s=>s.IDs.includes(item?.ID));
+ const counts=row?stacks.filter(s=>s.IDs.some(id=>row.ids.includes(id))).length:0;
+ if(row&&!memberPanel.hidden&&memberPanel.open){
+  const items=new Map(itemsInside().map(t=>[t.ID,t]));
+  const focused=document.activeElement?.dataset.member;
+  $('member-list').replaceChildren(...row.ids.map(id=>{
+   const t=items.get(id),container=items.get(t.Interior?.Container);
+   const detail=node('li'),button=node('button',tr(t.Name)+' · '+ownerOf(t)+' · '+id.slice(0,8));
+   button.type='button';button.title=id;button.dataset.member=id;
+   button.setAttribute('aria-pressed',String(id===item.ID));
+   button.onclick=()=>{showHouseItem(id);[...$('member-list').querySelectorAll('button')].find(b=>b.dataset.member===id)?.focus({preventScroll:true});};
+   detail.append(button,node('small',[tr('Quantity')+' 1',tr('Condition')+' '+conditionOf(t)+'%',sourceOf(t),tr(t.ResourceRarity||'common'),
+    tr(t.Shared?'Shared':'Private'),reservationOf(t),container?tr(container.Name):itemPlace(t)].join(' · ')));
+   return detail;
+  }));
+  if(focused)[...$('member-list').querySelectorAll('button')].find(b=>b.dataset.member===focused)?.focus({preventScroll:true});
+ }
+ if(row&&!memberPanel.hidden)$('member-summary').textContent=tr('Stack members')+' · '+row.ids.length;
+ $('stack-controls').hidden=!active;
+ if(!active)return;
+ const items=new Map(itemsInside().map(t=>[t.ID,t]));
+ $('stack-info').textContent=tr('Physical material stacks in this group')+' '+counts+' · '+tr('Selected stack units')+' '+active.IDs.length+' / 12'+(active.Editable?'':' · '+tr('In use or reserved'));
+ chooseOptions($('stack-member'),active.IDs.map((id,i)=>[id,(i+1)+' · '+ownerOf(items.get(id)||item)+' · '+id.slice(0,8)]));
  $('stack-member').value=item.ID;
- $('stack-quantity').max=Math.max(1,row.ids.length-1);
- $('stack-split').disabled=row.ids.length<2;
- const targets=(currentHouse.Stacks||[]).filter(s=>!s.IDs.includes(item.ID)&&s.Kind===item.Kind&&s.IDs.length+row.ids.length<=12);
+ const quantity=$('stack-quantity');
+ quantity.max=Math.max(1,active.IDs.length-1);
+ if(Number(quantity.value)>Number(quantity.max))quantity.value=quantity.max;
+ const box=currentHouse.Containers?.[item.Interior?.Container],space=currentHouse.Space;
+ $('stack-split').disabled=!active.Editable||active.IDs.length<2||space.Stored>=space.Storage||!!box&&box.Stored>=box.Capacity;
+ const targets=stacks.filter(s=>s!==active&&s.Editable&&s.MergeClass===active.MergeClass&&s.IDs.length+active.IDs.length<=12);
  chooseOptions($('stack-target'),targets.map(s=>[s.IDs[0],tr(item.Name)+' · ×'+s.IDs.length+' · '+s.IDs[0].slice(0,8)]));
- $('stack-merge').disabled=!targets.length;
+ $('stack-merge').disabled=!active.Editable||!targets.length;
 }
+$('inventory-members').ontoggle=()=>{
+ if($('inventory-members').open&&currentHouse)paintStackControls(selectedItem());
+};
 $('stack-member').onchange=()=>showHouseItem($('stack-member').value);
-wire('stack-split',()=>houseAction('house-stack-split',{Target:lastInspection,X:Number($('stack-quantity').value)}));
-wire('stack-merge',()=>houseAction('house-stack-merge',{Target:lastInspection,Text:$('stack-target').value}));
+for(const [id,payload] of [['stack-split',()=>({X:Number($('stack-quantity').value)})],['stack-merge',()=>({Text:$('stack-target').value})]]){
+ $(id).onclick=async()=>{
+  $(id).disabled=true;
+  $('notice').textContent='';
+  try{await houseAction('house-'+id,{Target:lastInspection,...payload()})}
+  catch(error){$('notice').textContent=tr(error.message)}
+  finally{paintStackControls(selectedItem())}
+ };
+}
 
 function openArtwork(title,fragments){
  $('artwork-title').textContent=title;

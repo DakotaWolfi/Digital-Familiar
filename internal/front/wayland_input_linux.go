@@ -338,12 +338,51 @@ func (p *overlayImage) label(x, y int, text string) {
 	p.rects = append(p.rects, b)
 }
 func (p *overlayImage) buildingLabel(center, y int, title string) {
+	p.caption(center, y, title, false)
+}
+
+func (p *overlayImage) caption(center, y int, title string, speech bool) {
 	runes := []rune(title)
-	budget := max(4, (min(p.width, 360)-8)/5)
-	if len(runes) > budget {
-		title = string(runes[:budget-3]) + "..."
+	budget := max(4, (min(p.width, 245)-12)/6)
+	measure := func(s string) int { return len([]rune(s)) }
+	var lines []string
+	if speech {
+		lines = wrapText(title, budget, measure)
+		if len(lines) > 3 {
+			lines = append(lines[:2], clampText(lines[2]+"...", budget))
+		}
+	} else {
+		if len(runes) > budget {
+			title = string(runes[:budget-3]) + "..."
+		}
+		lines = []string{title}
 	}
-	p.label(center-(8+5*len([]rune(title)))/2, y, title)
+	if len(lines) == 0 {
+		return
+	}
+	w, h := 12, 8+12*len(lines)
+	for _, line := range lines {
+		w = max(w, 12+6*measure(line))
+	}
+	if speech {
+		y -= h
+	}
+	start := image.Pt(center-w/2, y)
+	box, ok := placeCaption(image.Rect(0, 0, p.width, p.height).Inset(2), image.Rect(0, 0, w, h).Add(start), p.captions)
+	if !ok {
+		return
+	}
+	back, ink, rim := inkBack, inkText, rgb(0x819f90)
+	if p.light {
+		back, ink, rim = rgb(0xf3f8ee), rgb(0x263e33), rgb(0x6d8b7b)
+	}
+	p.fill(box, rim)
+	p.fill(box.Inset(1), back)
+	for i, line := range lines {
+		walkLetterPixels(box.Min.X+6, box.Min.Y+6+i*12, line, func(x, y int) { p.fill(image.Rect(x, y, x+1, y+1), ink) }, 1)
+	}
+	p.captions = append(p.captions, box)
+	p.rects = append(p.rects, box)
 }
 
 func (o *overlay) drawMenu(p *overlayImage) {

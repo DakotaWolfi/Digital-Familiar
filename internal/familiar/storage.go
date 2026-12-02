@@ -11,8 +11,14 @@ const (
 )
 
 type MaterialStack struct {
-	IDs  []string
-	Kind string
+	IDs        []string
+	Kind       string
+	MergeClass int  `json:",omitempty"`
+	Editable   bool `json:",omitempty"`
+}
+
+type ContainerSpace struct {
+	Items, Stored, Capacity int
 }
 
 type HouseSpace struct {
@@ -39,34 +45,77 @@ var furnitureInfo = map[string]FurnitureInfo{
 }
 
 func stackable(t Toy) bool {
-	return t.ID != "" && !t.Gift && t.State == "stored" && t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" &&
-		!t.Locked && !t.Hidden && !t.Favourite && t.Improvement == nil && t.PixelSize == 0 &&
-		(t.Kind == "wood" || t.Kind == "stone" || t.Kind == "metal" || t.Kind == "cloth" || specialResource(t.Kind))
+	return t.ID != "" && stackingRestriction(t) == ""
+}
+
+func stackingRestriction(t Toy) string {
+	switch {
+	case t.Gift:
+		return "Gift kept individually"
+	case t.Kind == "pixel" || t.PixelSize != 0:
+		return "Image fragment kept individually"
+	case t.Locked || t.Hidden || t.Favourite:
+		return "Protected possession"
+	case t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "":
+		return "In use or reserved"
+	case t.State != "stored":
+		return "Only stored materials can stack"
+	case t.Improvement != nil || len(t.Condition) != 0:
+		return "Exceptional possession"
+	case !contains([]string{"wood", "stone", "metal", "cloth", "crystal"}, t.Kind) && !specialResource(t.Kind):
+		return "Individual possession"
+	}
+	return ""
+}
+
+type materialGroup struct {
+	kind, name, material, rarity, batch string
+	durability                          int
+}
+
+func materialGroupFor(t Toy) materialGroup {
+	t = t.normal("")
+	rarity := t.ResourceRarity
+	if rarity == "common" {
+		rarity = ""
+	}
+	return materialGroup{t.Kind, t.Name, t.Material, rarity, t.Stack, t.Durability}
 }
 
 type stackKey struct {
-	kind, name, owner, house, material, origin, rarity, batch, container string
-	durability                                                           int
-	shared, manual                                                       bool
+	materialGroup
+	house, container, depotOwner string
+	depotShared                  bool
 }
 
 func materialKey(t Toy) stackKey {
-	t = t.normal("")
-	k := stackKey{kind: t.Kind, name: t.Name, owner: t.Owner, house: t.House, material: t.Material, origin: t.ResourceOrigin,
-		rarity: t.ResourceRarity, batch: t.Stack, durability: t.Durability, shared: t.Shared}
+	k := stackKey{materialGroup: materialGroupFor(t), house: t.House}
 	if t.Interior != nil {
-		k.container, k.manual = t.Interior.Container, t.Interior.Manual
+		k.container = t.Interior.Container
+	}
+	if t.House == "" {
+		k.depotOwner, k.depotShared = t.Owner, t.Owner == "" || t.Shared
 	}
 	return k
 }
 
-// Each item remains a first-class record. A stack is a bounded group of
-// interchangeable records in the same custody and storage location.
+// A stack counts space. Ownership, access and reservations belong to individual
+// objects, and a stack never grants a right to use another member.
 func materialStacks(items []Toy) []MaterialStack {
+	return groupMaterials(items, materialKey, materialStackLimit)
+}
+
+func inventoryGroups(items []Toy) []MaterialStack {
+	return groupMaterials(items, func(t Toy) stackKey {
+		return stackKey{materialGroup: materialGroupFor(t)}
+	}, max(1, len(items)))
+}
+
+func groupMaterials(items []Toy, key func(Toy) stackKey, limit int) []MaterialStack {
 	groups := map[stackKey][]string{}
 	for _, t := range items {
 		if stackable(t) {
-			k := materialKey(t)
+			k := key(t)
 			groups[k] = append(groups[k], t.ID)
 		}
 	}
@@ -74,7 +123,7 @@ func materialStacks(items []Toy) []MaterialStack {
 	for k, ids := range groups {
 		sort.Strings(ids)
 		for len(ids) > 0 {
-			n := min(materialStackLimit, len(ids))
+			n := min(limit, len(ids))
 			out = append(out, MaterialStack{IDs: ids[:n:n], Kind: k.kind})
 			ids = ids[n:]
 		}
@@ -89,7 +138,7 @@ func houseItems(d *Durable, pid, exclude string) []Toy {
 		if t.ID == exclude {
 			continue
 		}
-		if w := d.Work[t.Actor]; t.Actor != "" && w.Object == t.ID && w.ReturnState == "stored" && w.ReturnHouse == pid {
+		if loanedFrom(d, t, pid) {
 			t.House, t.State = pid, "stored"
 			t.Actor = ""
 			items = append(items, t)
@@ -98,6 +147,49 @@ func houseItems(d *Durable, pid, exclude string) []Toy {
 		}
 	}
 	return items
+}
+
+func loanedFrom(d *Durable, t Toy, house string) bool {
+	w := d.Work[t.Actor]
+	return t.Actor != "" && w.Object == t.ID && w.ReturnState == "stored" && w.ReturnHouse == house
+}
+
+func stackAvailable(d *Durable, house string, s MaterialStack) bool {
+	for _, id := range s.IDs {
+		t := d.Objects[id]
+		if !stackable(t) || t.House != house {
+			return false
+		}
+	}
+	return true
+}
+
+func inspectStorage(d *Durable, items []Toy, house string) ([]MaterialStack, map[string]ContainerSpace) {
+	stacks := materialStacks(items)
+	classes := map[stackKey]int{}
+	for i := range stacks {
+		s := &stacks[i]
+		key := materialKey(d.Objects[s.IDs[0]])
+		key.batch = ""
+		if classes[key] == 0 {
+			classes[key] = len(classes) + 1
+		}
+		s.MergeClass, s.Editable = classes[key], stackAvailable(d, house, *s)
+	}
+	grouped := map[string][]Toy{}
+	for _, t := range items {
+		if t.Interior != nil && t.Interior.Container != "" {
+			grouped[t.Interior.Container] = append(grouped[t.Interior.Container], t)
+		}
+	}
+	containers := map[string]ContainerSpace{}
+	for _, t := range items {
+		if t.State == "installed" && interiorContainer(t) {
+			contents := grouped[t.ID]
+			containers[t.ID] = ContainerSpace{len(contents), storageSlots(contents), furnishedStorage(t)}
+		}
+	}
+	return stacks, containers
 }
 
 func storageSlots(items []Toy) int {
@@ -247,19 +339,20 @@ func changeMaterialStack(d *Durable, p Project, id string, c Command) error {
 	}
 	// Slot accounting includes the reserved home slot of a borrowed item.
 	// Stack editing must only touch items that are actually in storage.
-	for _, group := range []MaterialStack{source, target} {
-		for _, member := range group.IDs {
-			t := d.Objects[member]
-			if !stackable(t) || t.House != p.ID {
-				return errors.New("finish moving reserved materials before editing this stack")
-			}
-		}
+	if !stackAvailable(d, p.ID, source) || !stackAvailable(d, p.ID, target) {
+		return errors.New("finish moving reserved materials before editing this stack")
 	}
 	batch := newMaterialBatch()
 	var ids []string
 	if c.Value == "house-stack-split" {
 		if c.X < 1 || c.X >= len(source.IDs) || sFull(d, p) {
 			return errors.New("choose a smaller quantity and leave one storage slot free")
+		}
+		if at := d.Objects[id].Interior; at != nil && at.Container != "" {
+			box := d.Objects[at.Container]
+			if storageSlots(containerItems(d, box, "")) >= furnishedStorage(box) {
+				return errors.New("leave one storage slot free in this container")
+			}
 		}
 		ids = source.IDs[:c.X]
 		// Isolate both halves from any other default batch of this material.

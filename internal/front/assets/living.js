@@ -194,33 +194,5 @@ wire('pausehost',async()=>{const r=await call('evacuate',{Value:'persist'});show
 setInterval(async()=>{if(!focus||!inspected||pointMode||document.hidden||document.activeElement?.matches('input, select, textarea'))return;try{const v=await call('inspect',{ID:focus});inspected=v;showVitals(v,{Host:v.Residence})}catch{}},4500);
 
 function habitatSpeech(c,text,center,anchor,w,h,elapsed,boxes){
- c.save();c.font='13px system-ui';
- const lines=[], maxWidth=Math.min(230,w-18);
- for(const paragraph of text.split('\n')){
-  let line='';
-  for(const word of paragraph.trim().split(/\s+/u)){
-   const joined=line?line+' '+word:word;
-   if(c.measureText(joined).width<=maxWidth-16){line=joined;continue;}
-   if(line)lines.push(line);
-   line='';
-   for(const char of word){if(c.measureText(line+char).width>maxWidth-16){lines.push(line);line='';}line+=char;}
-  }
-  if(line)lines.push(line);
- }
- if(lines.length>4)lines.splice(3,lines.length,'…');
- const width=Math.min(maxWidth,Math.max(24,...lines.map(s=>c.measureText(s).width+16)));
- const height=lines.length*16+12,x=Math.max(4,Math.min(w-width-4,center-width/2));
- let y=Math.max(4,Math.min(h-height-4,anchor-height+Math.max(0,1-elapsed*4)*6));
- for(const b of boxes)if(x<b.x+b.width&&x+width>b.x&&y<b.y+b.height&&y+height>b.y)y=Math.max(4,b.y-height-3);
- boxes.push({x,y,width,height});
- const dark=document.documentElement.dataset.theme==='dark';
- c.globalAlpha=Math.min(1,.5+elapsed*2);c.fillStyle=dark?'#1e322b':'#edf7ea';
- if(graphicsMode!=='classic'&&c.roundRect){
-  c.strokeStyle=dark?'#8aa99e':'#688376';c.lineWidth=1;c.beginPath();c.roundRect(x,y,width,height,9);c.fill();c.stroke();
-  const tip=Math.max(x+12,Math.min(x+width-12,center));
-  c.beginPath();c.moveTo(tip-4,y+height-.5);c.lineTo(tip,y+height+6);c.lineTo(tip+4,y+height-.5);c.fill();
- }else c.fillRect(x,y,width,height);
- c.fillStyle=dark?'#e4f0e9':'#2f463d';
- lines.forEach((s,i)=>c.fillText(s,x+8,y+17+i*16,width-16));
- c.restore();
+ paintCaption(c,text,center,anchor,w,h,boxes,{speech:true,elapsed});
 }

@@ -46,14 +46,24 @@ func placementFor(t Toy) *InteriorPlacement {
 	return nil
 }
 func interiorContainer(t Toy) bool { return contains([]string{"chest", "shelf"}, t.Kind) }
-func containerRoom(d *Durable, container, item Toy) bool {
-	items := []Toy{item}
+func containerItems(d *Durable, container Toy, exclude string) []Toy {
+	var items []Toy
 	for _, existing := range contentsOf(d, container.ID) {
-		if existing.ID != item.ID {
+		if existing.ID == exclude {
+			continue
+		}
+		if loanedFrom(d, existing, container.House) {
+			existing.House, existing.State, existing.Actor = container.House, "stored", ""
+		}
+		if existing.House == container.House {
 			items = append(items, existing)
 		}
 	}
-	return storageSlots(items) <= furnishedStorage(container)
+	return items
+}
+
+func containerRoom(d *Durable, container, item Toy) bool {
+	return storageSlots(append(containerItems(d, container, item.ID), item)) <= furnishedStorage(container)
 }
 
 func matchingContainer(d *Durable, p Project, t Toy, room string) *InteriorPlacement {
@@ -71,7 +81,6 @@ func matchingContainer(d *Durable, p Project, t Toy, room string) *InteriorPlace
 			continue
 		}
 		put := t
-		put.Stack = ""
 		put.Interior = &InteriorPlacement{Room: room, X: at.X, Y: at.Y, Container: box.ID}
 		if fitsStoragePlacement(d, p, put) && containerRoom(d, box, put) {
 			location = put.Interior
@@ -260,7 +269,7 @@ func organiseHouse(d *Durable, f *Familiar, l *Life) bool {
 	}
 	for _, id := range ids {
 		t := d.Objects[id]
-		if stackable(t) && (t.Stack == "" || !character(*f, "tidy", "organised", "ordentlich") && !sFull(d, p)) && matchingContainer(d, p, t, roomFor(t)) == nil {
+		if stackable(t) && matchingContainer(d, p, t, roomFor(t)) == nil {
 			continue
 		}
 		if beginWork(d, f, l, t, p.ID, "organise") == nil {
@@ -294,7 +303,6 @@ func finishOrganisation(d *Durable, f *Familiar, l *Life, p Project, t Toy, w Wo
 	if location := matchingContainer(d, p, t, room); location != nil {
 		t.Interior = location
 	}
-	t.Stack = ""
 	if t.Interior.Container == "" && (t.Kind != "led" || !specialisedLighting(d, p, *f)) && furnitureInfo[t.Kind].Purpose != "" && canInstall(d, p, t, room) == nil {
 		t.State = "installed"
 	}

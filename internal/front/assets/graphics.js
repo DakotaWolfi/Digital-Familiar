@@ -8,7 +8,7 @@ const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
 let graphicsMode='classic',graphicsReduced=false;
 function reducedMotion(){return graphicsReduced||motionPreference.matches;}
 const graphicalAssets=new Map();
-const artworkRevision=2;
+const artworkRevision=3;
 
 function applyGraphics(mode,reduced){
  const next=['eco','full'].includes(mode)?mode:'classic';
@@ -125,4 +125,76 @@ function artworkCadence(fps){
  if(graphicsMode==='eco')return Math.min(fps,8);
  if(graphicsMode==='full')return Math.min(fps,24);
  return fps;
+}
+
+// Captions are drawn after the artwork. Use bounded placement so clustered
+// buildings don't paint over each other's names or over a speech bubble.
+function captionText(c,text,width){
+ if(c.measureText(text).width<=width)return text;
+ const chars=Array.from(text);
+ let low=0,high=chars.length;
+ while(low<high){
+  const n=Math.ceil((low+high)/2);
+  if(c.measureText(chars.slice(0,n).join('')+'…').width<=width)low=n;else high=n-1;
+ }
+ return chars.slice(0,low).join('')+'…';
+}
+function captionLines(c,text,width,maxLines){
+ if(maxLines===1)return [captionText(c,text,width)];
+ const lines=[];
+ for(const paragraph of text.split('\n')){
+  let line='';
+  for(const word of paragraph.trim().split(/\s+/u)){
+   const combined=line?line+' '+word:word;
+   if(c.measureText(combined).width<=width){line=combined;continue;}
+   if(line)lines.push(line);
+   line='';
+   for(const char of word){
+    if(c.measureText(line+char).width>width&&line){lines.push(line);line='';}
+    line+=char;
+   }
+  }
+  if(line)lines.push(line);
+ }
+ return lines.length>maxLines?[...lines.slice(0,maxLines-1),captionText(c,lines[maxLines-1]+'…',width)]:lines;
+}
+function captionPlacement(center,top,width,height,w,h,boxes){
+ if(width>w-6||height>h-6)return null;
+ const x=Math.max(3,Math.min(w-width-3,center-width/2));
+ const offset=height+3;
+ for(const dy of [0,offset,-offset,2*offset,-2*offset,3*offset,-3*offset]){
+  const y=Math.max(3,Math.min(h-height-3,top+dy));
+  if(!boxes.some(b=>x<b.right+2&&x+width+2>b.left&&y<b.bottom+2&&y+height+2>b.top)){
+   const box={left:x,right:x+width,top:y,bottom:y+height};
+   boxes.push(box);
+   return box;
+  }
+ }
+ return null;
+}
+function paintCaption(c,text,center,top,w,h,boxes,{limit=220,speech=false,elapsed=1,low=false}={}){
+ const maxWidth=Math.min(w-8,limit);
+ if(!text||maxWidth<25||h<25)return null;
+ c.save();
+ c.font=(speech?'13':'12')+'px system-ui';
+ const lines=captionLines(c,text,maxWidth-12,speech?4:1);
+ const width=Math.min(maxWidth,Math.max(20,...lines.map(s=>c.measureText(s).width+12)));
+ const height=lines.length*16+6;
+ const box=captionPlacement(center,top-(speech?height:0),width,height,w,h,boxes);
+ if(box){
+  const {left,top}=box;
+  const dark=!low&&document.documentElement.dataset.theme==='dark';
+  c.globalAlpha=speech?Math.min(1,.6+elapsed*2):1;
+  c.fillStyle=dark?'#1e322b':'#f3f8ee';
+  c.strokeStyle=dark?'#9cb9ae':'#6d8b7b';c.lineWidth=1;
+  if(graphicsMode!=='classic'&&!low&&c.roundRect){
+   c.beginPath();c.roundRect(left,top,width,height,speech?8:5);c.fill();c.stroke();
+  }else{
+   c.fillRect(left,top,width,height);c.strokeRect(left,top,width,height);
+  }
+  c.fillStyle=dark?'#ecf6ed':'#263e33';
+  lines.forEach((s,i)=>c.fillText(s,left+6,top+15+i*16));
+ }
+ c.restore();
+ return box;
 }
