@@ -6,6 +6,7 @@ import (
 )
 
 func TestHomeImprovementDemonstration(t *testing.T) {
+	makingFriendsClock(t)
 	h := machine(t, "Fixture workshop", "desktop")
 	a, b, c := born(t, h, "Aster"), born(t, h, "Bramble"), born(t, h, "Cedar")
 	home := completeHouse(t, h, a, "den", 430, 730)
@@ -15,11 +16,17 @@ func TestHomeImprovementDemonstration(t *testing.T) {
 	furniture := supply(t, h, "cushion", 460, 720)
 	ball := supply(t, h, "ball", 500, 740)
 	wood := supply(t, h, "wood", 420, 740)
-	for _, o := range []Toy{furniture, ball, wood} {
+	spareWood := supply(t, h, "wood", 440, 740)
+	for _, o := range []Toy{furniture, ball, wood, spareWood} {
 		perform(t, h, Command{Value: "house-store", Other: home.ID, Target: o.ID})
 	}
+	perform(t, h, Command{Value: "house-item-state", Other: home.ID, Target: spareWood.ID, Name: "lock"})
 	stone := supply(t, h, "stone", 530, 750)
 	require(t, h.DB.update(func(d *Durable) error {
+		// Digging can add materials even when world discovery is disabled.
+		habitat := habitatSettings(d)
+		habitat.Digging = false
+		d.Habitat = &habitat
 		o := d.Objects[stone.ID]
 		o.Owner = b.ID
 		d.Objects[stone.ID] = o
@@ -51,6 +58,14 @@ func TestHomeImprovementDemonstration(t *testing.T) {
 	perform(t, h, Command{Value: "house-help", Other: home.ID, Target: b.ID})
 	for range 30 {
 		runWorldStep(t, h, a.ID)
+		var repaired bool
+		h.DB.view(func(d *Durable) {
+			p := d.Projects[home.ID]
+			repaired = p.Improvement == nil && condition(p).Parts["roof"] == 100
+		})
+		if repaired {
+			break
+		}
 		runWorldStep(t, h, b.ID)
 	}
 	v, e = h.houseView(home.ID)
@@ -67,9 +82,25 @@ func TestHomeImprovementDemonstration(t *testing.T) {
 	if !actors[a.ID] || !actors[b.ID] {
 		t.Fatal(v.Interior.History)
 	}
-	if len(v.Occupants) != 2 || len(v.Items) != 2 {
-		t.Fatal("repair changed occupancy or failed to use materials", v.Occupants, v.Items)
+	occupants := map[string]bool{}
+	for _, f := range v.Occupants {
+		occupants[f.ID] = true
 	}
+	if len(v.Occupants) != 2 || !occupants[a.ID] || !occupants[c.ID] {
+		t.Fatalf("roof repair changed occupants: got %v, want %s and %s", occupants, a.ID, c.ID)
+	}
+	h.DB.view(func(d *Durable) {
+		for _, material := range []Toy{wood, stone} {
+			if _, exists := d.Objects[material.ID]; exists {
+				t.Errorf("roof repair did not consume %s %s", material.Kind, material.ID)
+			}
+		}
+		for _, item := range []Toy{furniture, ball, spareWood} {
+			if got := d.Objects[item.ID]; got.House != home.ID || got.Owner != a.ID || got.State != "stored" {
+				t.Errorf("roof repair changed custody of %s %s: %+v", item.Kind, item.ID, got)
+			}
+		}
+	})
 	perform(t, h, Command{Value: "settings", Text: `{"Limit":48,"Discovery":0,"Carry":1,"Storage":16,"Autonomous":false}`})
 	for _, kind := range []string{"wood", "wood", "cloth"} {
 		o := supply(t, h, kind, 430, 730)
@@ -82,7 +113,7 @@ func TestHomeImprovementDemonstration(t *testing.T) {
 	perform(t, h, Command{Value: "house-position", Other: home.ID, Target: ball.ID, Name: "playroom", X: 460, Y: 450})
 	v, e = h.houseView(home.ID)
 	require(t, e)
-	if v.Condition.Level != 2 || v.Structure.ID != home.ID || v.Structure.Owner != a.ID || v.Interior.Storage != 20 || len(v.Items) != 2 {
+	if v.Condition.Level != 2 || v.Structure.ID != home.ID || v.Structure.Owner != a.ID || v.Interior.Storage != 20 || len(v.Items) != 3 {
 		t.Fatal(v)
 	}
 	for _, o := range v.Items {
@@ -93,6 +124,10 @@ func TestHomeImprovementDemonstration(t *testing.T) {
 			}
 		case ball.ID:
 			if o.Interior.Room != "playroom" || o.Interior.Y != 450 {
+				t.Fatal(o)
+			}
+		case spareWood.ID:
+			if !o.Locked || o.Owner != a.ID || o.State != "stored" {
 				t.Fatal(o)
 			}
 		default:

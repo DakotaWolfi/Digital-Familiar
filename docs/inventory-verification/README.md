@@ -2,6 +2,8 @@
 
 Development started from the published `v0.4.9` tag at `941aed2d310b0140d2dd4b39965771fcf4f1426a`. The report and its Windows and Android device observations are in [issue #10](https://github.com/DakotaWolfi/Digital-Familiar/issues/10).
 
+On the physical Windows household still running v0.4.9, raising the old stored-item limit from 120 to 240 restored collection. The household then reported 6 of 25 loose slots in use and 203 of 240 stored or installed objects across six structures.
+
 ## Storage and household behavior
 
 Households count material stacks and loose possessions in building storage slots. Installed furniture spends separate room and building space. Shelves and chests add storage while occupying that space, and their storage contribution depends on condition and upgrade level. If storage drops below current use, the host keeps the items and allows their retrieval. The old host-wide stored setting now applies only to objects stored outside a building.
