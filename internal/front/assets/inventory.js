@@ -36,7 +36,19 @@ function inventoryRows(){
   ids.forEach(id=>grouped.add(id));
   rows.push({item:lookup.get(ids[0]),ids});
  }
- for(const item of lookup.values())if(!grouped.has(item.ID))rows.push({item,ids:[item.ID]});
+ const decorations=new Map();
+ for(const item of lookup.values()){
+  if(grouped.has(item.ID))continue;
+  if(item.Kind==='decoration'&&!item.Locked&&!item.Hidden&&!item.Actor&&!item.ReservedFor){
+   const key=JSON.stringify([item.Name,item.Owner,item.State]);
+   if(decorations.has(key)){decorations.get(key).ids.push(item.ID);continue;}
+   const group={item,ids:[item.ID]};
+   decorations.set(key,group);
+   rows.push(group);
+   continue;
+  }
+  rows.push({item,ids:[item.ID]});
+ }
  return rows;
 }
 function paintInventory(){
@@ -99,6 +111,28 @@ function openArtwork(title,fragments){
 }
 wire('artwork-close',()=>$('artwork-dialog').close());
 wire('item-pixel',()=>{const t=selectedItem();if(t?.Pixels)openArtwork(tr(t.Name),[t]);});
+function isCommunityInterior(structure){
+ return structure.Kind.startsWith('community ')||structure.Kind==='playground';
+}
+
+function paintInteriorArtwork(h){
+ const gallery=roomNodes.get('gallery').room;
+ let display=gallery.querySelector('.interior-artwork');
+ if(!display){display=node('div',undefined,'interior-artwork');gallery.append(display);}
+ const items=new Map(itemsInside().map(t=>[t.ID,t]));
+ const works=(h.Artwork||[]).filter(a=>!isCommunityInterior(h.Structure)||a.Exhibition);
+ display.replaceChildren(...works.map(a=>{
+  const parts=a.Fragments.map(id=>items.get(id)).filter(Boolean);
+  const card=node('button',undefined,'room-artwork');
+  const tiles=node('span',undefined,'artwork-tiles');
+  tiles.append(...parts.map(t=>inventoryIcon(t,32)));
+  card.append(tiles,node('span',a.Name));
+  card.onclick=()=>openArtwork(a.Name,parts);
+  return card;
+ }));
+ display.hidden=works.length===0;
+}
+
 function paintGallery(){
  if(!currentHouse)return;
  const items=itemsInside(), art=currentHouse.Artwork||[];
@@ -136,7 +170,7 @@ function paintGallery(){
   const undo=node('button','Disassemble artwork');
   undo.onclick=()=>artworkAction('house-art-disassemble',a);
   card.append(tiles,node('strong',a.Name),node('small',knownResidentName(a.Owner)),show,rename,undo);
-  if(currentHouse.Structure.Kind.startsWith('community ')){
+  if(isCommunityInterior(currentHouse.Structure)){
    const exhibit=node('button',a.Exhibition?'End exhibition':'Exhibit artwork');
    exhibit.onclick=()=>artworkAction('house-art-exhibit',a,{Reserve:!a.Exhibition});
    card.append(exhibit);

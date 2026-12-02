@@ -36,7 +36,7 @@ def run(args):
             store_item("wood")
         for _ in range(4):
             store_item("component")
-        for kind in ("stone", "cloth", "ball", "decoration"):
+        for kind in ("stone", "cloth", "ball", "decoration", "decoration", "decoration"):
             store_item(kind)
         shelf = store_item("shelf")
         host.api("world", Value="house-install", Other=home, Target=shelf, X=550, Y=550)
@@ -81,6 +81,9 @@ def run(args):
             page.locator("#inventory-filter").fill("")
             page.locator("#inventory-category").select_option("")
             page.locator("#inventory-view").select_option("grid")
+            expect(page.locator("#inventory-results .inventory-card",has_text="Decoration")).to_have_count(1)
+            expect(page.locator("#inventory-results .inventory-card",has_text="Decoration")).to_contain_text("×3")
+            expect(page.locator("#house-items option",has_text="Decoration")).to_have_count(3)
             if args.output and width == 640:
                 inventory = page.locator("section[aria-labelledby=inventory-title]")
                 inventory.screenshot(path=args.output / "inventory-640.png", scale="css")
@@ -107,6 +110,7 @@ def run(args):
             page.locator("#artwork-name").fill("Willow windows")
             page.locator("#artwork-create").tap()
             expect(page.locator("#artwork-gallery")).to_contain_text("Willow windows")
+            expect(page.locator(".interior-artwork")).to_contain_text("Willow windows")
             if args.output and width == 390:
                 page.locator("#house-gallery").screenshot(path=args.output / "gallery-phone.png", scale="css")
             page.get_by_role("button", name="Disassemble artwork").tap()

@@ -6,11 +6,13 @@ Development started from the published `v0.4.9` tag at `941aed2d310b0140d2dd4b39
 
 Households count material stacks and loose possessions in building storage slots. Installed furniture spends separate room and building space. Shelves and chests add storage while occupying that space, and their storage contribution depends on condition and upgrade level. If storage drops below current use, the host keeps the items and allows their retrieval. The old host-wide stored setting now applies only to objects stored outside a building.
 
-A stack holds up to twelve compatible materials while retaining every item UUID. Different owners, shared status, quality, provenance classes, containers and reservations keep items apart. Gifts, furnishings, toys and pixel fragments remain individually selectable. Project recipes continue to count and consume the actual material units delivered. Ambient discoveries replenish small household reserves. Active projects have one separately bounded supply slot when the desktop is full.
+A stack holds up to twelve compatible materials while retaining every item UUID. Different owners, shared status, quality, provenance classes, containers and reservations keep items apart. Gifts, furnishings, toys and pixel fragments remain individually selectable. Matching decoration cards group for browsing, and individual records still list their condition and quality. Project recipes continue to count and consume the actual material units delivered. Ambient discoveries replenish small household reserves. Active projects have one separately bounded supply slot when the desktop is full.
 
-The gallery displays unscaled source pixels through integer nearest-neighbor rendering. An artwork keeps two to four original fragment references and preserves their source imagery and owners. Disassembly releases the references. Previously completed exterior mosaics keep their saved appearance.
+The gallery displays unscaled source pixels through integer nearest-neighbor rendering. An artwork keeps two to four original fragment references and preserves their source imagery and owners. Disassembly releases the references. Private mosaics also appear in the interior, and communal buildings display mosaics there while they are exhibited. Previously completed exterior mosaics keep their saved appearance.
 
 ## Automated checks
+
+`go test -race -count=1 ./...` passed. The dashboard, graphics, embedded-habitat and inventory Chromium smoke scripts passed.
 
 | Scenario | Coverage |
 | --- | --- |

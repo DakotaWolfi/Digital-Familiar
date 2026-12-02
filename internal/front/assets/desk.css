@@ -113,3 +113,7 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 #interior[data-edit="true"] .room-item{touch-action:none;cursor:grab}
 #inventory-capacity{margin:0;color:var(--muted)}
 .building-card .open-building{display:inline-grid;place-items:center;margin-left:10px;font:inherit;font-size:.9rem}
+.interior-artwork{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.interior-artwork[hidden]{display:none}
+.room-artwork{display:grid;justify-items:center;gap:4px;max-width:100%;min-height:44px;overflow-wrap:anywhere}
+.room-artwork .artwork-tiles{margin:0}

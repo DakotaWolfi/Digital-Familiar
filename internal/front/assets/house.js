@@ -43,6 +43,7 @@ function paintInterior(h){
  const front=h.Workshop?['workshop','storage']:h.Structure.Kind==='shelter'?['playroom','bedroom']:['bedroom','playroom'];
  for(const name of [...front,...Object.keys(roomNames).filter(n=>!front.includes(n))])rooms[name]=layoutRoom(name,h);
  for(const [id,el] of itemNodes){if(!roomItems().some(t=>t.ID===id)){el.remove();itemNodes.delete(id)}}
+ paintInteriorArtwork(h);
  const counts={},roomTotals={};
  for(const t of roomItems())if(!t.Hidden&&!t.Interior?.Container){
   const room=fallbackRoom(t);roomTotals[room]=(roomTotals[room]||0)+1;
@@ -142,7 +143,8 @@ function showHouseItem(id){
  if(!item){lastInspection='';$('item-inspection').replaceChildren();$('item-menu-open').disabled=true;return}
  lastInspection=id;$('house-items').value=id;$('item-menu-open').disabled=false;
  for(const [key,b] of itemNodes)b.setAttribute('aria-pressed',String(key===id));
- for(const card of $('inventory-results').querySelectorAll('button[data-inventory-id]'))card.setAttribute('aria-pressed',String(card.dataset.inventoryId===id||(currentHouse.Stacks||[]).some(s=>s.IDs.includes(id)&&s.IDs.includes(card.dataset.inventoryId))));
+ const group=inventoryRows().find(row=>row.ids.includes(id));
+ for(const card of $('inventory-results').querySelectorAll('button[data-inventory-id]'))card.setAttribute('aria-pressed',String(card.dataset.inventoryId===group?.item.ID));
  const purposes=Object.values(houseRecipes).filter(r=>r.Stages.some(s=>item.Kind in s.Materials)).map(r=>tr(r.Name));
  const source=item.PixelSource||(item.Discovered?'World discovery':item.CraftedBy?'Workshop':'Placed in the world');
  const description=item.Structure?'Virtual structure':item.PixelSize?'Decorative image fragment':item.Material?'Virtual crafting material':['cookie','biscuit','fruit','treat','moonberry'].includes(item.Kind)?'Virtual food':'Virtual possession';
@@ -280,7 +282,7 @@ async function loadHouse(fill=false){
  chooseOptions($('house-visitor'),localResidents.map(f=>[f.ID,f.Name]));
  visitChoices();
  chooseOptions($('house-loose'),(view.Objects||[]).filter(t=>!t.Actor&&!t.House&&t.State!=='buried').map(t=>[t.ID,t.Name]));
- chooseOptions($('house-items'),itemsInside().map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)]));
+ chooseOptions($('house-items'),itemsInside().map(t=>[t.ID,tr(t.Name)+' · '+tr(t.State)+(t.Improvement?' · '+tr('Condition')+' '+t.Improvement.Condition+'% · '+tr('Build quality')+' '+t.Improvement.Quality+'%':'')]));
  chooseOptions($('house-transfer'),(view.Projects||[]).filter(q=>q.ID!==p.ID&&houseProject(q)).map(q=>[q.ID,q.Name]));
  $('house-occupants').replaceChildren(...(h.Occupants||[]).map(f=>{
   const li=node('li',f.Name+' · '+tr(f.Activity)+' ');
