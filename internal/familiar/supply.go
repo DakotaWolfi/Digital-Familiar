@@ -5,19 +5,31 @@ import "sort"
 // Limits describe independent pools. Inventory and visitor cargo have their
 // own limits, while delivered material is bounded by the active recipe.
 type ObjectAccounting struct {
-	Total, Loose, LooseLimit, Visible, Hidden, Stored, StoredLimit                        int
-	Carried, Reserved, Staged, Buried, BuriedLimit, Structures, StructureLimit            int
-	Owned, Unowned, PersonalInventory, VisitorCargo, Escrow, Orphaned, ProjectSupplySlots int
-	ByLocation, ByKind, ByOwner, LooseByCategory, CategoryLimits                          map[string]int
-	OrphanIDs                                                                             []string
+	Total, Loose, LooseLimit, Visible, Hidden, Stored, StoredSlots, StoredLimit, Furniture, DepotStored, DepotLimit int
+	Carried, Reserved, Staged, Buried, BuriedLimit, Structures, StructureLimit                                      int
+	Owned, Unowned, PersonalInventory, VisitorCargo, Escrow, Orphaned, ProjectSupplySlots                           int
+	Reserves                                                                                                        map[string]materialReserve
+	ByLocation, ByKind, ByOwner, LooseByCategory, CategoryLimits                                                    map[string]int
+	OrphanIDs                                                                                                       []string
 }
 
 func objectAccounting(d *Durable) ObjectAccounting {
 	cfg := clutter(d)
 	v := ObjectAccounting{
-		Total: len(d.Objects), LooseLimit: looseLimit(d), StoredLimit: cfg.Stored, BuriedLimit: min(cfg.Buried, habitatSettings(d).BuriedLimit),
+		Total: len(d.Objects), LooseLimit: looseLimit(d), DepotLimit: cfg.Stored, BuriedLimit: min(cfg.Buried, habitatSettings(d).BuriedLimit),
 		Structures: len(d.Projects), StructureLimit: worldSettings(d).Limit,
 		ByLocation: map[string]int{}, ByKind: map[string]int{}, ByOwner: map[string]int{}, CategoryLimits: map[string]int{},
+	}
+	v.Reserves = householdReserve(d)
+	v.DepotStored = storageSlots(houseItems(d, "", ""))
+	v.StoredSlots, v.StoredLimit = v.DepotStored, v.DepotLimit
+	for _, p := range d.Projects {
+		if isHouse(p) {
+			space := houseSpace(d, p, "")
+			v.StoredSlots += space.Stored
+			v.StoredLimit += space.Storage
+			v.Furniture += space.Furniture
+		}
 	}
 	v.Loose, v.LooseByCategory = looseUsage(d, "")
 	for _, group := range []string{"materials", "electronics", "food", "toys", "decorations", "pixels"} {
@@ -105,6 +117,9 @@ func personalConstruction(d *Durable, fid string) string {
 }
 
 func projectMaterial(d *Durable, t Toy, fid, project string) bool {
+	if p := d.Projects[project]; p.Kind == "mosaic" && mosaicHasTile(p, t.ID) {
+		return false
+	}
 	return (t.SupplyFor == "" || t.SupplyFor == project) && eligibleHomeMaterial(d, t.normal(""), fid) && len(contentsOf(d, t.ID)) == 0
 }
 
@@ -205,7 +220,7 @@ func supplyBlock(d *Durable, missing map[string]int) string {
 		if !localSupply(d, kind) {
 			return "No local source for " + kind
 		}
-		if err := looseCapacity(d, kind, ""); err != nil && repairSpaceCandidate(d, kind) == "" && (looseLimit(d) == 0 || clutter(d).cap(objectCategory(kind)) == 0 || !projectSupplyRoom(d)) {
+		if err := looseCapacity(d, kind, ""); err != nil && (looseLimit(d) == 0 || clutter(d).cap(objectCategory(kind)) == 0 || !projectSupplyRoom(d)) {
 			return err.Error()
 		}
 	}
@@ -229,7 +244,7 @@ func projectSupplyRoom(d *Durable) bool {
 // be carried to its project. Eligible existing possessions are used first.
 func replenishProjects(d *Durable, host string) {
 	cfg := worldSettings(d)
-	if cfg.Paused || !cfg.Autonomous || cfg.Discovery == 0 || cfg.Carry == 0 || now()-d.LastSupply < int64(10+(100-cfg.Discovery)/5) {
+	if len(d.Objects) >= worldObjectLimit || cfg.Paused || !cfg.Autonomous || cfg.Discovery == 0 || cfg.Carry == 0 || now()-d.LastSupply < int64(10+(100-cfg.Discovery)/5) {
 		return
 	}
 	worldInit(d)
@@ -294,36 +309,20 @@ func replenishProjects(d *Durable, host string) {
 			if rule, special := resourceProfile(d).Rules[kind]; expeditionResource(kind) && (!special || stockAt(d, kind, rule).Available <= 0) {
 				continue
 			}
-			recycle, cache := "", false
-			if !canCreateObject(d, kind) {
-				recycle = repairSpaceCandidate(d, kind)
-				if recycle == "" {
-					if looseLimit(d) == 0 || clutter(d).cap(objectCategory(kind)) == 0 || !projectSupplyRoom(d) {
-						continue
-					}
-					cache = true
-				}
+			cache := !canCreateObject(d, kind)
+			if cache && (looseLimit(d) == 0 || clutter(d).cap(objectCategory(kind)) == 0 || !projectSupplyRoom(d)) {
+				continue
 			}
 			seed := seedOf(p.ID+kind, now()/10)
 			at := [2]int{140 + int(seed%700), 360 + int(seed/700%520)}
-			old := d.Objects[recycle]
-			if recycle != "" {
-				delete(d.Objects, recycle)
-			}
 			t := Toy{ID: id(), Kind: kind, Discovered: now(), Created: now(), X: at[0], Y: at[1], Display: p.Display}.normal(host)
 			if expeditionResource(kind) {
 				var ok bool
 				t, ok = drawResourceStock(d, kind, at, host, "")
 				if !ok {
-					if recycle != "" {
-						d.Objects[recycle] = old
-					}
 					continue
 				}
 				t.Display = p.Display
-			}
-			if recycle != "" {
-				logHouse(d, p.ID, "", "recycled", old.Name)
 			}
 			t.SupplyFor, t.SupplyCache, t.Touched = p.ID, cache, now()
 			d.Objects[t.ID] = t

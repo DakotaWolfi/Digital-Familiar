@@ -20,7 +20,7 @@ var installedRepairs = map[string]string{
 	"pillow": "cloth", "cushion": "cloth", "bed": "cloth",
 	"blanket": "cloth", "nap cushion": "cloth",
 	"led": "component", "radio": "component", "circuit": "component",
-	"sign": "component", "robot": "component", "decoration": "stone",
+	"carpet": "cloth", "sign": "component", "robot": "component", "decoration": "stone",
 }
 
 func maintainable(t Toy) bool {
@@ -50,6 +50,9 @@ func repairObjectGoal(goal string) bool {
 func repairTargetPresent(d *Durable, p Project, a *HouseImprovement) bool {
 	id, item := repairObject(a.Goal)
 	if !item {
+		id, item = strings.CutPrefix(a.Goal, "upgrade/")
+	}
+	if !item {
 		return true
 	}
 	t := d.Objects[id]
@@ -57,6 +60,9 @@ func repairTargetPresent(d *Durable, p Project, a *HouseImprovement) bool {
 }
 
 func repairLabel(d *Durable, goal string) string {
+	if id, ok := strings.CutPrefix(goal, "upgrade/"); ok {
+		return d.Objects[id].Name
+	}
 	if id, ok := repairObject(goal); ok {
 		return d.Objects[id].Name
 	}
@@ -75,11 +81,23 @@ func repairCondition(d *Durable, p Project, goal string) int {
 }
 
 func allHousePlans(d *Durable, p Project) []HousePlan {
-	plans := plansFor(p)
-	var improvements []HousePlan
+	var plans, improvements []HousePlan
+	for _, plan := range plansFor(p) {
+		t := plannedFurniture(p, plan.Name)
+		if t.Kind == "" || canInstall(d, p, t, roomFor(t)) == nil {
+			plans = append(plans, plan)
+		}
+	}
 	for _, t := range d.Objects {
-		if t.House == p.ID && maintainable(t) && installedState(t).Condition < 100 {
+		if t.House != p.ID || !maintainable(t) {
+			continue
+		}
+		item := installedState(t)
+		if item.Condition < 100 {
 			improvements = append(improvements, HousePlan{"object/" + t.ID, map[string]int{installedRepairs[t.Kind]: 1}})
+		}
+		if item.Level < 3 && t.State == "installed" {
+			improvements = append(improvements, HousePlan{"upgrade/" + t.ID, map[string]int{installedRepairs[t.Kind]: item.Level + 1}})
 		}
 	}
 	sort.Slice(improvements, func(i, j int) bool { return improvements[i].Name < improvements[j].Name })
@@ -174,23 +192,19 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 	}
 	c := condition(p)
 	inside := houseSettings(p)
-	stored, visits := 0, 0
-	for _, t := range d.Objects {
-		if t.House == p.ID && t.ReservedFor == "" {
-			stored++
-		}
-	}
+	space := houseSpace(d, p, "")
+	stored, visits := space.Stored, 0
 	for _, event := range inside.History {
 		if event.Action == "entered" && event.Actor != f.ID {
 			visits++
 		}
 	}
 	communalDemand := communal(p) && c.Level == 1 && len(d.Residents) >= 3 && now()-p.Finished >= 120
-	if c.Level < 4 && (communalDemand || stored >= max(2, inside.Storage/2) || max(visits, inside.Visits) >= c.Level*2 || hasImprovementMaterials(d, p, f.ID, levelPlans[c.Level])) {
+	if c.Level < 4 && (communalDemand || stored >= max(2, space.Storage/2) || max(visits, inside.Visits) >= c.Level*2 || hasImprovementMaterials(d, p, f.ID, levelPlans[c.Level])) {
 		return "expand"
 	}
-	for _, feature := range []string{"workshop area", "lighting", "sleeping area", "shelves"} {
-		if contains(c.Features, feature) || !storedRoom(d, p.ID) {
+	for _, feature := range []string{"workshop area", "lighting", "sleeping area", "shelves", "storage chest"} {
+		if t := plannedFurniture(p, feature); contains(c.Features, feature) || canInstall(d, p, t, roomFor(t)) != nil {
 			continue
 		}
 		switch feature {
@@ -202,8 +216,8 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 			if c.Use == 0 {
 				continue
 			}
-		case "shelves":
-			if stored < max(3, inside.Storage/3) {
+		case "shelves", "storage chest":
+			if stored < max(3, space.Storage*3/4) {
 				continue
 			}
 		}
@@ -215,34 +229,6 @@ func planHouseUpgrade(d *Durable, p Project, f Familiar) string {
 		}
 	}
 	return ""
-}
-
-func repairSpaceCandidate(d *Durable, kind string) string {
-	limits := clutter(d)
-	group := objectCategory(kind)
-	if limits.Loose == 0 || limits.cap(group) == 0 {
-		return ""
-	}
-	var oldest Toy
-	for _, t := range d.Objects {
-		if t.Discovered == 0 || t.House != "" || t.Kind == kind || t.PixelSize > 0 || len(contentsOf(d, t.ID)) != 0 || t.CraftedBy != "" || protectedObject(d, t) {
-			continue
-		}
-		if !looseRoom(d, kind, t.ID) {
-			continue
-		}
-		needed := false
-		for _, p := range d.Projects {
-			if (p.Improvement != nil && p.Improvement.Need[t.Kind] > 0) || (p.Deferred != nil && p.Deferred.Need[t.Kind] > 0) {
-				needed = true
-				break
-			}
-		}
-		if !needed && (oldest.ID == "" || lastTouched(t) < lastTouched(oldest) || lastTouched(t) == lastTouched(oldest) && t.ID < oldest.ID) {
-			oldest = t
-		}
-	}
-	return oldest.ID
 }
 
 const skillsKey = "digital-familiar/construction-skills/1"

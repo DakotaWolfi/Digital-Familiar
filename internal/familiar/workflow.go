@@ -835,6 +835,11 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 			}
 			return nil
 		})
+	case "interface-theme":
+		if !contains([]string{"system", "light", "dark"}, c.Value) {
+			return nil, errors.New("choose a valid interface theme")
+		}
+		return nil, h.DB.update(func(d *Durable) error { d.Config.Theme = c.Value; return nil })
 	case "interface-language":
 		if !contains([]string{"en", "de"}, c.Value) {
 			return nil, errors.New("choose English or German")

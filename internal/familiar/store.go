@@ -83,6 +83,11 @@ func Open(dir string) (*Store, error) {
 			return nil, e
 		}
 	}
+	if !s.data.UpdateLocked && migrateHouseStorage(&s.data) {
+		if e = s.persist(&s.data); e != nil {
+			return nil, fmt.Errorf("save house storage migration: %w", e)
+		}
+	}
 	ok = true
 	return s, nil
 }

@@ -45,11 +45,15 @@ func worldArtKind(kind string) string {
 	switch kind {
 	case "community warehouse", "community workshop", "community cafe", "community gallery", "playground",
 		"den", "nest", "corner", "shelter", "workbench", "bed", "chest", "rug", "lamp",
-		"ball", "book", "puzzle", "toy", "ornament", "component", "wood", "cloth", "metal",
+		"ball", "book", "puzzle", "toy", "ornament", "component", "wood", "cloth", "metal", "shelf", "bench", "decoration",
 		"wire", "paper", "crystal", "stone", "board", "food", "gift", "flower", "plant", "glass", "led chip":
 		return kind
 	case "cookie", "biscuit", "fruit", "food bowl", "moonberry", "treat":
 		return "food"
+	case "carpet":
+		return "rug"
+	case "led":
+		return "lamp"
 	case "cushion", "pillow", "nap cushion", "blanket":
 		return "bed"
 	default:
@@ -145,7 +149,29 @@ func (d *drawing) drawWorldArt(k objectArtKey) {
 		d.path(pt(23, 76), gold, pt(41, 100), pt(87, 98), pt(99, 76), pt(78, 93), pt(44, 92), pt(23, 76))
 		d.line(pt(91, 61), pt(109, 37), 5, wood)
 		d.line(pt(107, 39), pt(113, 33), 3, light)
-	case "bed", "rug", "chest":
+	case "shelf", "bench":
+		d.poly(ink, pt(24, 30), pt(95, 29), pt(103, 46), pt(99, 108), pt(86, 108), pt(85, 89), pt(40, 90), pt(39, 108), pt(25, 106))
+		d.poly(wood, pt(29, 36), pt(94, 35), pt(98, 46), pt(94, 103), pt(90, 102), pt(90, 82), pt(35, 82), pt(34, 103), pt(29, 103))
+		if k.kind == "shelf" {
+			d.poly(shadow, pt(35, 47), pt(88, 46), pt(87, 78), pt(36, 78))
+			d.line(pt(33, 62), pt(93, 61), 5, light)
+			d.line(pt(49, 58), pt(49, 49), 7, gold)
+			d.line(pt(59, 76), pt(71, 76), 8, teal)
+		}
+		d.line(pt(27, 40), pt(96, 39), 7, light)
+	case "rug":
+		d.poly(ink, pt(18, 76), pt(51, 47), pt(112, 60), pt(80, 100), pt(20, 88))
+		d.poly(teal, pt(23, 76), pt(52, 51), pt(106, 62), pt(79, 95), pt(24, 85))
+		d.poly(gold, pt(37, 76), pt(60, 58), pt(94, 65), pt(74, 87))
+		d.poly(wood, pt(49, 75), pt(65, 65), pt(82, 68), pt(70, 80))
+	case "lamp":
+		d.oval(63, 96, 24, 7, ink)
+		d.line(pt(63, 92), pt(63, 59), 8, ink)
+		d.line(pt(62, 90), pt(62, 59), 3, wood)
+		d.poly(ink, pt(47, 32), pt(79, 32), pt(93, 65), pt(33, 66))
+		d.poly(gold, pt(50, 36), pt(76, 36), pt(88, 62), pt(38, 62))
+		d.line(pt(54, 39), pt(47, 57), 3, light)
+	case "bed", "chest":
 		d.poly(ink, pt(20, 59), pt(62, 36), pt(111, 54), pt(108, 91), pt(67, 111), pt(20, 96))
 		d.poly(wood, pt(23, 61), pt(66, 80), pt(108, 56), pt(106, 89), pt(66, 108), pt(23, 94))
 		d.poly(teal, pt(23, 59), pt(63, 40), pt(106, 54), pt(67, 80))

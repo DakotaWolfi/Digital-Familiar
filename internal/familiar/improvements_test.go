@@ -171,7 +171,10 @@ func TestActiveWearAndHouseOrganisation(t *testing.T) {
 		if !organiseHouse(d, &f, &l) {
 			t.Fatal("no organisation activity")
 		}
-		if d.Objects[puzzle.ID].Interior.Room != "playroom" {
+		for i := 0; i < 80 && d.Work[f.ID].Kind != ""; i++ {
+			applyTask(d, &f, &l, d.Work[f.ID], h.ID)
+		}
+		if d.Objects[puzzle.ID].Interior == nil || d.Objects[puzzle.ID].Interior.Room != "playroom" {
 			t.Fatal("wrong room")
 		}
 		if organiseHouse(d, &f, &l) {
@@ -200,12 +203,12 @@ func TestShelfPlacementAndCancellationKeepObjectIDs(t *testing.T) {
 	for _, o := range []Toy{shelf, wood} {
 		perform(t, h, Command{Value: "house-store", Other: p.ID, Target: o.ID})
 	}
-	perform(t, h, Command{Value: "house-position", Other: p.ID, Target: shelf.ID, Name: "storage", X: 720, Y: 450})
+	perform(t, h, Command{Value: "house-install", Other: p.ID, Target: shelf.ID, X: 720, Y: 450})
 	perform(t, h, Command{Value: "house-position", Other: p.ID, Target: wood.ID, Name: "storage", Text: shelf.ID, X: 600, Y: 600})
 	if _, err := h.world(Command{Value: "house-take", Other: p.ID, Target: shelf.ID}); err == nil {
 		t.Fatal("moved a full shelf outside")
 	}
-	perform(t, h, Command{Value: "house-improve", Other: p.ID, Name: "shelves"})
+	perform(t, h, Command{Value: "house-improve", Other: p.ID, Name: "storage chest"})
 	perform(t, h, Command{Value: "house-material", ID: f.ID, Other: p.ID, Target: wood.ID})
 	for range 10 {
 		runWorldStep(t, h, f.ID)

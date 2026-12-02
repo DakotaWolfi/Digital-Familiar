@@ -126,7 +126,6 @@ type result struct {
 	local       *familiar.Summary
 	report      *familiar.Report
 	message     string
-	shutdown    bool
 	refresh     bool
 }
 type desk struct {
@@ -191,7 +190,6 @@ func (d *desk) configureMain() {
 	d.button("Interact", 103, 329, 88, 105)
 	d.button("Dashboard", 104, 442, 88, 136)
 	d.button("Evacuation", 105, 18, 132, 140)
-	d.button("Shut down PC…", 106, 166, 132, 155)
 	d.button("Companion options", 107, 329, 132, 249)
 	d.button("About", 229, 18, 225, 100)
 	d.button("Virtual workspace", 238, 128, 225, 153)
@@ -267,30 +265,11 @@ func (d *desk) openDashboardPath(path string) {
 }
 func (d *desk) action(id int) {
 	switch id {
-	case 104, 105:
+	case 104, 105, 200:
 		d.web("")
-		return
-	case 106:
-		if api(user, "MessageBoxW", d.main, ptr(u("Apply the configured evacuation policy, then shut down this PC if safe?")), ptr(u("Digital Familiar")), 0x124) != 6 {
-			return
-		}
-		setText(d.status, "Checking residents and destinations…")
-		go func() {
-			var r familiar.Report
-			e := d.request(familiar.Command{Action: "evacuate"}, &r)
-			if e != nil {
-				d.post(result{message: e.Error()})
-				return
-			}
-			d.post(result{report: &r, shutdown: true})
-		}()
 		return
 	case 107:
 		d.popup(false)
-		return
-	case 200:
-		api(user, "ShowWindow", d.main, 5)
-		api(user, "SetForegroundWindow", d.main)
 		return
 	case 220, 221, 222, 223, 224:
 		d.settings.TextMode = []string{"always", "changes", "hover", "speech", "hidden"}[id-220]
@@ -541,13 +520,6 @@ func (d *desk) update(r result) {
 		s := status + "  " + strings.Join(lines, " / ")
 		setText(d.status, s)
 		d.balloon(s)
-		if r.shutdown && r.report.SafeShutdown {
-			cmd := exec.Command("shutdown.exe", "/s", "/t", "0")
-			quiet(cmd)
-			if e := cmd.Start(); e != nil {
-				setText(d.status, e.Error())
-			}
-		}
 		d.poll()
 		return
 	}
@@ -561,6 +533,11 @@ func (d *desk) update(r result) {
 	old := d.local
 	if !reflect.DeepEqual(old.Desktop, r.local.Desktop) {
 		d.endPointer(false)
+	}
+	if d.local.Theme != r.local.Theme {
+		for hwnd := range d.bubbles {
+			api(user, "InvalidateRect", hwnd, 0, 0)
+		}
 	}
 	d.local = *r.local
 	d.showDisplayLabels(d.local.IdentifyDisplays)
@@ -822,7 +799,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 		if p := d.bubbles[hwnd]; p != nil {
 			switch m {
 			case 0xf:
-				paintBubble(hwnd, p)
+				d.paintBubble(hwnd, p)
 				return 0
 			case 0x84:
 				return ^uintptr(0)
@@ -999,7 +976,7 @@ func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 	d.tray.Size = uint32(unsafe.Sizeof(d.tray))
 	copy(d.tray.Tip[:], syscall.StringToUTF16("Digital Familiar"))
 	api(shell, "Shell_NotifyIconW", 0, ptr(&d.tray))
-	api(user, "ShowWindow", d.main, 5)
+	d.web("")
 	d.timer()
 	d.poll()
 	var m msg

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -55,7 +56,17 @@ var repairPlans = map[string]map[string]int{
 }
 var levelPlans = []map[string]int{nil, {"wood": 2, "cloth": 1}, {"stone": 2, "metal": 1}, {"board": 1, "metal": 2, "crystal": 1}}
 var furnishingPlans = map[string]map[string]int{
+	"carpet": {"cloth": 2}, "storage chest": {"wood": 2, "metal": 1}, "decoration": {"stone": 1, "cloth": 1},
 	"shelves": {"wood": 2}, "sleeping area": {"cloth": 1, "cushion": 1}, "workshop area": {"wood": 1, "metal": 1}, "lighting": {"component": 1, "crystal": 1},
+}
+
+var furnishingKinds = map[string]string{
+	"shelves": "shelf", "storage chest": "chest", "sleeping area": "cushion", "workshop area": "bench",
+	"lighting": "led", "carpet": "carpet", "decoration": "decoration",
+}
+
+func plannedFurniture(p Project, goal string) Toy {
+	return Toy{Kind: furnishingKinds[goal], House: p.ID, State: "stored", Owner: p.Owner}
 }
 
 func condition(p Project) HouseCondition {
@@ -124,9 +135,6 @@ func advanceHouseWear(d *Durable, step time.Duration) {
 			if k == "entrance" || k == "floor" || k == "equipment" {
 				effort = min(2, c.Use)
 			}
-			if k == "roof" && contains(c.Features, "shelves") {
-				effort = max(1, effort-1)
-			}
 			c.Parts[k] = min(v, max(cfg.Minimum, v-effort))
 		}
 		c.Use = 0
@@ -163,7 +171,7 @@ func plansFor(p Project) []HousePlan {
 	if c.Level < 4 {
 		v = append(v, HousePlan{"expand", levelPlans[c.Level]})
 	}
-	for _, name := range []string{"shelves", "sleeping area", "workshop area", "lighting"} {
+	for _, name := range []string{"shelves", "storage chest", "sleeping area", "workshop area", "lighting", "carpet", "decoration"} {
 		if !contains(c.Features, name) {
 			v = append(v, HousePlan{name, furnishingPlans[name]})
 		}
@@ -220,10 +228,13 @@ func improvementCommand(d *Durable, p Project, c Command) (any, error) {
 		}
 		advanceHouseWear(d, 15*time.Second)
 	case "house-improve":
-		if d.Residents[p.Owner].ID == "" {
-			return nil, errors.New("the house owner must be local")
+		if d.Residents[p.Owner].ID != "" {
+			return nil, startImprovement(d, p, c.Name)
 		}
-		return nil, startImprovement(d, p, c.Name)
+		if f := d.Residents[c.ID]; f.ID != "" && communal(p) && canMaintain(d, p, f) {
+			return nil, startHouseWork(d, p, f.ID, c.Name)
+		}
+		return nil, errors.New("the house owner must be local")
 	case "house-help":
 		if p.Improvement == nil {
 			return nil, errors.New("start an improvement first")
@@ -395,6 +406,9 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 	}
 	need := remainingImprovement(d, p)
 	if len(missingKinds(need)) == 0 {
+		if t := plannedFurniture(p, a.Goal); t.Kind != "" && canInstall(d, p, t, roomFor(t)) != nil {
+			return false
+		}
 		if f.ID != lead {
 			return false
 		}
@@ -455,7 +469,7 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 }
 
 func eligibleHomeMaterial(d *Durable, t Toy, f string) bool {
-	return t.ReservedFor == "" && !t.Favourite && !t.Hidden && !t.Locked && t.Actor == "" && (t.Owner == "" || t.Owner == f) &&
+	return !t.Gift && !fragmentDisplayed(d, t.ID) && t.ReservedFor == "" && !t.Favourite && !t.Hidden && !t.Locked && t.Actor == "" && (t.Owner == "" || t.Owner == f) &&
 		(t.State == "available" || t.State == "stored" && (t.House == "" || houseAccess(d.Projects[t.House], f)))
 }
 func hasImprovementMaterials(d *Durable, p Project, f string, need map[string]int) bool {
@@ -507,6 +521,11 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 		}
 		a := p.Improvement
 
+		furniture := plannedFurniture(p, a.Goal)
+		if furniture.Kind != "" && (len(d.Objects) >= worldObjectLimit || canInstall(d, p, furniture, roomFor(furniture)) != nil) {
+			delete(d.Work, f.ID)
+			return
+		}
 		a.Work++
 		if a.Work < 3 {
 			d.Projects[p.ID] = p
@@ -525,7 +544,17 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 				c.Parts["equipment"] = 100
 			}
 		default:
-			if itemID, ok := repairObject(a.Goal); ok {
+			if itemID, ok := strings.CutPrefix(a.Goal, "upgrade/"); ok {
+				if t := d.Objects[itemID]; t.House == p.ID && maintainable(t) {
+					item := installedState(t)
+					item.Level = min(3, item.Level+1)
+					item.Quality = min(99, item.Quality+8)
+					item.Durability = min(99, item.Durability+8)
+					item.Condition, item.LastMaintenance = 100, now()
+					t.Improvement = &item
+					d.Objects[itemID] = t
+				}
+			} else if itemID, ok := repairObject(a.Goal); ok {
 				if t, found := d.Objects[itemID]; found && t.House == p.ID {
 					item := installedState(t)
 					item.Condition, item.LastMaintenance = 100, now()
@@ -535,35 +564,22 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 			} else if _, ok := c.Parts[a.Goal]; ok {
 				c.Parts[a.Goal] = 100
 			} else {
-				c.Features = append(c.Features, a.Goal)
-				if a.Goal == "shelves" {
-					h := houseSettings(p)
-					h.Storage = min(96, h.Storage+6)
-					p.House = &h
+				if !contains(c.Features, a.Goal) {
+					c.Features = append(c.Features, a.Goal)
 				}
 				if a.Goal == "workshop area" {
 					c.Parts["equipment"] = 100
 				}
 			}
 		}
-		furniture := ""
-		switch a.Goal {
-		case "shelves":
-			furniture = "shelf"
-		case "sleeping area":
-			furniture = "cushion"
-		case "workshop area":
-			furniture = "bench"
-		case "lighting":
-			furniture = "led"
-		}
 		for _, id := range a.Delivered {
 			if d.Objects[id].ReservedFor == p.ID {
 				delete(d.Objects, id)
 			}
 		}
-		if furniture != "" && storedRoom(d, p.ID) {
-			t := Toy{ID: id(), Kind: furniture, Owner: p.Owner, House: p.ID, State: "stored", Created: now(), CraftedBy: f.Name, X: p.X, Y: p.Y}.normal(p.Host)
+		if furniture.Kind != "" {
+			t := Toy{ID: id(), Kind: furniture.Kind, Owner: p.Owner, House: p.ID, State: "installed", Created: now(), CraftedBy: f.Name, X: p.X, Y: p.Y}.normal(p.Host)
+			t.Interior = &InteriorPlacement{Room: roomFor(t), X: 500, Y: 500}
 			item := installedState(t)
 			item.Creator, item.Contributors = f.ID, append([]string(nil), a.Contributors...)
 			item.Quality = min(99, 68+skills(*f)["construction"]/3+2*len(a.Contributors))
@@ -634,10 +650,14 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 	}
 	// Keep the donated object reserved in the house until the job finishes.
 	t.Actor, t.ReservedFor, t.SupplyFor, t.SupplyCache = "", p.ID, "", false
-	if storedRoomReplacing(d, p.ID, w.ReturnHouse) {
+	// Delivered supplies use the project's recipe allowance until completion.
+	// Keep their previous location for cancellation and overflow recovery.
+	t.House, t.State = w.ReturnHouse, w.ReturnState
+	if canStore(d, p.ID, t) {
 		t.House, t.State = p.ID, "stored"
-	} else {
-		t.House, t.State = "", "available"
+	}
+	if t.State == "" {
+		t.State = "available"
 	}
 	t.X, t.Y = p.X, p.Y
 	if w.ReturnHouse != t.House {

@@ -648,7 +648,7 @@ func (h *Host) retrieveHub(ctx context.Context, link hubLink, t HubTrip) error {
 		f.Epoch = base + 1
 		f.History = append(f.History, Journey{t.ID, t.Source, h.ID, "global trip", f.Epoch, now()})
 		for _, event := range data.Events {
-			if event == "souvenir" && len(inventory(f)) < worldSettings(d).Storage {
+			if event == "souvenir" && storageSlots(inventory(f)) < worldSettings(d).Storage {
 				item := Toy{ID: t.ID, Kind: "ornament", Name: "Travel keepsake", Owner: f.ID, State: "stored", Durability: 100, Created: now()}
 				items := inventory(f)
 				if !slices.ContainsFunc(items, func(other Toy) bool { return other.ID == item.ID }) {

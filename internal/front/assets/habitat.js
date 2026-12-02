@@ -65,7 +65,7 @@ function choice(id,rows){
  el.replaceChildren(...rows.map(([id,label])=>new Option(label,id)));
  if(rows.some(([id])=>id===before))el.value=before;
 }
-function sign(text,x,y,limit=177){
+function sign(text,x,y,limit=177,boxes=null){
  const available=Math.min(limit,viewWidth-8)-10;
  let label=text;
  if(ctx.measureText(label).width>available){
@@ -73,11 +73,13 @@ function sign(text,x,y,limit=177){
   do{letters.pop();label=letters.join('')+'…';}while(letters.length&&ctx.measureText(label).width>available);
  }
  const w=ctx.measureText(label).width+10,l=Math.min(viewWidth-w-4,Math.max(4,x-w/2));
- ctx.fillStyle=low?'#fff':'#19382b';
+ if(boxes)for(let attempt=0;attempt<5&&boxes.some(b=>l<b.right&&l+w>b.left&&y<b.bottom&&y+16>b.top);attempt++)y=Math.max(2,Math.min(viewHeight-17,y+(attempt===3?-51:17)));
+ const dark=document.documentElement.dataset.theme==='dark';
+ ctx.fillStyle=low||!dark?'#eff7ed':'#1e322b';
  if(graphicsMode!=='classic'&&!low&&ctx.roundRect){
   ctx.beginPath();ctx.roundRect(l,y,w,16,6);ctx.fill();
  }else ctx.fillRect(l,y,w,14);
- ctx.fillStyle=low?'#111':'#f1f5e4';ctx.fillText(label,l+5,y+11);
+ ctx.fillStyle=low||!dark?'#284339':'#e4f0e9';ctx.fillText(label,l+5,y+11);
  return {left:l,right:l+w,top:y,bottom:y+16};
 }
 let backdrop, backdropTheme;
@@ -115,14 +117,16 @@ function paint(move){
   ctx.fillStyle=low?'#ccc':dark?'#304737':'#b7d1a6';ctx.fillRect(0,viewHeight-48,viewWidth,48);
  }
  ctx.font='12px system-ui';ctx.imageSmoothingEnabled=false;hits.length=0;
+ const labels=[];
  for(const t of state.Objects||[]){
   if(t.Hidden||['stored','carried','buried'].includes(t.State))continue;
   const x=28+t.X*584/1000,y=44+t.Y*218/1000;
-  if(t.Kind==='pixel'&&pixelArt(ctx,t,x,y,24))continue;
+  if(t.Kind==='pixel'){pixelArt(ctx,t,x,y,24);continue;}
   if(t.Building){
    const img=asset('/building.png?'+new URLSearchParams({kind:t.Kind,variant:t.Building.Variant,tier:t.Building.Tier}));
    if(!drawIllustratedWorld(ctx,t,x,y,()=>paint(false))&&img)ctx.drawImage(img,x-27,y-47,54,54);
-   const title=name(t),label=sign(title,x,y+6,viewWidth*.49);
+   const title=name(t),label=sign(title,x,y+6,viewWidth*.62,labels);
+   labels.push(label);
    hits.push({id:t.ID,building:true,x,y:y-10,r:28,title,label});
   }else{
    if(drawIllustratedWorld(ctx,t,x,y,()=>paint(false)))continue;
@@ -162,13 +166,14 @@ function paint(move){
    if(!pixelArt(ctx,item,x,y,16))drawIllustratedWorld(ctx,{...item,State:'available'},x,y,()=>paint(false));
   }
   sign(f.Name+(f.Guest?' · '+tr('visiting'):''),current.x,current.y+9);
-  if(!low&&f.Scene?.Speech&&Date.now()/1000-f.Scene.SpokenAt<7)sign(tr(f.Scene.Speech),current.x,Math.max(3,current.y-53));
+  if(!low&&f.Scene?.Speech&&Date.now()/1000-f.Scene.SpokenAt<7)sign(f.Scene.Speech,current.x,Math.max(3,current.y-53));
   hits.push({id:f.ID,x:current.x,y:current.y-12,r:28});
  }
 }
 async function refreshHabitat(){
  try{
   state=await control('status');
+  if(state.Theme&&loadTheme()!==state.Theme){localStorage.setItem(themeKey,state.Theme);applyTheme();}
   applyGraphics(state.Graphics,state.ReducedMotion);
   if(state.Language&&state.Language!==uiLanguage)await initLocale(state.Language);
   by('habitat-host').textContent=state.Host.Name;

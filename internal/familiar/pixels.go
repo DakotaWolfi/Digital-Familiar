@@ -49,13 +49,22 @@ func placePixel(d *Durable, c Command, host string) (Toy, error) {
 }
 func permitPixel(d *Durable, c Command) (Toy, error) {
 	t := d.Objects[c.Other]
-	if t.Kind != "pixel" || t.Actor != "" || t.State == "buried" {
+	if fragmentDisplayed(d, t.ID) || t.Kind != "pixel" || t.Actor != "" || t.State == "buried" {
 		return Toy{}, errors.New("select an available image fragment")
 	}
 	t.PixelPortable = c.Reserve
 	d.Objects[t.ID] = t
 	return t, nil
 }
+func mosaicHasTile(p Project, id string) bool {
+	for _, tile := range p.Decoration {
+		if tile.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func mosaicTile(p *Project, t Toy) {
 	if t.Kind != "pixel" || len(p.Decoration) >= 4 {
 		return

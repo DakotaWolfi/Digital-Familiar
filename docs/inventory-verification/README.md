@@ -1,0 +1,30 @@
+# Digital Familiar v0.4.10 inventory verification
+
+Development started from the published `v0.4.9` tag at `941aed2d310b0140d2dd4b39965771fcf4f1426a`. The report and its Windows and Android device observations are in [issue #10](https://github.com/DakotaWolfi/Digital-Familiar/issues/10).
+
+## Storage and household behavior
+
+Households count material stacks and loose possessions in building storage slots. Installed furniture spends separate room and building space. Shelves and chests add storage while occupying that space, and their storage contribution depends on condition and upgrade level. If storage drops below current use, the host keeps the items and allows their retrieval. The old host-wide stored setting now applies only to objects stored outside a building.
+
+A stack holds up to twelve compatible materials while retaining every item UUID. Different owners, shared status, quality, provenance classes, containers and reservations keep items apart. Gifts, furnishings, toys and pixel fragments remain individually selectable. Project recipes continue to count and consume the actual material units delivered. Ambient discoveries replenish small household reserves. Active projects have one separately bounded supply slot when the desktop is full.
+
+The gallery displays unscaled source pixels through integer nearest-neighbor rendering. An artwork keeps two to four original fragment references and preserves their source imagery and owners. Disassembly releases the references. Previously completed exterior mosaics keep their saved appearance.
+
+## Automated checks
+
+| Scenario | Coverage |
+| --- | --- |
+| Populated Windows household | Reopened a durable fixture with four residents, six buildings, 120 stored/installed items and 25 loose items. Migrated the legacy shelf capacity, carried an object into a building with room and completed a roof repair. |
+| Inventory and artwork | Verified twelve-unit stacks, exact split/merge quantities, distinct gift and ownership records, furniture footprint and overflow, original 8×8 RGB data, manual disassembly and autonomous carrying. |
+| Touch and language | Exercised 640 × 480 and 390 × 810 touch viewports in Chromium. Verified building access, filters, list and grid, room editing controls, all 64 stored pixels in thumbnails and previews, dark theme and German controls. |
+| Update handoff | Exercised ordinary Linux activation and checksum failure with a three-resident state and a custom systemd user unit fixture. The fixture ran the real handoff and two real runtimes with a stand-in for the service manager. |
+| Supported desktop builds | Built Linux x64 and ARM64 plus the Windows x64 GUI. |
+
+- [Inventory grid at a 640 × 480 viewport](inventory-640.png)
+- [Artwork gallery at a 390 × 810 viewport](gallery-phone.png)
+
+## Physical verification still needed
+
+The Windows and Android counts came from the owner's v0.4.9 physical-device observations. This branch was verified in Linux and browser fixtures. Repeat the in-place upgrade and touch checks on Windows, Android, PT35 and Collar Pet before release. In particular, the v0.4.9 updater assumed the unit name `familiar.service`. That assumption is now removed, but the original PT35 symptom remains unconfirmed on hardware. An installation already running v0.4.9 under a differently named unit can still use the existing management procedure for its first upgrade, since its old executable starts that handoff. Keep the existing unit configuration and use only a verified package when doing so.
+
+Community building and gallery access are governed by the existing household rules. Completed v0.4.9 exterior mosaics store an image composite, so that legacy display stays intact without reconstructing item ownership from a composite. New gallery mosaics are reversible.

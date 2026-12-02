@@ -90,3 +90,26 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 :root[data-graphics="full"] :is(.portrait,.card .face,#colourpreview,#house-exterior){image-rendering:auto}
 #display-settings :is(button,select){max-width:100%;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}
+
+.inventory-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}
+.inventory-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(126px,100%),1fr));gap:8px;margin:9px 0 16px}
+.inventory-card{display:grid;position:relative;grid-template-rows:auto auto 1fr;justify-items:center;gap:4px;min-width:0;min-height:44px;padding:8px;background:var(--panel);overflow-wrap:anywhere;text-align:center;border-radius:6px;border:1px solid var(--border)}
+.inventory-card[aria-pressed="true"]{border:2px solid var(--accent);background:var(--hover);padding:7px}
+.inventory-name{font-weight:650}
+.inventory-kind{align-self:end}
+.inventory-quantity{position:absolute;right:5px;top:5px;border-radius:5px;background:var(--accent);color:var(--on-accent);padding:1px 5px}
+.inventory-grid[data-view="list"]{grid-template-columns:1fr}
+[data-view="list"] .inventory-card{grid-template-columns:48px minmax(0,1fr) minmax(75px,auto) 2.8em;grid-template-rows:auto;align-items:center;text-align:left;justify-items:start}
+[data-view="list"] .inventory-kind{align-self:center}
+[data-view="list"] .inventory-quantity{position:static;justify-self:end}
+.fragment-image,.artwork-tiles canvas{image-rendering:pixelated;max-width:100%;height:auto}
+.gallery-card button,.open-building,#world-open-house{min-height:44px}
+.gallery-card label{margin:0;text-align:left;font-size:.88rem}
+.artwork-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,max-content));gap:2px;max-width:100%;margin-bottom:10px}
+.artwork-tiles canvas:only-child{grid-column:span 2}
+#artwork-dialog{max-width:calc(100vw - 24px)}
+#artwork-preview{grid-template-columns:repeat(2,minmax(0,160px))}
+#interior:not([data-edit="true"]) .room-item{touch-action:manipulation;cursor:pointer}
+#interior[data-edit="true"] .room-item{touch-action:none;cursor:grab}
+#inventory-capacity{margin:0;color:var(--muted)}
+.building-card .open-building{display:inline-grid;place-items:center;margin-left:10px;font:inherit;font-size:.9rem}

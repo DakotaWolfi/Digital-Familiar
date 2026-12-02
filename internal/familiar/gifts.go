@@ -12,6 +12,9 @@ type GiftOffer struct {
 }
 
 func offerGift(d *Durable, f *Familiar, l *Life, c Command, host string) (GiftOffer, error) {
+	if fragmentDisplayed(d, c.Other) {
+		return GiftOffer{}, errors.New("disassemble the artwork before moving a fragment")
+	}
 	t := d.Objects[c.Other].normal(host)
 	target, ok := d.Residents[c.Target]
 	m := GiftOffer{t.ID, t.Name, f.ID, c.Target, "carrying", now() + 100}
@@ -144,12 +147,13 @@ func respondGift(d *Durable, c Command) error {
 		return fmt.Errorf("%s is busy or too far away to accept the gift", g.Name)
 	}
 	delete(d.Work, f.ID)
+	t.Gift, t.Stack, t.Interior = true, "", nil
 	t.Owner, t.Actor, t.State, t.House, t.Touched, t.Shared = g.ID, "", "available", "", now(), false
 	p, ok := nearbyHouse(d, t)
 	if inside := d.Projects[d.HouseOccupants[g.ID]]; houseAccess(inside, g.ID) {
 		p, ok = inside, true
 	}
-	if ok && houseAccess(p, g.ID) && storedRoom(d, p.ID) && (t.Kind != "pixel" || housePixelRoom(d, p.ID)) {
+	if ok && houseAccess(p, g.ID) && canStore(d, p.ID, storageOwner(p, t, g.ID)) && (t.Kind != "pixel" || housePixelRoom(d, p.ID)) {
 		t.State, t.House, t.X, t.Y, t.Display = "stored", p.ID, p.X, p.Y, p.Display
 		logHouse(d, p.ID, g.ID, "received gift", t.Name)
 	}

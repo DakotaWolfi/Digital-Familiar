@@ -23,6 +23,8 @@ async function call(Action,more={},signal){
  if(!r.ok||!v||typeof v!=='object'||!('Data' in v))throw Error(tr('Unexpected response from the local Familiar runtime.')+' HTTP '+r.status);
  return v.Data;
 }
+$('theme-choice').addEventListener('change',e=>call('interface-theme',{Value:e.target.value}).catch(e=>$('notice').textContent=tr(e.message)));
+
 function name(id){return fleet?.Online.find(s=>s.Host.ID===id)?.Host.Name||fleet?.Offline?.find(p=>p.ID===id)?.Name||id?.slice(0,12)||'unassigned'}
 function showReport(rep,op){$('activity').hidden=false;const box=$('progress');box.replaceChildren();for(const p of rep.Items||[]){const row=node('p',petName(p.ID)+' · '+tr(p.Phase)+' · '+name(p.Source)+' → '+name(p.Destination));if(p.Detail)row.append(node('small',p.Detail));if(p.Ready&&p.Source!==p.Destination)row.append(node('small','Destination activated. Previous host released ownership.'));if(!p.Ready&&p.Alternatives?.length)row.append(node('small','Available destinations: '+p.Alternatives.map(h=>h.Name).join(', ')));box.append(row)}box.append(node('strong',rep.SafeShutdown?'Safe to shut down':rep.Ready?(op==='prepare-to-leave'?'Ready to leave':'Completed'):'Awaiting completion'))}
 let memoryLimit=12, ownerMemories=[];
@@ -87,7 +89,7 @@ async function saveGraphics(){
 }
 $('graphics-quality').onchange=saveGraphics;
 $('graphics-motion').onchange=saveGraphics;
-async function refresh(){await localeReady;[local,fleet]=await Promise.all([call('status'),call('fleet')]);applyGraphics(local.Graphics,local.ReducedMotion);$('graphics-quality').value=graphicsMode;$('graphics-motion').checked=graphicsReduced;if(!$('interface-language').dataset.edited)$('interface-language').value=local.Language||'en';if((local.Language||'en')!==uiLanguage)await initLocale(local.Language);$('host').textContent=local.Host.Name+' · '+local.Current+' '+tr(local.Current===1?'local resident':'local residents')+' · '+(local.Draining?tr('Arrivals paused'):local.Available+' '+tr('slots available'));renderCards();const devices=$('devices');devices.replaceChildren();
+async function refresh(){await localeReady;[local,fleet]=await Promise.all([call('status'),call('fleet')]);if(local.Theme&&loadTheme()!==local.Theme){localStorage.setItem(themeKey,local.Theme);applyTheme();}applyGraphics(local.Graphics,local.ReducedMotion);$('graphics-quality').value=graphicsMode;$('graphics-motion').checked=graphicsReduced;if(!$('interface-language').dataset.edited)$('interface-language').value=local.Language||'en';if((local.Language||'en')!==uiLanguage)await initLocale(local.Language);$('host').textContent=local.Host.Name+' · '+local.Current+' '+tr(local.Current===1?'local resident':'local residents')+' · '+(local.Draining?tr('Arrivals paused'):local.Available+' '+tr('slots available'));renderCards();const devices=$('devices');devices.replaceChildren();
  for(const s of fleet.Online){const hw=s.Hardware;devices.append(node('div',s.Host.Name+' · '+s.Host.Role+' · '+s.Current+'/'+s.Capacity+' residents · '+s.Available+' free · '+hw.Arch+' · '+hw.FreeRAMMiB+' MiB available · tier '+s.Performance.Tier+(hw.BatteryPercent>=0?' · '+hw.BatteryPercent+'% battery':''),'device'))}
  for(const v of fleet.Offline||[])devices.append(node('div',v.Name+' · '+tr('offline'),'device'));
  $('individual').hidden=!focus;$('overview').hidden=!!focus;if($('worldview')?.open)window.workspace?.().catch(()=>{});

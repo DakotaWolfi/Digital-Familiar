@@ -83,6 +83,7 @@ type WorldView struct {
 	Projects        []Project
 	Objects         []Toy
 	Inventory       []Toy
+	InventoryStacks []MaterialStack
 	Recipes         map[string]Recipe
 	Positions       map[string][2]int
 }
@@ -93,7 +94,7 @@ var materials = map[string]string{
 	"cooling component": "Cooling component", "radio component": "Radio component", "camera component": "Camera component",
 	"motor": "Motor", "magnet": "Magnet", "legacy component": "Legacy component",
 	"chest": "Storage chest", "shelf": "Storage shelf", "bench": "Workshop table",
-	"pixel":  "Pixel fragment",
+	"pixel": "Pixel fragment", "carpet": "Carpet",
 	"cookie": "Cookie", "biscuit": "Biscuit", "fruit": "Fruit", "food bowl": "Food bowl", "moonberry": "Moonberry", "rare collectible": "Rare collectible", "cloth": "Cloth",
 	"component": "Electronic component", "board": "Circuit board", "wood": "Wood", "stone": "Stone", "metal": "Metal", "crystal": "Crystal",
 	"unknown": "Unidentified find", "decoration": "Decoration", "ball": "Ball", "puzzle": "Puzzle", "cushion": "Cushion", "treat": "Treat",
@@ -157,6 +158,7 @@ func worldInit(d *Durable) {
 	if d.Positions == nil {
 		d.Positions = map[string][2]int{}
 	}
+	migrateHouseStorage(d)
 }
 func (t Toy) normal(host string) Toy {
 	if t.State == "" {
@@ -303,6 +305,7 @@ func (h *Host) worldView(fid string) WorldView {
 		}
 		if f, ok := d.Residents[fid]; ok {
 			view.Inventory = inventory(f)
+			view.InventoryStacks = materialStacks(view.Inventory)
 		}
 	})
 	sort.Slice(view.Objects, func(i, j int) bool { return view.Objects[i].ID < view.Objects[j].ID })
@@ -430,7 +433,7 @@ func (h *Host) world(c Command) (any, error) {
 			v.HideObjects = c.Reserve
 			d.Clutter = &v
 			return nil
-		case "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-appearance", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
+		case "house-stack-split", "house-stack-merge", "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble", "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-appearance", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
 			v, e := houseCommand(d, c, h.ID)
 			result = v
 			return e
@@ -509,10 +512,10 @@ func (h *Host) world(c Command) (any, error) {
 			}
 			v := cleanupSelection(d, Command{Name: "all"})
 			for _, key := range v.IDs {
-				if !storedRoom(d, "") {
-					break
-				}
 				t := d.Objects[key].normal(h.ID)
+				if !canStore(d, "", t) {
+					continue
+				}
 				t.State = "stored"
 				d.Objects[key] = t
 			}
@@ -564,6 +567,9 @@ func (h *Host) world(c Command) (any, error) {
 				return fmt.Errorf("structure limit reached (%d/%d)", len(d.Projects), worldSettings(d).Limit)
 			}
 			k := c.Name
+			if k == "mosaic" {
+				return errors.New("assemble mosaics in the household artwork gallery")
+			}
 			r := recipe(d, k)
 			if len(r.Stages) == 0 {
 				return errors.New("choose a known project")
@@ -796,11 +802,14 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 	case "hide", "show":
 		t.Hidden = c.Value == "hide"
 	case "store", "restore":
+		if fragmentDisplayed(d, t.ID) {
+			return nil, errors.New("disassemble the artwork before moving a fragment")
+		}
 		if t.Locked {
 			return nil, errors.New("object is locked")
 		}
 		if c.Value == "store" {
-			if isLoose(t) && !storedRoom(d, "") {
+			if isLoose(t) && !canStore(d, "", t) {
 				return nil, errors.New("household storage is full")
 			}
 			t.State = "stored"
@@ -817,6 +826,9 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 		delete(d.Objects, t.ID)
 		return nil, nil
 	case "remove":
+		if fragmentDisplayed(d, t.ID) {
+			return nil, errors.New("disassemble the artwork before moving a fragment")
+		}
 		if len(contentsOf(d, t.ID)) > 0 {
 			return nil, errors.New("empty this container first")
 		}
@@ -834,7 +846,7 @@ func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) er
 	if kind != "inspect" && kind != "eat" && worldSettings(d).Carry == 0 {
 		return errors.New("carrying is disabled on this host")
 	}
-	if t.ID == "" || t.ReservedFor != "" || t.SupplyFor != "" && t.SupplyFor != project || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
+	if fragmentDisplayed(d, t.ID) || t.ID == "" || t.ReservedFor != "" || t.SupplyFor != "" && t.SupplyFor != project || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
 		(t.State != "available" && t.State != "stored") {
 		return errors.New("object is not available to this familiar")
 	}
@@ -854,6 +866,9 @@ func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) er
 	t.Actor, t.State, t.House, t.Touched = f.ID, "reserved", "", now()
 	d.Objects[t.ID] = t
 	from := d.Positions[f.ID]
+	if d.Work == nil {
+		d.Work = map[string]Work{}
+	}
 	d.Work[f.ID] = Work{Object: t.ID, Project: project, Kind: kind, Phase: "approach", ReturnHouse: returnHouse, ReturnState: returnState, X: from[0], Y: from[1], ToX: t.X, ToY: t.Y}
 	chooseActivity(f, l, "collecting", "approach "+t.Name, "I am approaching a reserved virtual object.", 3)
 	return nil
@@ -888,11 +903,16 @@ func interruptProject(d *Durable, pid string) {
 	}
 }
 func storePossession(d *Durable, f *Familiar, t Toy) error {
+	if fragmentDisplayed(d, t.ID) {
+		return errors.New("disassemble the artwork before moving a fragment")
+	}
 	if t.Kind == "pixel" && !t.PixelPortable {
 		return errors.New("allow this fragment in portable inventory first; it stays on this host by default")
 	}
 	items := inventory(*f)
-	if len(items) >= worldSettings(d).Storage {
+	candidate := t
+	candidate.State, candidate.Actor, candidate.Owner, candidate.House, candidate.Stack, candidate.Interior = "stored", "", f.ID, "", "", nil
+	if storageSlots(append(items, candidate)) > worldSettings(d).Storage || len(items) >= worldSettings(d).Storage*materialStackLimit {
 		return errors.New("personal inventory is full")
 	}
 	for _, i := range items {
@@ -901,7 +921,7 @@ func storePossession(d *Durable, f *Familiar, t Toy) error {
 		}
 	}
 	t.Owner, t.Host, t.State, t.Actor, t.Shared = f.ID, "", "stored", "", false
-	t.House, t.Display, t.Interior = "", "", nil
+	t.House, t.Display, t.Stack, t.Interior = "", "", "", nil
 	t.Hidden, t.Locked = false, false
 	setInventory(f, append(items, t))
 	if !stateFits(d.Config, *f) {

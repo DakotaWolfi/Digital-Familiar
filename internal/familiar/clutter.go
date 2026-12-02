@@ -92,6 +92,9 @@ func looseUsage(d *Durable, ignore string) (int, map[string]int) {
 func looseLimit(d *Durable) int { return min(clutter(d).Loose, worldSettings(d).Limit) }
 
 func looseCapacity(d *Durable, kind, ignore string) error {
+	if ignore == "" && len(d.Objects) >= worldObjectLimit {
+		return errors.New("world object safety limit reached")
+	}
 	limits := clutter(d)
 	all, categories := looseUsage(d, ignore)
 	if all >= looseLimit(d) {
@@ -104,34 +107,11 @@ func looseCapacity(d *Durable, kind, ignore string) error {
 	return nil
 }
 func looseRoom(d *Durable, kind, ignore string) bool { return looseCapacity(d, kind, ignore) == nil }
-func canCreateObject(d *Durable, kind string) bool   { return looseRoom(d, kind, "") }
-func storedRoom(d *Durable, p string) bool           { return storedRoomReplacing(d, p, "") }
-func storedRoomReplacing(d *Durable, p, replaced string) bool {
-	total, inHouse := 0, 0
-	for _, w := range d.Work {
-		if w.ReturnState == "stored" {
-			total++
-			if w.ReturnHouse == p {
-				inHouse++
-			}
-		}
-	}
-	for _, t := range d.Objects {
-		if t.State == "stored" || t.State == "installed" {
-			total++
-			if t.House == p {
-				inHouse++
-			}
-		}
-	}
-	if replaced != "" {
-		total--
-		if replaced == p {
-			inHouse--
-		}
-	}
-	return total < clutter(d).Stored && (p == "" || inHouse < houseSettings(d.Projects[p]).Storage)
+func canCreateObject(d *Durable, kind string) bool {
+	return looseRoom(d, kind, "")
 }
+func storedRoom(d *Durable, p string) bool { return canStore(d, p, Toy{State: "stored"}) }
+
 func lastTouched(t Toy) int64 { return max(t.Created, t.Discovered, t.Touched, t.Moved) }
 func protectedObject(d *Durable, t Toy) bool {
 	if t.ReservedFor != "" || t.SupplyFor != "" || t.Hidden || t.Locked || t.Favourite || t.Owner != "" || t.Actor != "" || t.Structure || t.Kind == "rare collectible" || !isLoose(t) {
@@ -212,11 +192,11 @@ func cleanupObjects(d *Durable, c Command) (CleanupPreview, error) {
 		t := d.Objects[id]
 		if c.Name == "store" {
 			p, ok := nearbyHouse(d, t)
-			if !ok || !storedRoom(d, p.ID) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+			if !ok || !canStore(d, p.ID, t) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
 				continue
 			}
-			t.State, t.House, t.Touched = "stored", p.ID, now()
-			t.Owner = p.Owner
+			t = storageOwner(p, t, "")
+			t.Touched = now()
 			d.Objects[id] = t
 			logHouse(d, p.ID, "", "stored", t.Name)
 		} else {

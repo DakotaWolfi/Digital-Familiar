@@ -30,26 +30,31 @@ func updateHook(dir, listener, admin string, stop chan struct{}) familiar.Upgrad
 		if resolved, err := filepath.EvalSymlinks(old); err == nil && resolved != old {
 			return errors.New("use the service manager for an executable installed through a symlink; verified files: " + stage)
 		}
-		systemd := runtime.GOOS == "linux" && os.Getenv("INVOCATION_ID") != ""
-		if systemd {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			b, err := exec.CommandContext(ctx, "systemctl", "--user", "show", "familiar.service", "--property=MainPID", "--value").Output()
-			if err != nil || strings.TrimSpace(string(b)) != fmt.Sprint(os.Getpid()) {
-				return errors.New("custom or system-managed familiar service; verified files: " + stage)
-			}
+		unit, e := runningUserService()
+		if e != nil {
+			return fmt.Errorf("%w (verified files: %s)", e, stage)
 		}
-		p := update.Plan{Old: old, Host: before.HostID, Residents: before.Residents, Directory: dir, Admin: admin, Expected: tag, Systemd: systemd,
+		if runtime.GOOS == "linux" {
+			check, err := os.CreateTemp(filepath.Dir(old), ".familiar-write-check-")
+			if err != nil {
+				return fmt.Errorf("cannot write to the executable directory in this installation: %w", err)
+			}
+			check.Close()
+			os.Remove(check.Name())
+		}
+		p := update.Plan{Old: old, Host: before.HostID, Residents: before.Residents, Directory: dir, Admin: admin, Expected: tag,
+			Systemd: unit != "", Unit: unit, Previous: legal.Version(),
 			Args: []string{"--dir", dir, "serve", "--listen", listener, "--admin", strings.TrimPrefix(admin, "http://")}}
 		plan, e := update.StagePlan(p, stage)
 		if e != nil {
 			return e
 		}
-		if systemd {
+		if unit != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if e = exec.CommandContext(ctx, "systemd-run", "--user", "--quiet", "--collect", "--unit", fmt.Sprintf("familiar-upgrade-%d", os.Getpid()), old, "update-handoff", plan).Run(); e != nil {
-				return errors.New("could not start the separate user upgrade service")
+			out, err := exec.CommandContext(ctx, "systemd-run", "--user", "--collect", "--unit", fmt.Sprintf("familiar-upgrade-%d", os.Getpid()), old, "update-handoff", plan).CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("could not start the separate user upgrade service: %w (%s)", err, strings.TrimSpace(string(out)))
 			}
 		} else {
 			if e = update.Launch(old, plan); e != nil {
@@ -60,6 +65,43 @@ func updateHook(dir, listener, admin string, stop chan struct{}) familiar.Upgrad
 		}
 		return nil
 	}}
+}
+
+// A user unit can be named or instantiated differently on each device.
+// Verify the cgroup's unit against systemd's MainPID before touching it.
+func runningUserService() (string, error) {
+	if runtime.GOOS != "linux" || os.Getenv("INVOCATION_ID") == "" {
+		return "", nil
+	}
+	raw, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return "", fmt.Errorf("read the service control group: %w", err)
+	}
+	unit := serviceFromCgroup(string(raw))
+	if unit == "" {
+		return "", nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, "systemctl", "--user", "show", "--property=MainPID", "--value", "--", unit).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(b)) != fmt.Sprint(os.Getpid()) {
+		return "", fmt.Errorf("cannot verify the user-owned systemd service %s (MainPID %s)", unit, strings.TrimSpace(string(b)))
+	}
+	return unit, nil
+}
+
+func serviceFromCgroup(raw string) string {
+	for _, line := range strings.Split(raw, "\n") {
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		unit := filepath.Base(strings.TrimRight(parts[2], "/"))
+		if update.ValidUserUnit(unit) {
+			return unit
+		}
+	}
+	return ""
 }
 
 func writeExecutable(source, dest string) error {
@@ -116,7 +158,18 @@ func handoff(path string) error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		return exec.CommandContext(ctx, "systemctl", "--user", action, "familiar.service").Run()
+		unit := p.Unit
+		if unit == "" {
+			unit = "familiar.service"
+		}
+		if !update.ValidUserUnit(unit) {
+			return errors.New("invalid systemd user unit in handoff")
+		}
+		b, err := exec.CommandContext(ctx, "systemctl", "--user", action, "--", unit).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%s %s: %w (%s)", action, unit, err, strings.TrimSpace(string(b)))
+		}
+		return nil
 	}
 	start := func(exe string) (*exec.Cmd, error) {
 		if p.Systemd {
@@ -126,7 +179,7 @@ func handoff(path string) error {
 	}
 	if p.Systemd {
 		if e = enter("stop"); e != nil {
-			installResult(p.Directory, "Service did not stop. Restart the old service and cancel the upgrade in About.")
+			installResult(p.Directory, "Service did not stop. "+e.Error()+" Restart the old service and cancel the upgrade in About.")
 			return e
 		}
 	}
@@ -158,10 +211,14 @@ func handoff(path string) error {
 				return reason
 			}
 		}
+		previousVersion := p.Previous
+		if previousVersion == "" {
+			previousVersion = legal.Version()
+		}
 		if _, ce := start(p.Old); ce == nil {
 			for i := 0; i < 50; i++ {
 				endpoint, s, ce := readActive(p.Directory, 350*time.Millisecond)
-				if ce == nil && s.Host.ID == p.Host && s.Version == legal.Version() {
+				if ce == nil && s.Host.ID == p.Host && s.Version == previousVersion {
 					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 					_ = familiar.Control(ctx, endpoint, familiar.Command{Action: "update-finish", Value: "cancel"}, nil)
 					cancel()
@@ -177,19 +234,24 @@ func handoff(path string) error {
 	if e != nil || sha != p.Hash {
 		return fail(errors.New("verified executable changed before activation"))
 	}
+	if runtime.GOOS == "windows" && p.GUIHash != "" {
+		if guiSHA, err := update.FileSHA(filepath.Join(filepath.Dir(p.Next), "Familiar.exe")); err != nil || guiSHA != p.GUIHash {
+			return fail(errors.New("verified Windows desktop launcher changed before activation"))
+		}
+	}
 	if runtime.GOOS == "linux" {
 		if e = writeExecutable(p.Old, previous); e != nil {
-			return fail(errors.New("could not stage old Linux executable"))
+			return fail(fmt.Errorf("could not stage old Linux executable: %w", e))
 		}
 		if e = writeExecutable(p.Next, p.Old); e != nil {
-			return fail(errors.New("could not replace Linux executable"))
+			return fail(fmt.Errorf("could not replace Linux executable: %w", e))
 		}
 		installed = true
 		candidate = p.Old
 	}
 	newProcess, e = start(candidate)
 	if e != nil {
-		return fail(errors.New("updated runtime did not start"))
+		return fail(fmt.Errorf("updated runtime did not start: %w", e))
 	}
 	for i := 0; i < 65; i++ {
 		endpoint, s, check := readActive(p.Directory, 400*time.Millisecond)

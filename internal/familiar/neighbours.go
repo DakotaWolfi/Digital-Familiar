@@ -127,7 +127,7 @@ func storeVisitItem(d *Durable, c Command, p Project) error {
 	if d.HouseOccupants[c.ID] != p.ID || !houseAccess(p, c.ID) || w.Kind != "visit" || w.Phase != "visit-inside" || t.Actor != c.ID || t.State != "carried" {
 		return errors.New("only the visitor can store its carried item in an accessible house")
 	}
-	if !storedRoom(d, p.ID) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+	if !canStore(d, p.ID, storageOwner(p, t, c.ID)) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
 		return errors.New("house storage is full")
 	}
 	if t.Owner == "" {
@@ -153,14 +153,14 @@ func residentHouse(d *Durable, visitor, recipient string) Project {
 	return Project{}
 }
 
-func hasWorkshop(p Project) bool {
-	return isHouse(p) && (p.Kind == "workbench" || p.Kind == "community workshop" || condition(p).Level >= 3 || contains(condition(p).Features, "workshop area"))
+func hasWorkshop(d *Durable, p Project) bool {
+	return isHouse(p) && (p.Kind == "workbench" || p.Kind == "community workshop" || condition(p).Level >= 3 || installedBenefit(d, p.ID, "bench") > 0)
 }
 
 func benchFor(d *Durable, f Familiar, wanted string) Project {
 	var best Project
 	for _, b := range d.Projects {
-		if hasWorkshop(b) && !b.Hidden && houseAccess(b, f.ID) && (wanted == "" || b.ID == wanted) && (best.ID == "" || b.ID < best.ID) {
+		if hasWorkshop(d, b) && !b.Hidden && houseAccess(b, f.ID) && (wanted == "" || b.ID == wanted) && (best.ID == "" || b.ID < best.ID) {
 			best = b
 		}
 	}
