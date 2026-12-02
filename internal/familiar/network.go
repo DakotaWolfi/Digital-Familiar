@@ -38,6 +38,7 @@ type Host struct {
 	globalViewMu              sync.RWMutex
 	globalActivities          map[string]guestActivity
 	globalView                HubStatus
+	globalConnectionAt        time.Time
 	globalHTTP                *http.Client
 	globalRetryUntil          atomic.Int64
 	instance, hostname, board string
@@ -154,7 +155,7 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 		}
 	}()
 	h.addr = l.Addr().String()
-	a, e := net.Listen("tcp", admin)
+	a, e := listenLocal(dir, admin, s.data.Token)
 	if e != nil {
 		cancel()
 		return nil, e
@@ -708,6 +709,25 @@ func Endpoint(dir string) (LocalEndpoint, error) {
 	}
 	return p, e
 }
+
+func listenLocal(dir, address, token string) (net.Listener, error) {
+	host, port, _ := net.SplitHostPort(address)
+	if port == "0" && net.ParseIP(host).IsLoopback() {
+		// Browser tabs retain their origin and session credentials across a
+		// runtime restart. Prefer the previous port for this state directory.
+		if previous, err := Endpoint(dir); err == nil && secureEqual(previous.Token, token) {
+			previousHost, previousPort, err := net.SplitHostPort(strings.TrimPrefix(previous.URL, "http://"))
+			if err == nil && previousHost == host && previousPort != "0" &&
+				previous.URL == "http://"+net.JoinHostPort(host, previousPort) {
+				if listener, err := net.Listen("tcp", net.JoinHostPort(host, previousPort)); err == nil {
+					return listener, nil
+				}
+			}
+		}
+	}
+	return net.Listen("tcp", address)
+}
+
 func Control(ctx context.Context, ep LocalEndpoint, c Command, out any) error {
 	u, e := url.Parse(ep.URL)
 	if e != nil || u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback() {

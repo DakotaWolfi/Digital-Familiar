@@ -8,7 +8,21 @@ if(guestRoute)location.replace('/habitat.html?guest='+encodeURIComponent(guestRo
 let fleet,local,focus=new URLSearchParams(location.search).get('id'),chosen=new Map(),selections=new Set();
 function node(tag,text,cl){const el=document.createElement(tag);if(text!==undefined)el.textContent=tr(text);if(cl)el.className=cl;return el}
 function option(sel,val,label){const o=node('option',label);o.value=val;sel.append(o)}
-async function call(Action,more={}){const r=await fetch('/local',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({Action,...more})});if(!r.headers.get('content-type')?.includes('json'))throw Error('Open the dashboard from the local application.');const v=await r.json();if(v.Error)throw Error(v.Error);return v.Data}
+async function call(Action,more={},signal){
+ let r;
+ try{
+  r=await fetch('/local',{method:'POST',mode:'same-origin',redirect:'error',signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({Action,...more})});
+ }catch{
+  throw Error(signal?.aborted?'The local dashboard request timed out.':'The local Familiar runtime could not be reached. Start the application or reopen its dashboard.');
+ }
+ if(r.status===403)throw Error('Local dashboard authorization was denied. Reopen the dashboard from the Familiar application.');
+ if(!r.headers.get('content-type')?.includes('json'))throw Error(tr('Unexpected response from the local Familiar runtime.')+' HTTP '+r.status);
+ let v;
+ try{v=await r.json();}catch{throw Error(signal?.aborted?'The local dashboard request timed out.':'The local Familiar runtime returned an incomplete response.');}
+ if(v?.Error)throw Error(v.Error);
+ if(!r.ok||!v||typeof v!=='object'||!('Data' in v))throw Error(tr('Unexpected response from the local Familiar runtime.')+' HTTP '+r.status);
+ return v.Data;
+}
 function name(id){return fleet?.Online.find(s=>s.Host.ID===id)?.Host.Name||fleet?.Offline?.find(p=>p.ID===id)?.Name||id?.slice(0,12)||'unassigned'}
 function showReport(rep,op){$('activity').hidden=false;const box=$('progress');box.replaceChildren();for(const p of rep.Items||[]){const row=node('p',petName(p.ID)+' · '+tr(p.Phase)+' · '+name(p.Source)+' → '+name(p.Destination));if(p.Detail)row.append(node('small',p.Detail));if(p.Ready&&p.Source!==p.Destination)row.append(node('small','Destination activated. Previous host released ownership.'));if(!p.Ready&&p.Alternatives?.length)row.append(node('small','Available destinations: '+p.Alternatives.map(h=>h.Name).join(', ')));box.append(row)}box.append(node('strong',rep.SafeShutdown?'Safe to shut down':rep.Ready?(op==='prepare-to-leave'?'Ready to leave':'Completed'):'Awaiting completion'))}
 let memoryLimit=12, ownerMemories=[];

@@ -1,5 +1,9 @@
 # Upgrade an inhabited household
 
+## Upgrading from v0.4.8.2 to v0.4.8.3
+
+Keep the existing private state directory when updating Windows or Linux. On Android install the matching package with the same permanent signer. The hotfix reuses existing enrollment, settings and travel journals. No portal update is required. [Travel Hub verification](global-travel.md#v0483-verification)
+
 ## Upgrading from v0.4.8.1 to v0.4.8.2
 
 On Windows and Linux use **About → Check for updates**, or stop the runtime before manually replacing its binaries and keep its existing private state directory. Keep the updater’s backup. Android users can install the v0.4.8.2 APK over v0.4.8.1 using the same package ID and permanent signing key. Keep the living and side-by-side APKs matched to their installed package IDs. The update requires no reset, recreation of familiar identities, or Travel Hub database change. Finish active approaches before restarting where practical. Existing travel custody and pending receipts remain durable. [Android signing](android-signing.md)

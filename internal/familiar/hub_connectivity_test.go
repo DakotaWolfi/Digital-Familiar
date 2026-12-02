@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -96,5 +98,154 @@ func TestTravelHubProbeReportsTimeoutAfterHeaders(t *testing.T) {
 	got := testTravelHub(context.Background(), client, server.URL)
 	if got.Category != "timeout" || got.HTTP != http.StatusOK {
 		t.Fatalf("unexpected probe result %+v", got)
+	}
+}
+
+func TestHubSyncPreservesLeaseAndDepartureDuringFailures(t *testing.T) {
+	h := machine(t, "Travel host", "desktop")
+	resident, traveller := born(t, h, "Resident"), born(t, h, "Traveller")
+	token, guest, departure := id()+id(), id(), id()
+	var mode, requests, renewals, departures atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		var request struct {
+			Operation string `json:"op"`
+			ID        string `json:"id"`
+			Serial    uint64 `json:"serial"`
+		}
+		if r.Header.Get("Authorization") != "Bearer "+token || json.NewDecoder(r.Body).Decode(&request) != nil {
+			t.Error("invalid authenticated fixture request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if mode.Load() == 3 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		if mode.Load() == 4 {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprintf(w, `{"v":1,"error":%q}`, token)
+			return
+		}
+		var data any
+		switch request.Operation {
+		case "publish":
+			data = map[string]int64{"now": now()}
+		case "directory":
+			data = hubDirectory{Destinations: []HubDestination{}, Homes: []string{h.ID}}
+		case "poll":
+			if mode.Load() == 2 {
+				fmt.Fprint(w, `{"v":1,"data":{"owned":[]}}`)
+				return
+			}
+			data = hubPoll{Owned: []HubTrip{}, Offers: []HubTrip{{ID: guest, Destination: h.ID, State: "visiting", Epoch: 2}}}
+		case "lease":
+			renewals.Add(1)
+			data = HubTrip{ID: guest, State: "visiting", Epoch: 2, Serial: request.Serial, Now: now(), Lease: now() + 40}
+		case "depart":
+			departures.Add(1)
+			if request.ID != departure {
+				t.Error("departure replay changed the journal ID")
+			}
+			if mode.Load() == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, `{"v":1,"error":"hub-unavailable"}`)
+				return
+			}
+			data = HubTrip{ID: departure, Familiar: traveller.ID, Source: h.ID, Epoch: traveller.Epoch, State: "queued"}
+		default:
+			t.Errorf("unexpected operation %q", request.Operation)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"v": 1, "data": data})
+	}))
+	defer server.Close()
+	h.globalHTTP = server.Client()
+	var saved hubLink
+	require(t, h.DB.update(func(d *Durable) error {
+		state := initHubState(d)
+		saved = hubLink{URL: server.URL, Token: token, Household: id(), Realm: realm(d), Accepting: true}
+		state.Link = saved
+		state.Visits[guest] = hubGuest{Epoch: 2, Serial: 1, Instance: h.instance}
+		state.Out[departure] = hubDeparture{Familiar: traveller, Target: id() + id(), Minutes: 15}
+		delete(d.Residents, traveller.ID)
+		return nil
+	}))
+	h.globalViewMu.Lock()
+	h.globalActivities = map[string]guestActivity{guest: {Trip: HubTrip{ID: guest}, Name: "exploring", Deadline: time.Now().Add(10 * time.Second)}}
+	h.globalViewMu.Unlock()
+	sync := func() error {
+		_, err := h.Do(t.Context(), Command{Action: "global-sync"})
+		return err
+	}
+
+	_, err := h.Do(t.Context(), Command{Action: "global-directory"})
+	require(t, err)
+	if status := h.hubStatus(); !status.DirectoryFresh || status.StatusFresh {
+		t.Fatalf("destination freshness depends on an unrelated trip poll: %+v", status)
+	}
+
+	mode.Store(1)
+	if err := sync(); hubProblem(err).Category != "api-unavailable" {
+		t.Fatalf("departure error not classified: %v", err)
+	}
+	status := h.hubStatus()
+	if renewals.Load() != 1 || status.GuestActivities[guest] == "paused" ||
+		status.LastContact == 0 || status.LastSync != 0 || status.StatusFresh ||
+		status.Operations["depart"].HTTP != http.StatusServiceUnavailable || len(status.Journals) != 1 {
+		t.Fatalf("departure failure blocked or hid healthy lease renewal: %+v", status)
+	}
+
+	mode.Store(2)
+	if err := sync(); hubProblem(err).Category != "api" {
+		t.Fatalf("accepted an incomplete trip list: %v", err)
+	}
+	h.DB.view(func(d *Durable) {
+		if d.Global.Visits[guest].Serial != 2 || d.Global.Out[departure].Familiar.ID != traveller.ID {
+			t.Error("incomplete trip list cleared durable travel custody")
+		}
+	})
+	if status = h.hubStatus(); status.Operations["poll"].LastSuccess == 0 || status.StatusFresh {
+		t.Fatalf("incomplete trip list replaced the last successful poll: %+v", status)
+	}
+
+	mode.Store(3)
+	if err := sync(); hubProblem(err).Category != "rate-limit" {
+		t.Fatalf("rate limit not classified: %v", err)
+	}
+	before := requests.Load()
+	if err := sync(); hubProblem(err).Category != "rate-limit" || requests.Load() != before || h.hubStatus().RetryAt == 0 {
+		t.Fatalf("request ignored active Retry-After: %v", err)
+	}
+	h.globalRetryUntil.Store(time.Now().Add(-time.Second).UnixNano())
+
+	mode.Store(4)
+	if err := sync(); hubProblem(err).Category != "authentication" {
+		t.Fatalf("host authentication failure not classified: %v", err)
+	}
+	status = h.hubStatus()
+	diagnostics, err := json.Marshal(status)
+	require(t, err)
+	if status.Connection != "authentication" || strings.Contains(string(diagnostics), token) {
+		t.Fatal("authentication diagnostics are missing or expose a token")
+	}
+
+	mode.Store(0)
+	require(t, sync())
+	require(t, sync())
+	status = h.hubStatus()
+	if status.Connection != "connected" || !status.StatusFresh || status.LastSync == 0 || status.Failure != "" ||
+		len(status.Journals) != 0 || departures.Load() != 2 || activeCount(traveller.ID, h) != 0 ||
+		activeCount(resident.ID, h) != 1 || h.hubLink() != saved {
+		t.Fatalf("sync did not recover with the original state and a single journal replay: %+v", status)
+	}
+
+	h.globalViewMu.Lock()
+	h.globalConnectionAt = time.Now().Add(-hubStatusFreshFor)
+	h.globalViewMu.Unlock()
+	if stale := h.hubStatus(); stale.Connection != "stale" || stale.StatusFresh || stale.Admission.PublishedAt == 0 {
+		t.Fatalf("historical heartbeat was presented as current connectivity: %+v", stale)
 	}
 }

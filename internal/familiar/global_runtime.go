@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -40,6 +41,16 @@ func (h *Host) hubStatus() HubStatus {
 	h.globalViewMu.RLock()
 	s := h.globalView
 	s.Guests = append([]HubTrip(nil), s.Guests...)
+	s.Operations = maps.Clone(s.Operations)
+	current := time.Now()
+	if s.Connection == "connected" && current.Sub(h.globalConnectionAt) >= hubStatusFreshFor {
+		s.Connection = "stale"
+	}
+	s.StatusFresh = s.Connection == "connected" && s.LastContact > 0 &&
+		current.Sub(time.Unix(s.LastContact, 0)) < hubStatusFreshFor &&
+		s.Operations["poll"].Category == "" && s.Operations["publish"].Category == ""
+	s.DirectoryFresh = s.Connection == "connected" && s.DirectoryChecked &&
+		current.Sub(time.Unix(s.DirectoryAt, 0)) < hubDirectoryFreshFor && s.Operations["directory"].Category == ""
 	s.GuestActivities = make(map[string]string, len(h.globalActivities))
 	for trip, a := range h.globalActivities {
 		state := "paused"
@@ -51,8 +62,12 @@ func (h *Host) hubStatus() HubStatus {
 	h.globalViewMu.RUnlock()
 	link := h.hubLink()
 	s.URL, s.Household, s.Accepting, s.Automatic = link.URL, link.Household, link.Accepting, link.Automatic
-	if retry := time.Unix(0, h.globalRetryUntil.Load()); time.Now().Before(retry) {
+	if retry := time.Unix(0, h.globalRetryUntil.Load()); current.Before(retry) {
 		s.RetryAt = retry.Unix()
+		s.NextSyncAt = max(s.NextSyncAt, s.RetryAt)
+		if s.Household != "" {
+			s.Connection, s.StatusFresh, s.DirectoryFresh = "rate-limit", false, false
+		}
 	}
 	h.DB.view(func(d *Durable) {
 		s.Pending = hubPending(d)
@@ -155,6 +170,7 @@ func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 		if err == nil {
 			h.globalView.Destinations = result.Destinations
 			h.globalView.DirectoryChecked = true
+			h.globalView.DirectoryAt = time.Now().Unix()
 			h.globalView.EnrolledHomes = result.Homes
 		}
 		h.globalViewMu.Unlock()
@@ -192,28 +208,54 @@ func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 	return nil, errors.New("unknown travel hub action")
 }
 
+const hubSyncInterval = 15 * time.Second
+const hubRetryStart = 3 * time.Second
+
 func (h *Host) maintainGlobalTravel() {
-	tick := time.NewTicker(15 * time.Second)
-	defer tick.Stop()
+	delay, backoff := hubSyncInterval, hubRetryStart
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
 	for {
+		h.globalViewMu.Lock()
+		h.globalView.NextSyncAt = time.Now().Add(delay).Unix()
+		h.globalViewMu.Unlock()
 		select {
 		case <-h.ctx.Done():
 			return
-		case <-tick.C:
+		case <-timer.C:
 		}
-		if link := h.hubLink(); link.Household != "" && h.globalMu.TryLock() {
-			ctx, stop := context.WithTimeout(h.ctx, 18*time.Second)
-			err := h.syncHub(ctx, link, false)
-			stop()
-			h.globalMu.Unlock()
-			h.globalViewMu.Lock()
-			h.globalView.Failure = ""
-			if err != nil {
-				h.globalView.Failure = err.Error()
-			}
-			h.globalViewMu.Unlock()
+
+		delay = hubSyncInterval
+		if link := h.hubLink(); link.Household != "" {
+			delay = h.backgroundHubSync(link, &backoff)
 		}
+		timer.Reset(delay)
 	}
+}
+
+func (h *Host) backgroundHubSync(link hubLink, backoff *time.Duration) time.Duration {
+	if wait := time.Until(time.Unix(0, h.globalRetryUntil.Load())); wait > 0 {
+		return wait
+	}
+	if !h.globalMu.TryLock() {
+		return hubRetryStart
+	}
+	defer h.globalMu.Unlock()
+
+	start := time.Now()
+	ctx, stop := context.WithTimeout(h.ctx, 18*time.Second)
+	defer stop()
+	err := h.syncHub(ctx, link, false)
+	if wait := time.Until(time.Unix(0, h.globalRetryUntil.Load())); wait > 0 {
+		return wait
+	}
+	if err != nil && contains([]string{"dns", "dns-timeout", "refused", "timeout", "network", "api-unavailable"}, hubProblem(err).Category) {
+		delay := *backoff
+		*backoff = min(hubSyncInterval, delay*2)
+		return delay
+	}
+	*backoff = hubRetryStart
+	return max(time.Second, time.Until(start.Add(hubSyncInterval)))
 }
 
 func (h *Host) publishHub(ctx context.Context, link hubLink, offline bool) error {
@@ -221,7 +263,7 @@ func (h *Host) publishHub(ctx context.Context, link hubLink, offline bool) error
 	visits := 0
 	h.DB.view(func(d *Durable) { visits = len(d.Global.Visits) })
 	link = h.hubLink()
-	admission := HubAdmission{Free: s.Available, Visitors: visits, PublishedAt: now()}
+	admission := HubAdmission{Free: s.Available, Visitors: visits}
 	switch {
 	case offline || s.Draining:
 		admission.Reason = "Host is paused or shutting down."
@@ -243,6 +285,7 @@ func (h *Host) publishHub(ctx context.Context, link hubLink, offline bool) error
 		"saved_accepting": link.Accepting, "admission_reason": admission.Reason,
 	}, &result)
 	if err == nil {
+		admission.PublishedAt = now()
 		if result.Admission != nil {
 			admission.Accepting = result.Admission.Accepting
 			admission.Free = min(admission.Free, max(0, result.Admission.Free))
@@ -265,25 +308,17 @@ func (h *Host) publishHub(ctx context.Context, link hubLink, offline bool) error
 	return err
 }
 
-func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) error {
+func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) (err error) {
+	start := time.Now()
+	h.globalViewMu.Lock()
+	h.globalView.Syncing = true
+	h.globalViewMu.Unlock()
+	defer func() { h.recordHubOperation("sync", start, err) }()
 	if h.routes.contact(h.ID).Conflict {
-		return errors.New("host identity conflicted; travel paused")
+		return hubResponseError("identity", "Host identity conflicted. Resolve the duplicate identity to resume global travel.")
 	}
 	if err := h.publishHub(ctx, link, shutdown); err != nil {
 		return err
-	}
-	visitorEvents := h.flushVisitorEvents(ctx, link)
-	var departures map[string]hubDeparture
-	h.DB.view(func(d *Durable) { departures = copyState(d.Global.Out) })
-	for tx, j := range departures {
-		if _, err := h.flushDeparture(ctx, link, tx, j); err != nil {
-			// Other leases should still renew after a definite departure rejection.
-			var pending bool
-			h.DB.view(func(d *Durable) { _, pending = d.Global.Out[tx] })
-			if pending {
-				return err
-			}
-		}
 	}
 	var poll hubPoll
 	if err := h.hubPost(ctx, link, link.Token, "poll", nil, &poll); err != nil {
@@ -311,13 +346,11 @@ func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) error {
 			}
 		}
 	}
-	first := visitorEvents
+	var first error
+	accepting := !shutdown && h.hubLink().Accepting
 	for id, t := range offers {
 		g, known := visits[id]
-		if shutdown || !h.hubLink().Accepting || t.Recall || g.Stopping {
-			if known {
-				first = errors.Join(first, h.releaseGuest(ctx, link, t, g))
-			}
+		if !accepting || t.Recall || g.Stopping {
 			continue
 		}
 		if !known && t.State == "queued" {
@@ -335,6 +368,28 @@ func (h *Host) syncHub(ctx context.Context, link hubLink, shutdown bool) error {
 				continue
 			}
 			first = errors.Join(first, h.renewGuest(ctx, link, t, g))
+		}
+	}
+
+	// Renew active leases before replaying unrelated journals. Experience
+	// receipts still precede surrender, when the portal can fence further writes.
+	first = errors.Join(first, h.flushVisitorEvents(ctx, link))
+	for id, t := range offers {
+		if g, known := visits[id]; known && (!accepting || t.Recall || g.Stopping) {
+			first = errors.Join(first, h.releaseGuest(ctx, link, t, g))
+		}
+	}
+	var departures map[string]hubDeparture
+	h.DB.view(func(d *Durable) { departures = copyState(d.Global.Out) })
+	for tx, j := range departures {
+		if _, err := h.flushDeparture(ctx, link, tx, j); err != nil {
+			// An uncertain response leaves this same ID in the journal for retry.
+			var pending bool
+			h.DB.view(func(d *Durable) { _, pending = d.Global.Out[tx] })
+			if pending {
+				first = errors.Join(first, err)
+				break
+			}
 		}
 	}
 	if shutdown {
