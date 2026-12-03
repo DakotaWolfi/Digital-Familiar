@@ -108,6 +108,10 @@ def main():
             assert moved["X"]==740
             page.locator("#worlditems").select_option(wood["ID"])
             expect(page.locator("#worlditems")).to_have_value(wood["ID"])
+            page.locator("#object-actions summary").click()
+            expect(page.locator("#worldpin")).to_be_visible()
+            expect(page.locator("#worldunpin")).to_be_hidden()
+            expect(page.locator("#world-recycle-fragment")).to_be_hidden()
             with page.expect_response(lambda r: r.url.endswith("/local") and r.request.post_data_json.get("Value")=="give") as given:
                 page.locator("#giveworld").click()
             result=given.value.json()

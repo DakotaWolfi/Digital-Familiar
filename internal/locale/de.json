@@ -1546,6 +1546,7 @@
   "the runtime is shutting down": "Der Hintergrunddienst wird beendet.",
   "finish the pending update before stopping": "Schliesse zuerst das ausstehende Update ab.",
   "only a fresh host can join through LAN pairing; use the existing private invitation workflow otherwise": "Nur eine frische Installation kann lokal beitreten. Nutze sonst die private Einladung.",
+  "Object options": "Objektoptionen",
   "Open device profile": "Geräteprofil öffnen",
   "Download private settings backup": "Private Sicherung herunterladen",
   "Validate and save settings": "Einstellungen prüfen und speichern",
