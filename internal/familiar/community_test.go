@@ -76,7 +76,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 		d.Objects[t.ID] = t
 		return nil
 	}))
-	var departure, carried, returned, ordinary, repairs, expanded, furnished, commons, realProgress bool
+	var departure, carried, returned, ordinary, repairs, expanded, furnished, commons, realProgress, travellerHome bool
 	var project string
 	var vacancyHelper string
 	for n := 0; n < 2400; n++ {
@@ -112,6 +112,8 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 			p.DB.view(func(z *Durable) {
 				_, atHome := a.Residents[b.ID]
 				_, visiting := z.Residents[b.ID]
+				// A past return does not settle a later expedition.
+				travellerHome = atHome && !visiting && len(a.Trips) == 0
 				if atHome || visiting {
 					hostsHaveTraveller = atHome != visiting
 					return
@@ -160,11 +162,11 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 				t.Error("world exceeded configured bounds")
 			}
 		})
-		if n >= 1200 && repairs && expanded && furnished && departure && carried && returned && commons && ordinary && realProgress && vacancyHelper != "" {
+		if n >= 1200 && repairs && expanded && furnished && departure && carried && returned && commons && ordinary && realProgress && travellerHome && vacancyHelper != "" {
 			break
 		}
 	}
-	if !repairs || !expanded || !furnished || !departure || !carried || !returned || !commons || !ordinary || !realProgress || vacancyHelper == "" {
+	if !repairs || !expanded || !furnished || !departure || !carried || !returned || !commons || !ordinary || !realProgress || !travellerHome || vacancyHelper == "" {
 		h.DB.view(func(d *Durable) {
 			lightingHome := d.Projects[homes[1].ID]
 			resident := d.Residents[b.ID]
@@ -182,7 +184,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 				}
 			}
 		})
-		t.Fatalf("maintenance=%v expansion=%v lighting=%v trip=%v cargo=%v return=%v communal=%v ordinary=%v progress=%v vacant=%v", repairs, expanded, furnished, departure, carried, returned, commons, ordinary, realProgress, vacancyHelper != "")
+		t.Fatalf("maintenance=%v expansion=%v lighting=%v trip=%v cargo=%v return=%v communal=%v ordinary=%v progress=%v traveller home=%v vacant=%v", repairs, expanded, furnished, departure, carried, returned, commons, ordinary, realProgress, travellerHome, vacancyHelper != "")
 	}
 	require(t, p.move(ctx, away.ID, h.ID, "manual return from test visit"))
 	f, ok := h.resident(away.ID)
@@ -197,7 +199,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 	defer x.Close()
 	x.view(func(d *Durable) {
 		if len(d.Residents) != 4 || d.Projects[project].Finished == 0 || condition(d.Projects[homes[0].ID]).Level < 2 || len(d.Trips) > 0 {
-			t.Error("household progress did not survive reopening")
+			t.Errorf("household progress after reopening: residents=%d project finished=%v home level=%d active trips=%d", len(d.Residents), d.Projects[project].Finished != 0, condition(d.Projects[homes[0].ID]).Level, len(d.Trips))
 		}
 	})
 	y, e := Open(peerPath)
@@ -205,7 +207,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 	defer y.Close()
 	y.view(func(d *Durable) {
 		if len(d.Residents) != 0 || len(d.Receipts) == 0 {
-			t.Error("destination recovery state is incomplete")
+			t.Errorf("destination after reopening: residents=%d receipts=%d", len(d.Residents), len(d.Receipts))
 		}
 	})
 	t.Log("Unattended two-host household repaired three occupied homes and an installed bench, repaired a vacant home, expanded a residence, built a shared building with multiple contributors, performed a lighting expedition and preserved durable records.")
