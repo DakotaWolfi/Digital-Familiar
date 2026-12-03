@@ -123,6 +123,7 @@ func (h *Host) tick() {
 func (h *Host) advanceResidents(d *Durable, hw Hardware) []Familiar {
 	var observations []Familiar
 	perf := resources(d.Config, hw)
+	pruneMosaics(d)
 	replenishProjects(d, h.ID)
 	ids := make([]string, 0, len(d.Residents))
 	for k := range d.Residents {

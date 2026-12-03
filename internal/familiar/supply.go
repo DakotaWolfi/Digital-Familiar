@@ -75,7 +75,7 @@ func objectAccounting(d *Durable) ObjectAccounting {
 		case t.State == "carried":
 			location = "carried"
 			v.Carried++
-		case t.ReservedFor != "" && d.Projects[t.ReservedFor].ID != "":
+		case t.ReservedFor != "" && d.Projects[t.ReservedFor].ID != "" && !contains(d.MosaicDrafts[t.ReservedFor].Tiles, t.ID):
 			location = "staged"
 			v.Staged++
 		case t.State == "stored" || t.State == "installed":

@@ -137,6 +137,9 @@ func planCommunity(d *Durable, f *Familiar, l *Life, host string) bool {
 	if loose >= 4 || benches > 0 {
 		kind = "community warehouse"
 	}
+	if communityArtAcceptsLoose(d) && communalAvailable(d, "community gallery") && len(galleryTiles(d)) >= 4 {
+		kind = "community gallery"
+	}
 	if !communalAvailable(d, kind) {
 		return false
 	}

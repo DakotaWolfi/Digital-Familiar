@@ -55,6 +55,7 @@ type Project struct {
 	Shared                      bool `json:",omitempty"`
 }
 type Work struct {
+	CommunityArt                 bool   `json:",omitempty"`
 	Display                      string `json:",omitempty"`
 	Source                       string `json:",omitempty"`
 	Expires                      int64  `json:",omitempty"`
@@ -433,7 +434,7 @@ func (h *Host) world(c Command) (any, error) {
 			v.HideObjects = c.Reserve
 			d.Clutter = &v
 			return nil
-		case "house-stack-split", "house-stack-merge", "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble", "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-appearance", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
+		case "house-stack-split", "house-stack-merge", "house-mosaic-cancel", "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble", "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-appearance", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
 			v, e := houseCommand(d, c, h.ID)
 			result = v
 			return e
@@ -848,7 +849,7 @@ func beginWork(d *Durable, f *Familiar, l *Life, t Toy, project, kind string) er
 	if kind != "inspect" && kind != "eat" && worldSettings(d).Carry == 0 {
 		return errors.New("carrying is disabled on this host")
 	}
-	if fragmentDisplayed(d, t.ID) || t.ID == "" || t.ReservedFor != "" || t.SupplyFor != "" && t.SupplyFor != project || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
+	if fragmentDisplayed(d, t.ID) || t.ID == "" || (t.ReservedFor != "" && !(kind == mosaicDelivery && mosaicWorkAllowed(d, d.Projects[project], t))) || t.SupplyFor != "" && t.SupplyFor != project || t.Locked || t.Hidden || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !(kind == "eat" && t.Shared)) ||
 		(t.State != "available" && t.State != "stored") {
 		return errors.New("object is not available to this familiar")
 	}

@@ -26,6 +26,8 @@ type HouseView struct {
 	StackRestrictions      map[string]string
 	Containers             map[string]ContainerSpace
 	Artwork                []Artwork
+	Mosaic                 *MosaicDraft `json:",omitempty"`
+	DisplaySlots           int
 	Furniture              map[string]FurnitureInfo
 	Benefits, NextBenefits HomeBenefits
 	NextMaterials          map[string]int `json:",omitempty"`
@@ -187,6 +189,10 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 			v.Recipes[k] = copyState(recipe(d, k))
 		}
 		v.Space, v.Artwork, v.Furniture = houseSpace(d, p, ""), houseArt(d, p.ID), furnitureInfo
+		v.DisplaySlots = displayLimit(p)
+		if draft, ok := d.MosaicDrafts[p.ID]; ok {
+			v.Mosaic = &draft
+		}
 		v.Stacks, v.Containers = inspectStorage(d, houseItems(d, p.ID, ""), p.ID)
 		v.StackRestrictions = map[string]string{}
 		v.Structure, v.Interior = copyState(p), copyState(houseSettings(p))
@@ -288,6 +294,8 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		return improvementCommand(d, p, c)
 	case "house-stack-split", "house-stack-merge":
 		return nil, changeMaterialStack(d, p, t.ID, c)
+	case "house-mosaic-cancel":
+		return nil, cancelMosaicCommand(d, p, c)
 	case "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble":
 		return artworkCommand(d, p, c)
 	case "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item":
@@ -419,7 +427,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			}
 		}
 	case "house-remove":
-		if len(houseArt(d, p.ID)) > 0 {
+		if len(houseArt(d, p.ID)) > 0 || d.MosaicDrafts[p.ID].Name != "" {
 			return nil, errors.New("disassemble the artwork before removing this house")
 		}
 		if p.Improvement != nil || p.Deferred != nil {
@@ -530,7 +538,7 @@ func startTidy(d *Durable, f *Familiar, l *Life, host string) bool {
 		if !ok {
 			continue
 		}
-		if residentReserve(d, t) {
+		if residentReserve(d, t) || looseGalleryTile(t) && communityArtAcceptsLoose(d) {
 			continue
 		}
 		if best.ID == "" || t.Discovered > best.Discovered || t.Discovered == best.Discovered && t.ID < best.ID {

@@ -12,12 +12,17 @@ type Artwork struct {
 	ID, House, Owner, Name string
 	Fragments              []string
 	Exhibition             bool
+	Columns, Rows          int      `json:",omitempty"`
+	Artists                []string `json:",omitempty"`
+	Created                int64    `json:",omitempty"`
+	DisplayCondition       int      `json:",omitempty"`
 }
 
 func houseArt(d *Durable, pid string) []Artwork {
 	var out []Artwork
 	for _, a := range d.Artworks {
 		if a.House == pid {
+			a.DisplayCondition = condition(d.Projects[pid]).Parts["walls"]
 			out = append(out, a)
 		}
 	}
@@ -74,7 +79,7 @@ func makeArtwork(d *Durable, p Project, actor, name string, ids []string) (Artwo
 	if actor == "" || d.Residents[actor].ID == "" || !houseAccess(p, actor) || len(ids) < 2 || len(ids) > 4 {
 		return a, errors.New("choose two to four fragments owned by one resident")
 	}
-	if len(houseArt(d, p.ID)) >= 1+condition(p).Level {
+	if !artworkRoom(d, p) {
 		return a, errors.New("this gallery has no display space")
 	}
 	var err error
@@ -89,12 +94,16 @@ func makeArtwork(d *Durable, p Project, actor, name string, ids []string) (Artwo
 		seen[id] = true
 	}
 	a = Artwork{ID: id(), House: p.ID, Owner: actor, Name: name, Fragments: append([]string(nil), ids...)}
+	saveArtwork(d, a)
+	logHouse(d, p.ID, actor, "assembled artwork", name)
+	return a, nil
+}
+
+func saveArtwork(d *Durable, a Artwork) {
 	if d.Artworks == nil {
 		d.Artworks = map[string]Artwork{}
 	}
 	d.Artworks[a.ID] = a
-	logHouse(d, p.ID, actor, "assembled artwork", name)
-	return a, nil
 }
 
 func fragmentTone(t Toy) (int, int) {
@@ -119,7 +128,7 @@ func fragmentTone(t Toy) (int, int) {
 }
 
 func chooseArtwork(d *Durable, p Project, f Familiar) []string {
-	if len(houseArt(d, p.ID)) >= 1+condition(p).Level {
+	if !artworkRoom(d, p) {
 		return nil
 	}
 	type candidate struct {
@@ -128,7 +137,7 @@ func chooseArtwork(d *Durable, p Project, f Familiar) []string {
 	}
 	var options []candidate
 	for _, t := range d.Objects {
-		if !t.Pinned && !t.Gift && usableFragment(d, p, t, f.ID) {
+		if !t.Pinned && !t.Gift && !t.Favourite && usableFragment(d, p, t, f.ID) {
 			tone, pattern := fragmentTone(t)
 			options = append(options, candidate{t.ID, tone, pattern})
 		}

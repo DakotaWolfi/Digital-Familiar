@@ -58,7 +58,7 @@ func isLoose(t Toy) bool { return t.State != "stored" && t.State != "buried" && 
 // A borrowed stored object keeps its storage slot until the work finishes.
 // Materials checked into a project are charged to the stage's bounded recipe.
 func chargesLoose(d *Durable, t Toy) bool {
-	if !isLoose(t) || t.ReservedFor != "" && d.Projects[t.ReservedFor].ID != "" || t.SupplyCache && t.SupplyFor != "" {
+	if !isLoose(t) || t.ReservedFor != "" && d.Projects[t.ReservedFor].ID != "" && !contains(d.MosaicDrafts[t.ReservedFor].Tiles, t.ID) || t.SupplyCache && t.SupplyFor != "" {
 		return false
 	}
 	w := d.Work[t.Actor]

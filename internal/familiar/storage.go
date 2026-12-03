@@ -80,6 +80,7 @@ type HouseSpace struct {
 	Stored, Storage, Furniture, Footprint, RoomSpace int
 	RoomUsed, RoomLimits                             map[string]int
 	Categories                                       map[string]StoragePool
+	Reserved                                         int
 }
 
 type FurnitureInfo struct {
@@ -299,7 +300,9 @@ func houseSpace(d *Durable, p Project, exclude string) HouseSpace {
 		s.RoomUsed[placementFor(t).Room] += footprint(t)
 		s.Storage += furnishedStorage(t)
 	}
-	s.Categories = storagePools(p.Kind, base, s.Storage, items)
+	booked := mosaicReservations(d, p.ID, exclude)
+	s.Reserved = len(booked)
+	s.Categories = storagePools(p.Kind, base, s.Storage, append(items, booked...))
 	return s
 }
 
