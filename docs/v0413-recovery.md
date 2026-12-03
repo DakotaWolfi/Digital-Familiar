@@ -47,3 +47,7 @@ Household expeditions, global visits and shutdown now have separate panels. The 
 | Platform builds | Go cross-built Windows x64, Linux ARM64 and Android ARM64. These are build checks. |
 
 This environment did not run native Windows shortcuts or the historical Windows GUI/backend upgrade on the HP, physical Android/Windows LAN discovery, the Android installer, or PT35 hardware. The production portal was left untouched. Full PHP/MySQL portal integration remains part of hosted verification.
+
+## Follow-up to hosted verification 47199660769
+
+**Windows native drag.** The failed assertion followed a synthetic `WM_LBUTTONDOWN` with no physical button state while dragging a loose material in a running world. That fixture could exercise a different capture path from real input, and autonomous work could claim the same object. It also posted its display-change message without waiting for dispatch. The fixture now completes the display change synchronously, pauses autonomous work before placing the component, and sends a real primary-button gesture through `SendInput`. It verifies capture, the live preview, no early persistence, release, and movement of the same durable object on both axes. It logs the window, capture and object state if a stage fails. The original log lacks capture and reservation details, so the exact event behind that run is unconfirmed. Follow the new native check in the Windows verification job.

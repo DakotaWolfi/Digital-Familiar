@@ -5,10 +5,12 @@ package front
 import (
 	"collar.pet/familiar/internal/familiar"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // Opt-in so that ordinary test runs cannot manipulate a user's interactive desktop.
@@ -98,7 +100,8 @@ func TestNativeDesktop(t *testing.T) {
 		pet = find("Familiar.Pet", "Aster desktop check")
 		return pet != 0 && pet != oldWindow && api(user, "IsWindowVisible", pet) != 0
 	})
-	api(user, "PostMessageW", main, 0x7e, 0, 0)
+	// Finish dispatching the display change before sending pointer input.
+	send(main, 0x7e, 0, 0)
 	wait("display change preserves eligibility", func() bool {
 		return api(user, "IsWindowVisible", find("Familiar.Pet", "Aster desktop check")) != 0
 	})
@@ -177,6 +180,11 @@ func TestNativeDesktop(t *testing.T) {
 	wait("two independent companion windows", func() bool {
 		return find("Familiar.Pet", "Second window") != 0 && find("Familiar.Pet", "Aster desktop check") != 0
 	})
+	// Autonomous jobs and native pointer input both act on loose materials.
+	// Use a stationary world to test the owner's gesture in isolation.
+	if _, e = home.Do(ctx, familiar.Command{Action: "world", Value: "pause-world"}); e != nil {
+		t.Fatal(e)
+	}
 	obj, e := home.Do(ctx, familiar.Command{Action: "world", Value: "place", Name: "component", X: 430, Y: 620})
 	if e != nil {
 		t.Fatal(e)
@@ -197,18 +205,91 @@ func TestNativeDesktop(t *testing.T) {
 	if send(handle, 0x21, 0, 0) != 3 {
 		t.Fatal("component would activate on click")
 	}
-	api(user, "SetCursorPos", uintptr(r.L+10), uintptr(r.T+10))
-	send(handle, 0x201, 1, 0)
-	api(user, "SetCursorPos", uintptr(r.L+62), uintptr(r.T+44))
-	send(handle, 0x200, 1, 0)
-	send(handle, 0x202, 0, 0)
-	wait("drag persisted virtual position", func() bool {
-		for _, o := range home.Summary().Objects {
-			if o.ID == toy.ID {
-				return o.X > toy.X || o.Y > toy.Y
+	// Inject actual button state so the non-activating sprite uses its native
+	// capture and release-recovery path, including when the pointer leaves it.
+	startX, startY := (r.L+r.R)/2, (r.T+r.B)/2
+	moveCursor := func(x, y int32) {
+		t.Helper()
+		if api(user, "SetCursorPos", uintptr(x), uintptr(y)) == 0 || mouseAt() != (spot{float64(x), float64(y)}) {
+			t.Fatalf("cursor could not reach %d,%d", x, y)
+		}
+	}
+	moveCursor(startX, startY)
+	packedPoint := uintptr(uint64(uint32(startX)) | uint64(uint32(startY))<<32)
+	if hit := api(user, "WindowFromPoint", packedPoint); hit != handle {
+		t.Fatalf("the component did not own the pointer target: object=%#x actual=%#x", handle, hit)
+	}
+	down, up := uint32(0x0002), uint32(0x0004) // Left button.
+	if api(user, "GetSystemMetrics", 23) != 0 {
+		down, up = 0x0008, 0x0010 // Swapped primary button.
+	}
+	inputButton := func(flags uint32) bool {
+		// INPUT with its MOUSEINPUT union on Windows amd64 and arm64.
+		input := struct {
+			Kind              uint32
+			_                 uint32
+			X, Y              int32
+			Data, Flags, Time uint32
+			Extra             uintptr
+		}{Flags: flags}
+		return api(user, "SendInput", 1, ptr(&input), unsafe.Sizeof(input)) == 1
+	}
+	var inputHeld bool
+	defer func() {
+		if inputHeld {
+			_ = inputButton(up)
+		}
+	}()
+	if !inputButton(down) {
+		t.Fatal("Windows rejected mouse-down input")
+	}
+	inputHeld = true
+	thread := api(user, "GetWindowThreadProcessId", handle, 0)
+	capture := func() uintptr {
+		var state struct {
+			Size, Flags                                        uint32
+			Active, Focus, Capture, MenuOwner, MoveSize, Caret uintptr
+			CaretRect                                          rect
+		}
+		state.Size = uint32(unsafe.Sizeof(state))
+		if api(user, "GetGUIThreadInfo", thread, ptr(&state)) == 0 {
+			return 0
+		}
+		return state.Capture
+	}
+	currentToy := func() familiar.Toy {
+		for _, candidate := range home.Summary().Objects {
+			if candidate.ID == toy.ID {
+				return candidate
 			}
 		}
-		return false
+		return familiar.Toy{}
+	}
+	defer func() {
+		if t.Failed() {
+			o := currentToy()
+			var window rect
+			api(user, "GetWindowRect", handle, ptr(&window))
+			t.Logf("object window=%+v capture=%#x persisted=%d,%d state=%q reserved=%t", window, capture(), o.X, o.Y, o.State, o.Actor != "" || o.ReservedFor != "" || o.SupplyFor != "")
+		}
+	}()
+	wait("native object captures the pressed primary button", func() bool { return capture() == handle })
+	moveCursor(startX+52, startY+34)
+	wait("captured object follows the pointer outside its original window", func() bool {
+		var preview rect
+		return api(user, "GetWindowRect", handle, ptr(&preview)) != 0 && preview.L > r.L && preview.T > r.T
+	})
+	if o := currentToy(); o.X != toy.X || o.Y != toy.Y {
+		t.Fatalf("the object was persisted before release: initial=%d,%d current=%d,%d", toy.X, toy.Y, o.X, o.Y)
+	}
+	if !inputButton(up) {
+		t.Fatal("Windows rejected mouse-up input")
+	}
+	inputHeld = false
+	wait("object capture ends on release", func() bool { return capture() != handle })
+	wait(fmt.Sprintf("drag persisted virtual position from %d,%d", toy.X, toy.Y), func() bool {
+		o := currentToy()
+		return o.ID == toy.ID && o.X > toy.X && o.Y > toy.Y
 	})
 	send(main, 0x111, 231, 0)
 	wait("native pen confines familiar", func() bool {
