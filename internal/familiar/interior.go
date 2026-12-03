@@ -63,7 +63,12 @@ func containerItems(d *Durable, container Toy, exclude string) []Toy {
 }
 
 func containerRoom(d *Durable, container, item Toy) bool {
-	return storageSlots(append(containerItems(d, container, item.ID), item)) <= furnishedStorage(container)
+	for _, existing := range containerItems(d, container, "") {
+		if existing.ID == item.ID {
+			return true
+		}
+	}
+	return storageSlots(containerItems(d, container, "")) < furnishedStorage(container)
 }
 
 func matchingContainer(d *Durable, p Project, t Toy, room string) *InteriorPlacement {
@@ -82,16 +87,11 @@ func matchingContainer(d *Durable, p Project, t Toy, room string) *InteriorPlace
 		}
 		put := t
 		put.Interior = &InteriorPlacement{Room: room, X: at.X, Y: at.Y, Container: box.ID}
-		if fitsStoragePlacement(d, p, put) && containerRoom(d, box, put) {
+		if containerRoom(d, box, put) {
 			location = put.Interior
 		}
 	}
 	return location
-}
-
-func fitsStoragePlacement(d *Durable, p Project, t Toy) bool {
-	current := houseSpace(d, p, "")
-	return storageSlots(append(houseItems(d, p.ID, t.ID), t)) <= max(current.Stored, current.Storage)
 }
 
 func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
@@ -108,7 +108,7 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 			}
 		}
 	}
-	if t.Locked && !(c.Value == "house-item-state" && c.Name == "unlock") && !(c.Value == "house-item-state" && c.Name == "favourite") {
+	if t.Locked && !(c.Value == "house-item-state" && c.Name == "unlock") && !(c.Value == "house-item-state" && contains([]string{"favourite", "pin", "unpin"}, c.Name)) {
 		return nil, errors.New("unlock the item first")
 	}
 	switch c.Value {
@@ -138,9 +138,7 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 			}
 		}
 		t.Interior = &InteriorPlacement{X: c.X, Y: c.Y, Room: c.Name, Manual: true, Container: c.Text}
-		if t.State == "stored" && !fitsStoragePlacement(d, p, t) {
-			return nil, errors.New("this change needs one free storage slot")
-		}
+
 		t.Moved = now()
 	case "house-label-item":
 		name, e := nameFor(c.Name)
@@ -154,6 +152,8 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 			t.Locked = c.Name == "lock"
 		case "favourite":
 			t.Favourite = c.Reserve
+		case "pin", "unpin":
+			t.Pinned = c.Name == "pin"
 		case "store":
 			if t.State == "installed" {
 				if len(contentsOf(d, t.ID)) > 0 {
@@ -204,7 +204,7 @@ func interiorItem(d *Durable, p Project, t Toy, c Command) (any, error) {
 		logHouse(d, p.ID, f.ID, "retrieved", t.Name)
 		return nil, nil
 	case "house-recycle-item":
-		if t.Favourite || t.Kind == "rare collectible" || !c.Reserve || len(contentsOf(d, t.ID)) > 0 {
+		if t.Gift || t.Pinned || t.Favourite || t.Kind == "rare collectible" || !c.Reserve || len(contentsOf(d, t.ID)) > 0 {
 			return nil, errors.New("choose an ordinary unprotected household item")
 		}
 		delete(d.Objects, t.ID)
@@ -244,7 +244,7 @@ func organiseHouse(d *Durable, f *Familiar, l *Life) bool {
 	}
 	var ids []string
 	for id, t := range d.Objects {
-		if t.House == p.ID && !t.Locked && !t.Hidden && t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" && placementFor(t) == nil && t.Kind != "pixel" && (t.Owner == f.ID || t.Owner == "") {
+		if t.House == p.ID && !t.Locked && !t.Hidden && t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" && t.State == "stored" && !t.Pinned && !t.Gift && (t.Interior == nil || t.Interior.Manual && t.Interior.Container == "") && t.Kind != "pixel" && (t.Owner == f.ID || t.Owner == "") {
 			ids = append(ids, id)
 		}
 	}
@@ -283,6 +283,9 @@ func organiseHouse(d *Durable, f *Familiar, l *Life) bool {
 func finishOrganisation(d *Durable, f *Familiar, l *Life, p Project, t Toy, w Work) {
 	interruptWork(d, f.ID)
 	t = d.Objects[t.ID]
+	if t.Pinned || t.Gift {
+		return
+	}
 	if w.Kind == "artwork" {
 		name := "Household mosaic"
 		if strings.EqualFold(f.mind().Language, "de") {

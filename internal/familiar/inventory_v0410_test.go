@@ -135,7 +135,7 @@ func TestMaterialStacksAndFurnitureKeepStableIDs(t *testing.T) {
 	for range 11 {
 		put("wood")
 	}
-	if got := houseSpace(&d, p, "").Stored; got != 1 {
+	if got := houseSpace(&d, p, "").Stored; got != 12 {
 		t.Fatalf("12 pieces use %d slots", got)
 	}
 	require(t, changeMaterialStack(&d, p, wood.ID, Command{Value: "house-stack-split", X: 5}))
@@ -147,8 +147,8 @@ func TestMaterialStacksAndFurnitureKeepStableIDs(t *testing.T) {
 	if got := materialStacks(houseItems(&d, p.ID, "")); len(got) != 1 || len(got[0].IDs) != 12 {
 		t.Fatal(got)
 	}
-	if !canStore(&d, p.ID, Toy{ID: id(), Kind: "wood", Owner: p.Owner}) {
-		t.Fatal("a second bounded stack should fit")
+	if canStore(&d, p.ID, Toy{ID: id(), Kind: "wood", Owner: p.Owner}) {
+		t.Fatal("an existing stack bypassed the capacity limit")
 	}
 	shelf := put("shelf")
 	require(t, canInstall(&d, p, shelf, "storage"))
@@ -156,7 +156,7 @@ func TestMaterialStacksAndFurnitureKeepStableIDs(t *testing.T) {
 	shelf.Interior = &InteriorPlacement{Room: "storage", X: 500, Y: 500}
 	d.Objects[shelf.ID] = shelf
 	s := houseSpace(&d, p, "")
-	if s.Storage != 10 || s.Stored != 1 || s.Footprint != 2 || s.RoomSpace != 8 {
+	if s.Storage != 10 || s.Stored != 12 || s.Footprint != 2 || s.RoomSpace != 8 {
 		t.Fatalf("shelf %+v", s)
 	}
 	if canInstall(&d, p, Toy{Kind: "shelf"}, "bedroom") == nil {
@@ -170,14 +170,14 @@ func TestMaterialStacksAndFurnitureKeepStableIDs(t *testing.T) {
 	gift := put("wood")
 	gift.Gift = true
 	d.Objects[gift.ID] = gift
-	if len(materialStacks(houseItems(&d, p.ID, ""))) != 2 || storageSlots(houseItems(&d, p.ID, "")) != 3 {
+	if len(materialStacks(houseItems(&d, p.ID, ""))) != 2 || storageSlots(houseItems(&d, p.ID, "")) != 16 {
 		t.Fatal("expected a bounded second stack and a separate gift")
 	}
 	m := installedState(shelf)
 	m.Condition = 20
 	shelf.Improvement = &m
 	d.Objects[shelf.ID] = shelf
-	if s = houseSpace(&d, p, ""); s.Storage != 2 || s.Stored != 3 || len(d.Objects) != 17 {
+	if s = houseSpace(&d, p, ""); s.Storage != 2 || s.Stored != 16 || len(d.Objects) != 17 {
 		t.Fatalf("wear changed possessions: %+v, %d", s, len(d.Objects))
 	}
 	if canStore(&d, p.ID, Toy{ID: id(), Kind: "cloth", Owner: p.Owner}) {
@@ -196,8 +196,8 @@ func TestCannotEditStackWhileAnItemIsOnLoan(t *testing.T) {
 	borrowed.Actor, borrowed.House, borrowed.State = p.Owner, "", "carried"
 	d.Objects[first.ID], d.Objects[borrowed.ID] = first, borrowed
 	d.Work[p.Owner] = Work{Object: borrowed.ID, ReturnHouse: p.ID, ReturnState: "stored"}
-	if got := houseSpace(&d, p, "").Stored; got != 1 {
-		t.Fatalf("loan did not retain the stack slot: %d", got)
+	if got := houseSpace(&d, p, "").Stored; got != 2 {
+		t.Fatalf("loan did not retain its item slot: %d", got)
 	}
 	err := changeMaterialStack(&d, p, first.ID, Command{Value: "house-stack-split", X: 1})
 	if err == nil || d.Objects[first.ID].Stack != "" || d.Objects[borrowed.ID].Stack != "" {
@@ -319,9 +319,13 @@ func TestVisitorStoresMaterialWithItsExactCustody(t *testing.T) {
 	d.Objects[owned.ID], d.Objects[carry.ID] = owned, carry
 	d.Work[p.Owner] = Work{Kind: "visit", Phase: "visit-inside", Object: carry.ID, Project: p.ID}
 
+	if err := storeVisitItem(&d, Command{ID: p.Owner}, p); err == nil || d.Work[p.Owner].Object != carry.ID {
+		t.Fatal("full storage accepted an extra unit or lost its carry job")
+	}
+	p.House.Storage = 2
 	require(t, storeVisitItem(&d, Command{ID: p.Owner}, p))
 	stored := d.Objects[carry.ID]
-	if stored.Owner != p.Owner || stored.Shared || stored.Actor != "" || houseSpace(&d, p, "").Stored != 1 {
+	if stored.Owner != p.Owner || stored.Shared || stored.Actor != "" || houseSpace(&d, p, "").Stored != 2 {
 		t.Fatalf("visitor storage disagreed with its capacity check: %+v", stored)
 	}
 	stacks := materialStacks(houseItems(&d, p.ID, ""))

@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -190,6 +191,29 @@ func TestIllustratedCompanionFramesFitDesktopCell(t *testing.T) {
 						frame.image.NRGBAAt(i, 0).A > 20 || frame.image.NRGBAAt(i, 127).A > 20 {
 						t.Fatalf("%s %s phase %d reaches frame edge at %d", kind, activity, phase, i)
 					}
+				}
+			}
+		}
+	}
+}
+
+func TestWolfTailWagsAroundFixedRoot(t *testing.T) {
+	root := pt(44, 55)
+	for _, action := range []string{"idle", "walk", "run", "sleep", "greet", "held"} {
+		a := wolfTailSpine(root, 107, -1, 39, action)
+		b := wolfTailSpine(root, 107, 1, 39, action)
+		if a[0] != root || b[0] != root || a[len(a)-1] == b[len(b)-1] {
+			t.Fatalf("%s did not wag around the fixed root", action)
+		}
+		for _, chain := range [][13]artPoint{a, b} {
+			for i, p := range chain {
+				if i == 0 {
+					continue
+				}
+				q := chain[i-1]
+				length := math.Hypot(float64(p.x-q.x), float64(p.y-q.y))
+				if math.Abs(length-39.0/12) > 1e-4 {
+					t.Fatalf("%s stretched a tail segment to %g", action, length)
 				}
 			}
 		}

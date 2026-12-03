@@ -1,10 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ch.collarpet.familiar" android:versionCode="21" android:versionName="0.4.10.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ch.collarpet.familiar" android:versionCode="22" android:versionName="0.4.11">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -16,6 +17,9 @@
         <provider android:name="ch.collarpet.familiar.UpdateFiles" android:authorities="ch.collarpet.familiar.living.updates" android:exported="false" android:grantUriPermissions="true"/>
         <service android:name="ch.collarpet.familiar.HostService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Owner-enabled persistent LAN familiar residence and transactional handover"/>
+        </service>
+        <service android:name="ch.collarpet.familiar.RoamingService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started visible interactive companion overlays with notification controls"/>
         </service>
     </application>
 </manifest>

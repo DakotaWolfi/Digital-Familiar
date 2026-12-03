@@ -129,6 +129,9 @@ jobs:
         with:
           name: Familiar-Linux
           path: dist/familiar-linux-*
+      - name: Repeat community and handoff scenarios under the race detector
+        if: ${{ !cancelled() && runner.os == 'Windows' && github.head_ref == 'feature/pocket-companions-v0411' }}
+        run: go test -v -race -count=3 -run '^(TestLittleArchitectsAndExplorersDemonstration|TestLightingFinishesWithFullPhysicalStorage|TestGiftHandoffChecksBothLocalAndForeignProximity|TestNeighboursDemonstration)$' ./internal/familiar
   arm64:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -150,6 +153,9 @@ jobs:
           python3 scripts/upgrade-smoke.py ./warm-base ./familiar-demo same
           python3 scripts/demo.py --binary ./familiar-demo
           python3 scripts/demo.py --binary ./familiar-demo --faults
+      - name: Repeat unattended companionship under the race detector
+        if: ${{ !cancelled() && github.head_ref == 'feature/pocket-companions-v0411' }}
+        run: go test -v -race -count=3 -run '^(TestUnattendedCompanionship|TestUnattendedMealBeforeTidying)$' ./internal/familiar
   android:
     runs-on: ubuntu-latest
     services:
@@ -158,7 +164,7 @@ jobs:
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
           MYSQL_ROOT_HOST: "%"
-        ports: ["43306:3306"]
+        ports: ["3306/tcp"]
         options: --health-cmd "mysqladmin ping --silent" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -209,7 +215,7 @@ jobs:
             apk=dist/Familiar-android.apk
             if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
             badging=$("$bt/aapt2" dump badging "$apk")
-            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='21' versionName='$(cat VERSION)'" <<< "$badging"
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='22' versionName='$(cat VERSION)'" <<< "$badging"
             actual=$("$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}')
             test "$actual" = "$expected"
           done
@@ -224,7 +230,7 @@ jobs:
             dist/Familiar-android-side-by-side.apk
             dist/android-signer.txt
       - name: Install Android fixture tooling
-        timeout-minutes: 5
+        timeout-minutes: 12
         run: |
           options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
           sudo apt-get "${options[@]}" update -q
@@ -278,13 +284,13 @@ jobs:
             keytool -genkeypair -keystore "$FAMILIAR_KEYSTORE" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable in-place test"
             export FAMILIAR_KEYPASS=android FAMILIAR_KEY_ALIAS=androiddebugkey
           fi
-          previous="$RUNNER_TEMP/android-v0410-source"
+          previous="$RUNNER_TEMP/android-v04101-source"
           mkdir -p "$previous"
-          git fetch --depth 1 origin tag v0.4.10
-          git archive v0.4.10 | tar -x -C "$previous"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-20" "$previous/scripts/build-android.sh"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-21" scripts/build-android.sh
-          for code in 20 21; do
+          git fetch --depth 1 origin tag v0.4.10.1
+          git archive v0.4.10.1 | tar -x -C "$previous"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-21" "$previous/scripts/build-android.sh"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-22" scripts/build-android.sh
+          for code in 21 22; do
             manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
             grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
           done
@@ -294,21 +300,35 @@ jobs:
           git init -q "$portal"
           git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 281574e9f8d53b9665ebd93eec4f450abdc91e1f
           git -C "$portal" checkout -q --detach FETCH_HEAD
+      - name: Verify native roaming policy
+        run: |
+          classes=$(mktemp -d)
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$classes" android/src/{main,test}/java/ch/collarpet/familiar/RoamingPolicy*.java
+          java -cp "$classes" ch.collarpet.familiar.RoamingPolicyTest
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          DF_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
         with:
           api-level: 35
           arch: x86_64
           script: |
-            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-20/Familiar-android.apk" "$RUNNER_TEMP/in-place-21/Familiar-android.apk"
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-21/Familiar-android.apk" "$RUNNER_TEMP/in-place-22/Familiar-android.apk"
             adb uninstall ch.collarpet.familiar.living
+            python3 scripts/android-roaming-smoke.py dist/debug/Familiar-android.apk --output dist/roaming-screenshots
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
             python3 scripts/android-https-smoke.py dist/debug/Familiar-android.apk
             adb uninstall ch.collarpet.familiar.living
             python3 scripts/android-hotfix-smoke.py dist/v047/Familiar-android.apk dist/debug-side/Familiar-android.apk dist/familiar
             adb uninstall ch.collarpet.familiar.living
             xvfb-run -a bash "$RUNNER_TEMP/visitor-portal/tests/local.sh" python3 "$PWD/scripts/android-visitors-smoke.py" --apk "$PWD/dist/debug/Familiar-android.apk" --windows "$PWD/dist/familiar-cli.exe"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Pocket-Companions-Android-screenshots
+          path: dist/roaming-screenshots/
+          if-no-files-found: ignore
 
   global-hub:
     runs-on: ubuntu-latest
@@ -318,7 +338,7 @@ jobs:
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
           MYSQL_ROOT_HOST: "%"
-        ports: ["43306:3306"]
+        ports: ["3306/tcp"]
         options: --health-cmd "mysqladmin ping --silent" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -328,6 +348,8 @@ jobs:
           cache: false
       - run: sudo apt-get update -q && sudo apt-get install -y php-cli php-mysql
       - name: Exercise Go hosts against the standalone MySQL portal over HTTPS
+        env:
+          DF_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
         run: |
           portal="$RUNNER_TEMP/travel-portal"
           mkdir "$portal"

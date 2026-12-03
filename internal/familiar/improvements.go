@@ -448,7 +448,7 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 	}
 	{
 		for i, t := range inventory(*f) {
-			if need[t.Kind] <= 0 || t.Favourite || t.Locked || !looseRoom(d, t.Kind, "") {
+			if need[t.Kind] <= 0 || t.Pinned || t.Gift || t.Favourite || t.Locked || !looseRoom(d, t.Kind, "") {
 				continue
 			}
 			t.X, t.Y = d.Positions[f.ID][0], d.Positions[f.ID][1]
@@ -469,7 +469,7 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 }
 
 func eligibleHomeMaterial(d *Durable, t Toy, f string) bool {
-	return !t.Gift && !fragmentDisplayed(d, t.ID) && t.ReservedFor == "" && !t.Favourite && !t.Hidden && !t.Locked && t.Actor == "" && (t.Owner == "" || t.Owner == f) &&
+	return !t.Pinned && !t.Gift && !fragmentDisplayed(d, t.ID) && t.ReservedFor == "" && !t.Favourite && !t.Hidden && !t.Locked && t.Actor == "" && (t.Owner == "" || t.Owner == f) &&
 		(t.State == "available" || t.State == "stored" && (t.House == "" || houseAccess(d.Projects[t.House], f)))
 }
 func hasImprovementMaterials(d *Durable, p Project, f string, need map[string]int) bool {

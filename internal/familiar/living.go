@@ -42,6 +42,7 @@ type Toy struct {
 	IsHouse                                   bool   `json:",omitempty"`
 	House                                     string `json:",omitempty"`
 	Discovered, Touched, Moved                int64  `json:",omitempty"`
+	Pinned                                    bool   `json:",omitempty"`
 	Gift                                      bool   `json:",omitempty"`
 	Favourite                                 bool   `json:",omitempty"`
 	PixelSize                                 int    `json:",omitempty"`

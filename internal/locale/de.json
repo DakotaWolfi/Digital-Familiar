@@ -1318,7 +1318,7 @@
   "this gallery has no display space": "In dieser Galerie ist kein Ausstellungsplatz frei.",
   "this room has no furniture space": "In diesem Raum ist kein Platz für weitere Möbel.",
   "world object safety limit reached": "Die Sicherheitsgrenze für Weltobjekte wurde erreicht.",
-  "Gift kept individually": "Geschenk wird einzeln aufbewahrt",
+  "Gift excluded from batch editing": "Geschenk ist von der Stapelbearbeitung ausgenommen",
   "Image fragment kept individually": "Bildfragment wird einzeln aufbewahrt",
   "Protected possession": "Geschützter Gegenstand",
   "In use or reserved": "In Benutzung oder reserviert",
@@ -1364,5 +1364,15 @@
   "Shared": "Geteilt",
   "common": "gewöhnlich",
   "uncommon": "ungewöhnlich",
-  "rare": "selten"
+  "rare": "selten",
+  "choose a smaller quantity": "Wähle eine kleinere Menge.",
+  "Each stored possession uses one slot, including each member of an inventory group. Containers add a limited number of slots. Installed furniture uses furniture space.": "Jeder gelagerte Gegenstand belegt einen Platz, auch innerhalb einer Inventargruppe. Behälter bieten begrenzten zusätzlichen Stauraum. Aufgestellte Möbel belegen Möbelplatz.",
+  "Material batches in this group": "Materialstapel in dieser Gruppe",
+  "Moving an item sets its position. Pin it to stop autonomous sorting.": "Verschieben setzt die Position. Fixiere den Gegenstand, um automatisches Sortieren zu verhindern.",
+  "Ordinary possession": "Gewöhnlicher Gegenstand",
+  "Over capacity": "Kapazität überschritten",
+  "Pin in place": "Position fixieren",
+  "Pinned in place": "Position fixiert",
+  "Received as gift": "Als Geschenk erhalten",
+  "Unpin": "Fixierung lösen"
 }

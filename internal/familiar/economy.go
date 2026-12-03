@@ -15,7 +15,7 @@ func householdReserve(d *Durable) map[string]materialReserve {
 	}
 	for _, t := range d.Objects {
 		r, ok := reserves[t.Kind]
-		if !ok || t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "" || t.Hidden || t.Locked || t.Favourite || (t.State != "stored" && t.State != "available" && t.State != "") {
+		if !ok || t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "" || t.Hidden || t.Locked || t.Pinned || t.Gift || t.Favourite || (t.State != "stored" && t.State != "available" && t.State != "") {
 			continue
 		}
 		if t.Owner != "" && d.Residents[t.Owner].ID == "" {

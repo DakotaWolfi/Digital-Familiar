@@ -152,7 +152,7 @@ func projectStock(d *Durable, p Project, workers []string) (available, reserved,
 	}
 	for _, fid := range workers {
 		for _, t := range inventory(d.Residents[fid]) {
-			if !t.Locked && !t.Favourite && looseRoom(d, t.Kind, "") {
+			if !t.Locked && !t.Pinned && !t.Gift && !t.Favourite && looseRoom(d, t.Kind, "") {
 				available[t.Kind]++
 			}
 		}

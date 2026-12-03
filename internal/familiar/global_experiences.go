@@ -54,7 +54,7 @@ func portableVisitKind(kind string) bool {
 }
 
 func availableVisitObject(t Toy) bool {
-	return hubIdentifier(t.ID, 32) && portableVisitKind(t.Kind) && !t.Hidden && !t.Locked && !t.Structure && t.House == "" &&
+	return hubIdentifier(t.ID, 32) && portableVisitKind(t.Kind) && !t.Pinned && !t.Hidden && !t.Locked && !t.Structure && t.House == "" &&
 		t.Actor == "" && t.ReservedFor == "" && t.SupplyFor == "" && !t.Favourite && t.Improvement == nil && (t.State == "available" || t.State == "placed" || t.State == "dropped")
 }
 

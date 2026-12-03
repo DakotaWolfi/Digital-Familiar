@@ -13,8 +13,8 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 	before := simulationClock
 	simulationClock = func() time.Time { return time.Unix(clock.Load(), 0) }
 	defer func() { simulationClock = before }()
-	h := machine(t, "Household PC", "desktop")
-	p := machine(t, "PT35 virtual electronics habitat", "portable")
+	h := steppedMachine(t, "Household PC", "desktop")
+	p := steppedMachine(t, "PT35 virtual electronics habitat", "portable")
 	defer h.Close()
 	defer p.Close()
 	enroll(t, h, p)
@@ -76,7 +76,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 		d.Objects[t.ID] = t
 		return nil
 	}))
-	var departure, carried, returned, ordinary, repairs, expanded, furnished, commons, realProgress bool
+	var departure, carried, returned, ordinary, repairs, expanded, furnished, commons, realProgress, travellerHome bool
 	var project string
 	var vacancyHelper string
 	for n := 0; n < 2400; n++ {
@@ -105,13 +105,15 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 			returned = returned || tripOf(f).Phase == "Returned"
 			carried = carried || collectedLED(f) != ""
 		}
-		// Read both stores at one point in time. The real-time recovery
-		// worker can commit a handoff between two separate resident reads.
+		// Check authority across both stores, including the durable outbox
+		// of a transfer that has not activated at the destination yet.
 		hostsHaveTraveller := false
 		h.DB.view(func(a *Durable) {
 			p.DB.view(func(z *Durable) {
 				_, atHome := a.Residents[b.ID]
 				_, visiting := z.Residents[b.ID]
+				// A past return does not settle a later expedition.
+				travellerHome = atHome && !visiting && len(a.Trips) == 0
 				if atHome || visiting {
 					hostsHaveTraveller = atHome != visiting
 					return
@@ -160,19 +162,29 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 				t.Error("world exceeded configured bounds")
 			}
 		})
-		if n >= 1200 && repairs && expanded && furnished && departure && carried && returned && commons && ordinary && realProgress && vacancyHelper != "" {
+		if n >= 1200 && repairs && expanded && furnished && departure && carried && returned && commons && ordinary && realProgress && travellerHome && vacancyHelper != "" {
 			break
 		}
 	}
-	if !repairs || !expanded || !furnished || !departure || !carried || !returned || !commons || !ordinary || !realProgress || vacancyHelper == "" {
+	if !repairs || !expanded || !furnished || !departure || !carried || !returned || !commons || !ordinary || !realProgress || !travellerHome || vacancyHelper == "" {
 		h.DB.view(func(d *Durable) {
+			lightingHome := d.Projects[homes[1].ID]
+			resident := d.Residents[b.ID]
+			used, categories := looseUsage(d, "")
+			t.Logf("lighting home: condition=%+v improvement=%+v deferred=%+v maintenance=%+v space=%+v", condition(lightingHome), lightingHome.Improvement, lightingHome.Deferred, maintenanceStatus(d, lightingHome), houseSpace(d, lightingHome, ""))
+			t.Logf("lighting resident: activity=%s work=%+v trip=%+v portable items=%d/%d loose=%d/%d categories=%v LED capacity=%v", resident.Schedule.Activity, d.Work[b.ID], tripOf(resident), len(inventory(resident)), worldSettings(d).Storage, used, looseLimit(d), categories, looseCapacity(d, "led chip", ""))
+			for _, item := range inventory(resident) {
+				if item.Kind == "led chip" {
+					t.Logf("portable LED %s owner=%s origin=%s protected=%t", item.ID, item.Owner, item.ResourceOrigin, item.Gift || item.Pinned || item.Favourite || item.Locked)
+				}
+			}
 			for _, p := range d.Projects {
 				if communal(p) {
 					t.Logf("community project before deadline: %s finished=%t stage=%d participants=%d contributes=%v", p.Kind, p.Finished != 0, p.Stage, len(p.Helpers), p.Contributions)
 				}
 			}
 		})
-		t.Fatalf("maintenance=%v expansion=%v lighting=%v trip=%v cargo=%v return=%v communal=%v ordinary=%v progress=%v vacant=%v", repairs, expanded, furnished, departure, carried, returned, commons, ordinary, realProgress, vacancyHelper != "")
+		t.Fatalf("maintenance=%v expansion=%v lighting=%v trip=%v cargo=%v return=%v communal=%v ordinary=%v progress=%v traveller home=%v vacant=%v", repairs, expanded, furnished, departure, carried, returned, commons, ordinary, realProgress, travellerHome, vacancyHelper != "")
 	}
 	require(t, p.move(ctx, away.ID, h.ID, "manual return from test visit"))
 	f, ok := h.resident(away.ID)
@@ -187,7 +199,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 	defer x.Close()
 	x.view(func(d *Durable) {
 		if len(d.Residents) != 4 || d.Projects[project].Finished == 0 || condition(d.Projects[homes[0].ID]).Level < 2 || len(d.Trips) > 0 {
-			t.Error("household progress did not survive reopening")
+			t.Errorf("household progress after reopening: residents=%d project finished=%v home level=%d active trips=%d", len(d.Residents), d.Projects[project].Finished != 0, condition(d.Projects[homes[0].ID]).Level, len(d.Trips))
 		}
 	})
 	y, e := Open(peerPath)
@@ -195,8 +207,63 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 	defer y.Close()
 	y.view(func(d *Durable) {
 		if len(d.Residents) != 0 || len(d.Receipts) == 0 {
-			t.Error("destination recovery state is incomplete")
+			t.Errorf("destination after reopening: residents=%d receipts=%d", len(d.Residents), len(d.Receipts))
 		}
 	})
 	t.Log("Unattended two-host household repaired three occupied homes and an installed bench, repaired a vacant home, expanded a residence, built a shared building with multiple contributors, performed a lighting expedition and preserved durable records.")
+}
+
+func TestLightingFinishesWithFullPhysicalStorage(t *testing.T) {
+	h := steppedMachine(t, "Full lighting workshop", "desktop")
+	f := born(t, h, "Bramble")
+	home := completeHouse(t, h, f, "den", 400, 750)
+	perform(t, h, Command{Value: "house-config", Other: home.ID, Text: `{"Storage":2,"Capacity":2,"Visitors":"owner"}`})
+	perform(t, h, Command{Value: "travel-settings", Text: `{"Enabled":true,"Resources":true,"MaximumVisitors":1,"MinimumBattery":30,"DurationMinutes":5,"CooldownSeconds":60,"AutoReturn":true}`})
+	perform(t, h, Command{Value: "travel-personal", ID: f.ID, Text: `{"Enabled":true,"Resources":true}`})
+	var possessions []string
+	for range 2 {
+		wood := supply(t, h, "wood", home.X, home.Y)
+		perform(t, h, Command{Value: "house-store", Other: home.ID, Target: wood.ID})
+		possessions = append(possessions, wood.ID)
+	}
+	crystal := supply(t, h, "crystal", home.X, home.Y)
+	chip := supply(t, h, "led chip", home.X, home.Y)
+	require(t, h.DB.update(func(d *Durable) error {
+		if s := houseSpace(d, d.Projects[home.ID], ""); s.Stored != 2 || s.Storage != 2 || canStore(d, home.ID, crystal) {
+			t.Fatalf("fixture requires two independently occupied physical slots: %+v", s)
+		}
+		resident := d.Residents[f.ID]
+		resident.Schedule.Activity = "standing"
+		item := d.Objects[chip.ID]
+		item.ResourceOrigin = id()
+		if err := storePossession(d, &resident, item); err != nil {
+			return err
+		}
+		d.Residents[f.ID] = resident
+		return nil
+	}))
+	perform(t, h, Command{Value: "house-improve", Other: home.ID, Name: "lighting"})
+	for range 40 {
+		runWorldStep(t, h, f.ID)
+		var finished bool
+		h.DB.view(func(d *Durable) { finished = contains(condition(d.Projects[home.ID]).Features, "lighting") })
+		if finished {
+			break
+		}
+	}
+	h.DB.view(func(d *Durable) {
+		p := d.Projects[home.ID]
+		space := houseSpace(d, p, "")
+		if !contains(condition(p).Features, "lighting") || p.Improvement != nil || space.Stored != 2 || space.Furniture != 1 {
+			t.Fatalf("lighting did not finish within separate storage and furniture capacity: %+v %+v", maintenanceStatus(d, p), space)
+		}
+		for _, oid := range possessions {
+			if item := d.Objects[oid]; item.House != home.ID || item.Owner != f.ID || item.State != "stored" {
+				t.Errorf("lighting changed stored possession %s: %+v", oid, item)
+			}
+		}
+		if d.Objects[crystal.ID].ID != "" || d.Objects[chip.ID].ID != "" || len(inventory(d.Residents[f.ID])) != 0 {
+			t.Error("lighting did not consume the exact authorized materials")
+		}
+	})
 }

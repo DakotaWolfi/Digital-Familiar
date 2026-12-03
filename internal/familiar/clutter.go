@@ -114,7 +114,7 @@ func storedRoom(d *Durable, p string) bool { return canStore(d, p, Toy{State: "s
 
 func lastTouched(t Toy) int64 { return max(t.Created, t.Discovered, t.Touched, t.Moved) }
 func protectedObject(d *Durable, t Toy) bool {
-	if t.ReservedFor != "" || t.SupplyFor != "" || t.Hidden || t.Locked || t.Favourite || t.Owner != "" || t.Actor != "" || t.Structure || t.Kind == "rare collectible" || !isLoose(t) {
+	if t.ReservedFor != "" || t.SupplyFor != "" || t.Hidden || t.Locked || t.Pinned || t.Gift || t.Favourite || t.Owner != "" || t.Actor != "" || t.Structure || t.Kind == "rare collectible" || !isLoose(t) {
 		return true
 	}
 	for _, p := range d.Projects {

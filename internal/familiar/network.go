@@ -105,6 +105,10 @@ func makeCert(key ed25519.PrivateKey) (tls.Certificate, error) {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, e
 }
 func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
+	return startHost(dir, listen, admin, ui, true)
+}
+
+func startHost(dir, listen, admin string, ui http.Handler, automaticMaintenance bool) (*Host, error) {
 	s, e := Open(dir)
 	if e != nil {
 		return nil, e
@@ -183,7 +187,9 @@ func Start(dir, listen, admin string, ui http.Handler) (*Host, error) {
 	tlsListener := tls.NewListener(l, &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS13})
 	h.goRun(func() { _ = h.wire.Serve(tlsListener) })
 	h.goRun(func() { _ = h.local.Serve(a) })
-	h.goRun(h.maintenance)
+	if automaticMaintenance {
+		h.goRun(h.maintenance)
+	}
 	h.goRun(func() { h.updater.Run(h.ctx) })
 	h.goRun(h.discovery)
 	h.goRun(h.mdns)

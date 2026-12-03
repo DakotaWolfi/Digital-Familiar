@@ -146,7 +146,7 @@ function workspaceChoice(id){
  return $(id).value;
 }
 for(const [id,verb] of [
- ['worldmove','move'],['worldlock','lock'],['worldunlock','unlock'],['worldhide','hide'],['worldshow','show'],
+ ['worldmove','move'],['worldpin','pin'],['worldunpin','unpin'],['worldlock','lock'],['worldunlock','unlock'],['worldhide','hide'],['worldshow','show'],
  ['worldstore','store'],['worldrestore','restore'],['worldremove','remove']
 ]){
  wire(id,async()=>{

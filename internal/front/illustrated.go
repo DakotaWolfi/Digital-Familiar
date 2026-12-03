@@ -103,7 +103,7 @@ type animalDesign struct {
 // The shoulder, hip and paws share a ground line across the nine profiles.
 // Keeping that line fixed also aligns the art with the existing desktop hit mask.
 var illustratedAnimals = map[string]animalDesign{
-	"wolf":         {[7]uint32{0x8294aa, 0x4c5c74, 0xe7d9bb, 0xc68a86, 0x536178, 0xb9c4c6, 0xd3a762}, 72, 17, 91, 52, 16, 13, 9.5, 15, 13, 26, 7.5, 1, "pointed", "ruff"},
+	"wolf":         {[7]uint32{0x8294aa, 0x4c5c74, 0xe7d9bb, 0xc68a86, 0x536178, 0xb9c4c6, 0xd3a762}, 72, 17, 91, 52, 16, 13, 9.5, 15, 13, 39, 10.5, 1, "pointed", "ruff"},
 	"fox":          {[7]uint32{0xd47d48, 0xb6533c, 0xffebc7, 0xb77372, 0x4b3742, 0xf5ddba, 0xdcae57}, 79, 12, 94, 65, 13, 12, 6, 16, 19, 34, 10, 1.15, "pointed", "bibs"},
 	"cat":          {[7]uint32{0xa4846d, 0x735758, 0xf1d6b3, 0xd49d9d, 0x866650, 0x604c50, 0x94bb84}, 81, 13, 94, 64, 13, 12, 6.5, 6, 12, 29, 3.8, .85, "pointed", "tabby"},
 	"dragon":       {[7]uint32{0x619c84, 0x456880, 0xe5ce8b, 0xdd9293, 0x3c747b, 0xd8a0a4, 0xf2bc59}, 82, 16, 96, 59, 15, 13, 9, 12, 10, 34, 6.7, .78, "horned", "scales"},
@@ -372,10 +372,12 @@ func (d *drawing) animalLeg(root artPoint, floor, offset, rise, width float32, h
 
 func (d *drawing) animalTail(a animalDesign, hip, body, floor, wave float32, action string, base, dark, tip, ink color.NRGBA) {
 	root := pt(hip-4, body-a.bodyHeight*.21)
+	if a.markings == "ruff" {
+		d.wolfTail(root.add(pt(6, 0)), floor, wave, a.tailLength, a.tailWidth, action, base, dark, tip, ink)
+		return
+	}
 	lift, curve, wag := float32(0), float32(11), float32(3)
 	switch a.markings {
-	case "ruff":
-		lift, curve, wag = 17, 7, 5
 	case "bibs":
 		lift, curve, wag = 3, 10, 4
 	case "tabby", "shadow":
@@ -434,6 +436,57 @@ func (d *drawing) animalTail(a animalDesign, hip, body, floor, wave float32, act
 	if a.markings == "scales" {
 		d.poly(dark, end.add(pt(-2, 1)), end.add(pt(-7, -3)), end.add(pt(-4, 5)), end.add(pt(2, 5)))
 	}
+}
+
+// Integrate a chain of fixed-length segments so wagging bends around the
+// rump and swinging the tip never lengthens the tail.
+func wolfTailSpine(root artPoint, floor, wave, length float32, action string) [13]artPoint {
+	angle, curve, wag := .37, .33, .13
+	switch action {
+	case "walk", "carry":
+		angle, curve, wag = .18, .37, .12
+	case "run":
+		angle, curve, wag = -.21, .22, .10
+	case "rest", "sleep":
+		angle, curve, wag = .36, -.72, .025
+	case "greet", "gift", "happy", "play":
+		angle, curve, wag = .04, .29, .45
+	case "held":
+		angle, curve = .47, .12
+	}
+	var points [13]artPoint
+	points[0] = root
+	step := float64(length) / float64(len(points)-1)
+	for i := 1; i < len(points); i++ {
+		u := (float64(i) - .5) / float64(len(points)-1)
+		heading := angle + curve*u + float64(wave)*wag*(.58+u)
+		last := points[i-1]
+		heading = min(heading, math.Asin(max(-1, min(1, float64(floor-4-last.y)/step))))
+		points[i] = last.add(pt(-float32(math.Cos(heading)*step), float32(math.Sin(heading)*step)))
+	}
+	return points
+}
+
+func (d *drawing) wolfTail(root artPoint, floor, wave, length, width float32, action string, base, dark, tip, ink color.NRGBA) {
+	spine := wolfTailSpine(root, floor, wave, length, action)
+	radii := [...]float32{.53, .61, .72, .84, .83, .80, .72, .69, .58, .47, .35, .22, .02}
+	outline := func(first, last int, border float32, shade color.NRGBA) {
+		var points [26]artPoint
+		n := last - first + 1
+		for i := first; i <= last; i++ {
+			behind, ahead := spine[max(0, i-1)], spine[min(len(spine)-1, i+1)]
+			dx, dy := ahead.x-behind.x, ahead.y-behind.y
+			r := (width*radii[i] + border) / float32(math.Hypot(float64(dx), float64(dy)))
+			offset := pt(dy*r, -dx*r)
+			points[i-first] = spine[i].add(offset)
+			points[2*n-1-(i-first)] = spine[i].add(pt(-offset.x, -offset.y))
+		}
+		d.poly(shade, points[:2*n]...)
+	}
+	outline(0, len(spine)-1, 1.15, ink)
+	outline(0, len(spine)-1, 0, base)
+	outline(8, len(spine)-1, 0, tip)
+	d.line(spine[3].add(pt(0, .34*width)), spine[7].add(pt(0, .33*width)), 1.3, tone(base, dark, 55))
 }
 
 func (d *drawing) animalNeck(a animalDesign, x, y, body float32, base, dark, muzzle, ink color.NRGBA) {

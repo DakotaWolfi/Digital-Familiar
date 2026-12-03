@@ -513,7 +513,7 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host, only string) bool 
 		}
 		items := inventory(*f)
 		for i, t := range items {
-			if need[t.Kind] <= 0 || t.Favourite || t.Locked || !looseRoom(d, t.Kind, "") {
+			if need[t.Kind] <= 0 || t.Pinned || t.Gift || t.Favourite || t.Locked || !looseRoom(d, t.Kind, "") {
 				continue
 			}
 			t.X, t.Y = d.Positions[f.ID][0], d.Positions[f.ID][1]
@@ -557,7 +557,8 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if planImprovement(d, f, l, host) || planConstruction(d, f, l, host, "") || planCommunity(d, f, l, host) {
 		return true
 	}
-	if organiseHouse(d, f, l) {
+	// Reserve a meal before anyone can tidy or offer the food as a gift.
+	if planMeal(d, f, l, host) || organiseHouse(d, f, l) {
 		return true
 	}
 	if pid := d.HouseOccupants[f.ID]; pid != "" && now()-l.Since >= 12 && !contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) {
@@ -572,7 +573,7 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if startTidy(d, f, l, host) {
 		return true
 	}
-	if autoHabits(d, f, l, host) {
+	if autoHabits(d, f, l) {
 		return true
 	}
 	cfg := worldSettings(d)

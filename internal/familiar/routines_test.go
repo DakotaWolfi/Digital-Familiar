@@ -29,7 +29,7 @@ func TestUnattendedCompanionship(t *testing.T) {
 	before := simulationClock
 	simulationClock = func() time.Time { return time.Unix(clock.Load(), 0) }
 	defer func() { simulationClock = before }()
-	h := machine(t, "Offline household", "desktop")
+	h := steppedMachine(t, "Offline household", "desktop")
 	defer h.Close()
 	A, B, C := born(t, h, "Aster"), born(t, h, "Bramble"), born(t, h, "Cedar")
 	a, b, c := A.ID, B.ID, C.ID
@@ -136,6 +136,16 @@ func TestUnattendedCompanionship(t *testing.T) {
 	}))
 	t.Logf("2 simulated hours and 2400 unattended ticks. Activities=%v; work ticks fetch=%d visits=%d gifts=%d pixels=%d maintenance=%d; crafted world item present=%d; organisation history samples=%d", acts, fetch, visits, gifts, pixels, maintenance, project, organise)
 	if len(acts) < 12 || maintenance == 0 || pixels == 0 || fetch == 0 || project == 0 || organise == 0 || changes["house maintenance"] == 0 || changes["food"] == 0 {
+		h.DB.view(func(d *Durable) {
+			for _, f := range d.Residents {
+				t.Logf("resident %s appetite=%d activity=%s house=%s work=%s", f.Name, f.life().Appetite, f.Schedule.Activity, d.HouseOccupants[f.ID], d.Work[f.ID].Kind)
+			}
+			for _, item := range d.Objects {
+				if food(item.Kind) {
+					t.Logf("food %s: state=%s owner=%s house=%s actor=%s gift=%t", item.Kind, item.State, item.Owner, item.House, item.Actor, item.Gift)
+				}
+			}
+		})
 		t.Fatal("unattended simulation did not complete the expected variety", changes)
 	}
 	f, _ := h.resident(a)
@@ -149,4 +159,35 @@ func TestUnattendedCompanionship(t *testing.T) {
 	if !strings.Contains(reply, "Prozent") {
 		t.Fatal(reply)
 	}
+}
+
+func TestUnattendedMealBeforeTidying(t *testing.T) {
+	h := steppedMachine(t, "Household", "desktop")
+	f := born(t, h, "Aster")
+	completeHouse(t, h, f, "den", 420, 750)
+	snack := supply(t, h, "cookie", 420, 750)
+	gift := supply(t, h, "biscuit", 420, 750)
+	require(t, h.DB.update(func(d *Durable) error {
+		f = d.Residents[f.ID]
+		f.Schedule.Activity, f.Schedule.Steps = "standing", 7
+		l := f.life()
+		l.Appetite, l.Energy, l.Since = 42, 80, now()-7
+		worldInit(d)
+		d.Positions[f.ID] = [2]int{420, 750}
+		item := d.Objects[gift.ID]
+		item.Gift, item.Owner = true, f.ID
+		d.Objects[item.ID] = item
+		if !worldTick(d, &f, &l, h.ID) || d.Work[f.ID].Kind != "eat" || d.Work[f.ID].Object != snack.ID {
+			t.Fatalf("hungry resident did not reserve the ordinary snack: %+v", d.Work[f.ID])
+		}
+		worldTick(d, &f, &l, h.ID)
+		worldTick(d, &f, &l, h.ID)
+		if f.Schedule.Activity != "eating" || l.Appetite >= 42 || d.Objects[snack.ID].ID != "" {
+			t.Fatal("resident did not complete the meal")
+		}
+		if kept := d.Objects[gift.ID]; kept.ID != gift.ID || kept.Owner != f.ID || !kept.Gift || kept.Actor != "" {
+			t.Fatalf("autonomous meal touched the gifted food: %+v", kept)
+		}
+		return nil
+	}))
 }

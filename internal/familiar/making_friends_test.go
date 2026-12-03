@@ -330,7 +330,7 @@ func TestVisitorMeetingBothDirectionsAndDeparture(t *testing.T) {
 
 func TestGiftHandoffChecksBothLocalAndForeignProximity(t *testing.T) {
 	clock := makingFriendsClock(t)
-	h := machine(t, "Handoffs", "desktop")
+	h := steppedMachine(t, "Handoffs", "desktop")
 	f, g := born(t, h, "Giver"), born(t, h, "Receiver")
 	perform(t, h, Command{Value: "settings", Text: `{"Limit":48,"Discovery":0,"Carry":1,"Storage":16}`})
 	part := supply(t, h, "component", 90, 820)
