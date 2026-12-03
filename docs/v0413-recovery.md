@@ -35,3 +35,15 @@ Household expeditions, global visits and shutdown now have separate panels. The 
 - Build the historical v0.4.12 fixture from the base SHA. Run `python scripts/inventory-upgrade-smoke.py OLD NEW 0.4.12`. The fixture covers 203 possessions, a mosaic, pinned gift, four residents and a reservation for a fifth travelling familiar.
 - The existing Windows CI runs the native renderer test and the fixture update scripts. Complete the physical Windows checklist above and pair a real Android host with Windows across the local network. Use the existing invitation path for routable networks that filter multicast. Test Android on-screen and PT35 launcher behavior on their actual devices.
 - Review the exact PR head and hosted results before considering integration. Production portal deployment, Android signing and release workflows stay with their existing owners.
+
+## Local verification results
+
+| Check | Result |
+| --- | --- |
+| Go vet and full race suite | Passed on Linux x86-64. |
+| Focused shutdown, LAN pairing and rate-limit tests | Passed eight repetitions with the race detector. Pairing exercised real loopback TLS, wrong codes, rejection, expiry and replay with a different certificate. |
+| Seven Chromium smoke scripts | Passed the dashboard, graphics, inventory, art-of-living, inventory-polish, architects and embedded habitat tests. The suite exercised 640 × 480 and phone-sized layouts, EN/DE, shared storage, graphics settings, all 64 fragment pixels, redacted export and integration visibility. |
+| Historical and populated upgrades | The Linux v0.4.10.1 source-based fixture passed verified activation and corrupt-package rollback via the service-manager test double. The v0.4.12 fixture preserved 203 original possessions, the mosaic, gift and travel reservation. The four-host interrupted migration demo passed on simulated roles. |
+| Platform builds | Go cross-built Windows x64, Linux ARM64 and Android ARM64. These are build checks. |
+
+This environment did not run native Windows shortcuts or the historical Windows GUI/backend upgrade on the HP, physical Android/Windows LAN discovery, the Android installer, or PT35 hardware. The production portal was left untouched. Full PHP/MySQL portal integration remains part of hosted verification.
