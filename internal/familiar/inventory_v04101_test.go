@@ -55,9 +55,9 @@ func TestMixedOwnerCrystalStacksPreserveAccessAndRecords(t *testing.T) {
 	}))
 	v, err := h.houseView(p.ID)
 	require(t, err)
-	if v.Space.Stored != 4 || len(v.InventoryGroups) != 3 ||
-		!reflect.DeepEqual(v.InventoryGroups[0].IDs, []string{"a", "b", "c"}) ||
-		v.StackRestrictions[gift.ID] != "Gift kept individually" {
+	if v.Space.Stored != 6 || len(v.InventoryGroups) != 3 ||
+		!reflect.DeepEqual(v.InventoryGroups[0].IDs, []string{"a", "b", "c", "gift"}) ||
+		v.StackRestrictions[gift.ID] != "Gift excluded from batch editing" {
 		t.Fatalf("unexpected grouping: slots %d, groups %+v, restrictions %v", v.Space.Stored, v.InventoryGroups, v.StackRestrictions)
 	}
 	require(t, h.DB.update(func(d *Durable) error {
@@ -93,13 +93,17 @@ func TestShelfCountsPhysicalSlotsIndependentlyOfInventoryGroups(t *testing.T) {
 	}
 	items := houseItems(&d, p.ID, "")
 	stacks, contents := inspectStorage(&d, items, p.ID)
-	if got := contents[box.ID]; got != (ContainerSpace{Items: 7, Stored: 6, Capacity: 6}) {
+	if got := contents[box.ID]; got != (ContainerSpace{Items: 7, Stored: 7, Capacity: 6}) {
 		t.Fatalf("wrong chest accounting: %+v", got)
 	}
 	if len(stacks) != 2 || stacks[0].MergeClass == stacks[1].MergeClass || len(inventoryGroups(items)) != 1 {
 		t.Fatal("physical and visual grouping did not respect the chest boundary")
 	}
-	if changeMaterialStack(&d, p, "a", Command{Value: "house-stack-split", X: 1}) == nil || d.Objects["a"].Stack != "" {
-		t.Fatal("a full chest accepted a split or changed a batch")
+	require(t, changeMaterialStack(&d, p, "a", Command{Value: "house-stack-split", X: 1}))
+	if containerRoom(&d, box, d.Objects["floor"]) || !containerRoom(&d, box, d.Objects["a"]) {
+		t.Fatal("overfull chest mishandled an addition or reposition")
+	}
+	if got := storageSlots(containerItems(&d, box, "")); got != 7 {
+		t.Fatalf("visual split changed occupancy: %d", got)
 	}
 }

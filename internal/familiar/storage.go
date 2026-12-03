@@ -51,10 +51,10 @@ func stackable(t Toy) bool {
 func stackingRestriction(t Toy) string {
 	switch {
 	case t.Gift:
-		return "Gift kept individually"
+		return "Gift excluded from batch editing"
 	case t.Kind == "pixel" || t.PixelSize != 0:
 		return "Image fragment kept individually"
-	case t.Locked || t.Hidden || t.Favourite:
+	case t.Locked || t.Hidden || t.Favourite || t.Pinned:
 		return "Protected possession"
 	case t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "":
 		return "In use or reserved"
@@ -62,10 +62,15 @@ func stackingRestriction(t Toy) string {
 		return "Only stored materials can stack"
 	case t.Improvement != nil || len(t.Condition) != 0:
 		return "Exceptional possession"
-	case !contains([]string{"wood", "stone", "metal", "cloth", "crystal"}, t.Kind) && !specialResource(t.Kind):
+	case !compatibleMaterial(t):
 		return "Individual possession"
 	}
 	return ""
+}
+
+func compatibleMaterial(t Toy) bool {
+	return t.PixelSize == 0 && t.Improvement == nil && len(t.Condition) == 0 &&
+		(contains([]string{"wood", "stone", "metal", "cloth", "crystal"}, t.Kind) || specialResource(t.Kind))
 }
 
 type materialGroup struct {
@@ -99,22 +104,24 @@ func materialKey(t Toy) stackKey {
 	return k
 }
 
-// A stack counts space. Ownership, access and reservations belong to individual
-// objects, and a stack never grants a right to use another member.
+// Batches organize compatible items. Space, ownership, access and reservations
+// belong to individual objects.
 func materialStacks(items []Toy) []MaterialStack {
-	return groupMaterials(items, materialKey, materialStackLimit)
+	return groupMaterials(items, stackable, materialKey, materialStackLimit)
 }
 
 func inventoryGroups(items []Toy) []MaterialStack {
-	return groupMaterials(items, func(t Toy) stackKey {
+	return groupMaterials(items, func(t Toy) bool {
+		return t.ID != "" && t.State == "stored" && compatibleMaterial(t)
+	}, func(t Toy) stackKey {
 		return stackKey{materialGroup: materialGroupFor(t)}
 	}, max(1, len(items)))
 }
 
-func groupMaterials(items []Toy, key func(Toy) stackKey, limit int) []MaterialStack {
+func groupMaterials(items []Toy, include func(Toy) bool, key func(Toy) stackKey, limit int) []MaterialStack {
 	groups := map[stackKey][]string{}
 	for _, t := range items {
-		if stackable(t) {
+		if include(t) {
 			k := key(t)
 			groups[k] = append(groups[k], t.ID)
 		}
@@ -194,18 +201,8 @@ func inspectStorage(d *Durable, items []Toy, house string) ([]MaterialStack, map
 
 func storageSlots(items []Toy) int {
 	n := 0
-	counts := map[stackKey]int{}
 	for _, t := range items {
-		if t.State == "installed" {
-			continue
-		}
-		if stackable(t) {
-			k := materialKey(t)
-			if counts[k]%materialStackLimit == 0 {
-				n++
-			}
-			counts[k]++
-		} else {
+		if t.State != "installed" {
 			n++
 		}
 	}
@@ -277,19 +274,19 @@ func storageOwner(p Project, t Toy, actor string) Toy {
 }
 
 func canStore(d *Durable, pid string, incoming Toy) bool {
-	incoming = storedAt(incoming, pid)
+	existing := d.Objects[incoming.ID]
+	if existing.ID != "" && (existing.House == pid && existing.State == "stored" || loanedFrom(d, existing, pid)) {
+		return true // Repositioning or returning an item keeps its reserved slot.
+	}
 	if pid == "" {
-		items := houseItems(d, "", incoming.ID)
-		used := storageSlots(items)
-		return storageSlots(append(items, incoming)) <= max(used, clutter(d).Stored)
+		return storageSlots(houseItems(d, "", incoming.ID)) < clutter(d).Stored
 	}
 	p := d.Projects[pid]
 	if !isHouse(p) {
 		return false
 	}
-	s := houseSpace(d, p, incoming.ID)
-	items := houseItems(d, pid, incoming.ID)
-	return storageSlots(append(items, incoming)) <= max(s.Stored, s.Storage)
+	space := houseSpace(d, p, incoming.ID)
+	return space.Stored < space.Storage
 }
 
 func canInstall(d *Durable, p Project, t Toy, room string) error {
@@ -345,14 +342,8 @@ func changeMaterialStack(d *Durable, p Project, id string, c Command) error {
 	batch := newMaterialBatch()
 	var ids []string
 	if c.Value == "house-stack-split" {
-		if c.X < 1 || c.X >= len(source.IDs) || sFull(d, p) {
-			return errors.New("choose a smaller quantity and leave one storage slot free")
-		}
-		if at := d.Objects[id].Interior; at != nil && at.Container != "" {
-			box := d.Objects[at.Container]
-			if storageSlots(containerItems(d, box, "")) >= furnishedStorage(box) {
-				return errors.New("leave one storage slot free in this container")
-			}
+		if c.X < 1 || c.X >= len(source.IDs) {
+			return errors.New("choose a smaller quantity")
 		}
 		ids = source.IDs[:c.X]
 		// Isolate both halves from any other default batch of this material.
@@ -382,11 +373,6 @@ func changeMaterialStack(d *Durable, p Project, id string, c Command) error {
 }
 
 func newMaterialBatch() string { return id() }
-
-func sFull(d *Durable, p Project) bool {
-	s := houseSpace(d, p, "")
-	return s.Stored >= s.Storage
-}
 
 // v0.4.9 recorded a flat +6 on the house and kept the built shelf in storage.
 // Move that contribution to the actual fixture, once, without changing IDs.

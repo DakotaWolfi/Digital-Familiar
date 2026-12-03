@@ -325,7 +325,7 @@ func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
 			var best Toy
 			foodScore := func(k string) int { return l.FoodLikes[k]*4 + int(seedOf(f.ID+"/food/"+k, 0)%6) }
 			for _, t := range d.Objects {
-				if !food(t.Kind) || t.Hidden || t.Locked || (t.State != "available" && !(t.State == "stored" && t.House == d.HouseOccupants[f.ID] && houseAccess(d.Projects[t.House], f.ID))) || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
+				if !food(t.Kind) || t.Pinned || t.Gift || t.Hidden || t.Locked || (t.State != "available" && !(t.State == "stored" && t.House == d.HouseOccupants[f.ID] && houseAccess(d.Projects[t.House], f.ID))) || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
 					continue
 				}
 				if best.ID == "" || foodScore(t.Kind) > foodScore(best.Kind) || foodScore(t.Kind) == foodScore(best.Kind) && t.ID < best.ID {

@@ -223,7 +223,7 @@ func socialInitiative(d *Durable, f *Familiar, l *Life, host string) bool {
 	l.SocialStatus = "Looking for a gift, an open home or a ball."
 	var ball, gift Toy
 	for _, t := range d.Objects {
-		if (t.ReservedFor != "" || t.SupplyFor != "") || t.Locked || t.Favourite || t.Hidden || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || !contains([]string{"stored", "available"}, t.State) {
+		if (t.ReservedFor != "" || t.SupplyFor != "") || t.Pinned || t.Gift || t.Locked || t.Favourite || t.Hidden || t.Actor != "" || t.Owner != "" && t.Owner != f.ID || !contains([]string{"stored", "available"}, t.State) {
 			continue
 		}
 		if t.Kind == "ball" && (ball.ID == "" || t.ID < ball.ID) {

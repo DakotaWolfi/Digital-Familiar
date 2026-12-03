@@ -520,7 +520,7 @@ func (h *Host) world(c Command) (any, error) {
 				d.Objects[key] = t
 			}
 			return nil
-		case "place", "move", "desktop-move", "lock", "unlock", "hide", "show", "store", "restore", "remove", "recycle", "favourite":
+		case "place", "move", "desktop-move", "lock", "unlock", "hide", "show", "store", "restore", "remove", "recycle", "favourite", "pin", "unpin":
 			v, e := editWorld(d, h.ID, c)
 			result = v
 			return e
@@ -799,6 +799,8 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 		t.Locked = c.Value == "lock"
 	case "favourite":
 		t.Favourite = c.Reserve
+	case "pin", "unpin":
+		t.Pinned = c.Value == "pin"
 	case "hide", "show":
 		t.Hidden = c.Value == "hide"
 	case "store", "restore":
@@ -912,7 +914,7 @@ func storePossession(d *Durable, f *Familiar, t Toy) error {
 	items := inventory(*f)
 	candidate := t
 	candidate.State, candidate.Actor, candidate.Owner, candidate.House, candidate.Stack, candidate.Interior = "stored", "", f.ID, "", "", nil
-	if storageSlots(append(items, candidate)) > worldSettings(d).Storage || len(items) >= worldSettings(d).Storage*materialStackLimit {
+	if storageSlots(append(items, candidate)) > worldSettings(d).Storage {
 		return errors.New("personal inventory is full")
 	}
 	for _, i := range items {

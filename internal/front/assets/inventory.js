@@ -92,8 +92,8 @@ function paintInventory(){
  const list=$('inventory-results');
  list.dataset.view=$('inventory-view').value;
  const signature=JSON.stringify([uiLanguage,graphicsMode,rows.map(({item,ids})=>[
-  item.ID,item.Kind,item.State,item.Name,item.Pixels,item.PixelSize,item.Texture,item.Building,item.OwnerLabel,item.Gift,item.ResourceRarity,conditionOf(item),
-  ids.map(id=>[id,lookup.get(id).Owner])
+  item.ID,item.Kind,item.State,item.Name,item.Pixels,item.PixelSize,item.Texture,item.Building,item.OwnerLabel,item.Gift,item.Pinned,item.ResourceRarity,conditionOf(item),
+  ids.map(id=>[id,lookup.get(id).Owner,lookup.get(id).Gift,lookup.get(id).Pinned])
  ])]);
  if(signature===inventoryRender)return;
  inventoryRender=signature;
@@ -143,7 +143,7 @@ function paintStackControls(item){
    button.setAttribute('aria-pressed',String(id===item.ID));
    button.onclick=()=>{showHouseItem(id);[...$('member-list').querySelectorAll('button')].find(b=>b.dataset.member===id)?.focus({preventScroll:true});};
    detail.append(button,node('small',[tr('Quantity')+' 1',tr('Condition')+' '+conditionOf(t)+'%',sourceOf(t),tr(t.ResourceRarity||'common'),
-    tr(t.Shared?'Shared':'Private'),reservationOf(t),container?tr(container.Name):itemPlace(t)].join(' · ')));
+    tr(t.Shared?'Shared':'Private'),t.Gift?tr('Received as gift'):tr('Ordinary possession'),t.Pinned?tr('Pinned in place'):'',reservationOf(t),container?tr(container.Name):itemPlace(t)].filter(Boolean).join(' · ')));
    return detail;
   }));
   if(focused)[...$('member-list').querySelectorAll('button')].find(b=>b.dataset.member===focused)?.focus({preventScroll:true});
@@ -152,14 +152,13 @@ function paintStackControls(item){
  $('stack-controls').hidden=!active;
  if(!active)return;
  const items=new Map(itemsInside().map(t=>[t.ID,t]));
- $('stack-info').textContent=tr('Physical material stacks in this group')+' '+counts+' · '+tr('Selected stack units')+' '+active.IDs.length+' / 12'+(active.Editable?'':' · '+tr('In use or reserved'));
+ $('stack-info').textContent=tr('Material batches in this group')+' '+counts+' · '+tr('Selected stack units')+' '+active.IDs.length+' / 12'+(active.Editable?'':' · '+tr('In use or reserved'));
  chooseOptions($('stack-member'),active.IDs.map((id,i)=>[id,(i+1)+' · '+ownerOf(items.get(id)||item)+' · '+id.slice(0,8)]));
  $('stack-member').value=item.ID;
  const quantity=$('stack-quantity');
  quantity.max=Math.max(1,active.IDs.length-1);
  if(Number(quantity.value)>Number(quantity.max))quantity.value=quantity.max;
- const box=currentHouse.Containers?.[item.Interior?.Container],space=currentHouse.Space;
- $('stack-split').disabled=!active.Editable||active.IDs.length<2||space.Stored>=space.Storage||!!box&&box.Stored>=box.Capacity;
+ $('stack-split').disabled=!active.Editable||active.IDs.length<2;
  const targets=stacks.filter(s=>s!==active&&s.Editable&&s.MergeClass===active.MergeClass&&s.IDs.length+active.IDs.length<=12);
  chooseOptions($('stack-target'),targets.map(s=>[s.IDs[0],tr(item.Name)+' · ×'+s.IDs.length+' · '+s.IDs[0].slice(0,8)]));
  $('stack-merge').disabled=!active.Editable||!targets.length;

@@ -38,7 +38,7 @@ function layoutRoom(name,h){
 const placementX=x=>Math.min(85,Math.max(15,x/10))+'%';
 function putInterior(el,at){el.style.left=placementX(at.X);el.style.top=Math.max(17,Math.min(80,at.Y/10))+'%'}
 function selectedItem(){return itemsInside().find(t=>t.ID===lastInspection)}
-const onFloor=t=>!t.Hidden&&!t.Interior?.Container&&(t.State==='installed'||t.State==='stored'&&(t.Interior?.Manual||t.Favourite));
+const onFloor=t=>!t.Hidden&&!t.Interior?.Container&&(t.State==='installed'||t.State==='stored'&&(t.Interior?.Manual||t.Pinned||t.Favourite));
 const autoStored=t=>t.State==='stored'&&!t.Hidden&&!t.Interior?.Container&&!onFloor(t);
 function paintRoomStorage(){
  const items=itemsInside(),auto=items.filter(autoStored);
@@ -210,7 +210,7 @@ function showHouseItem(id){
  if(currentHouse.StackRestrictions?.[id])rows.push(['Stacking',tr(currentHouse.StackRestrictions[id])]);
  const properties=[['Description',tr(description)],['Object type',tr(item.Kind)],['Rarity',tr(item.ResourceRarity||'common')],
   ['Sharing',tr(item.Shared?'Shared':'Private')],['Discovery source',sourceOf(item)],
-  ['Gift',tr(item.Gift?'Yes':'No')],['Locked',tr(item.Locked?'Yes':'No')],['Favourite',tr(item.Favourite?'Yes':'No')],['Item ID',id]];
+  ['Gift',tr(item.Gift?'Yes':'No')],['Pinned in place',tr(item.Pinned?'Yes':'No')],['Locked',tr(item.Locked?'Yes':'No')],['Favourite',tr(item.Favourite?'Yes':'No')],['Item ID',id]];
  if(item.Owner)properties.push(['Owner ID',item.Owner]);
  const furniture=currentHouse.Furniture?.[item.Kind];
  if(furniture){properties.push(['Purpose',tr(furniture.Purpose)],['Benefit',tr(furniture.Benefit)+(furniture.Storage?' +'+furniture.Storage:'')],['Furniture space',furniture.Footprint],['Build materials',materialsSummary(furniture.Materials)]);const upgrade=(currentHouse.Plans||[]).find(p=>p.Name==='upgrade/'+item.ID);if(upgrade)properties.push(['Upgrade materials',materialsSummary(upgrade.Materials)]);}
@@ -283,6 +283,8 @@ $('interior-show-stored').onchange=()=>{if(currentHouse)paintRoomStorage()};
 function openItemMenu(){
  const t=selectedItem();if(!t)return;
  $('item-menu-title').textContent=tr(t.Name);
+ $('item-pin').textContent=tr(t.Pinned?'Unpin':'Pin in place');
+ $('item-recycle').disabled=t.Gift||t.Pinned;
  chooseOptions($('item-room'),Object.entries(roomNames));
  $('item-room').value=fallbackRoom(t);
  chooseOptions($('item-container'),[['','None'],...itemsInside().filter(v=>v.ID!==t.ID&&v.State==='installed'&&['chest','shelf'].includes(v.Kind)).map(v=>[v.ID,v.Name])]);
@@ -297,6 +299,7 @@ wire('item-inspect',()=>{$('interior-menu').close();$('house-items').focus()});
 const menuAction=(Value,extra={})=>houseAction(Value,{Target:workspaceChoice('house-items'),...extra});
 wire('item-rename',async()=>{const name=prompt(tr('Rename possession'),selectedItem()?.Name||'');if(name)await menuAction('house-label-item',{Name:name})});
 wire('item-favourite',()=>menuAction('house-item-state',{Name:'favourite',Reserve:!selectedItem()?.Favourite}));
+wire('item-pin',async()=>{await menuAction('house-item-state',{Name:selectedItem()?.Pinned?'unpin':'pin'});$('interior-menu').close()});
 wire('item-lock',()=>menuAction('house-item-state',{Name:selectedItem()?.Locked?'unlock':'lock'}));
 wire('item-store',()=>menuAction('house-item-state',{Name:'store'}));
 wire('item-give',()=>menuAction('house-give-item',{ID:workspaceChoice('house-visitor')}));
@@ -341,7 +344,7 @@ async function loadHouse(fill=false){
  $('house-improve').disabled=!!plan;$('house-help').disabled=!plan;$('house-cancel-improvement').disabled=!plan;
  chooseOptions($('house-plan'),(h.Plans||[]).map(p=>[p.Name,(p.Name.startsWith('upgrade/')?tr('Upgrade furniture')+' · '+tr(itemsInside().find(t=>t.ID===p.Name.slice(8))?.Name||p.Name):tr(p.Name.startsWith('object/')?itemsInside().find(t=>t.ID===p.Name.slice(7))?.Name||p.Name:p.Name))+' · '+Object.entries(p.Materials).map(([k,n])=>n+' × '+tr(k)).join(', ')]));
  $('house-usage').textContent=h.Space.Stored+'/'+h.Space.Storage;
- $('inventory-capacity').textContent=tr('Storage slots')+' '+h.Space.Stored+' / '+h.Space.Storage+' · '+tr('Furniture space')+' '+h.Space.Footprint+' / '+h.Space.RoomSpace;
+ $('inventory-capacity').textContent=tr('Storage slots')+' '+h.Space.Stored+' / '+h.Space.Storage+' · '+tr('Furniture space')+' '+h.Space.Footprint+' / '+h.Space.RoomSpace+(h.Space.Stored>h.Space.Storage?' · '+tr('Over capacity'):'');
  const view={Recipes:h.Recipes,Objects:h.Depot,Projects:h.DestinationHouses};
  currentWorld=view;
  houseRecipes=h.Recipes||{};

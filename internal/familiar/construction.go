@@ -513,7 +513,7 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host, only string) bool 
 		}
 		items := inventory(*f)
 		for i, t := range items {
-			if need[t.Kind] <= 0 || t.Favourite || t.Locked || !looseRoom(d, t.Kind, "") {
+			if need[t.Kind] <= 0 || t.Pinned || t.Gift || t.Favourite || t.Locked || !looseRoom(d, t.Kind, "") {
 				continue
 			}
 			t.X, t.Y = d.Positions[f.ID][0], d.Positions[f.ID][1]

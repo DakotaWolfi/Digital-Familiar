@@ -128,7 +128,7 @@ func chooseArtwork(d *Durable, p Project, f Familiar) []string {
 	}
 	var options []candidate
 	for _, t := range d.Objects {
-		if usableFragment(d, p, t, f.ID) {
+		if !t.Pinned && !t.Gift && usableFragment(d, p, t, f.ID) {
 			tone, pattern := fragmentTone(t)
 			options = append(options, candidate{t.ID, tone, pattern})
 		}
