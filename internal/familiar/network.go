@@ -180,6 +180,7 @@ func startHost(dir, listen, admin string, ui http.Handler, automaticMaintenance 
 	h.wire = &http.Server{BaseContext: baseContext, Handler: http.HandlerFunc(h.handleWire), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 12 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/local", h.handleLocal)
+	mux.HandleFunc("/world/v1", h.handleWorldFrontend)
 	if ui != nil {
 		mux.Handle("/", ui)
 	}
@@ -410,16 +411,23 @@ func readRequest(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	}
 	return io.ReadAll(http.MaxBytesReader(w, r.Body, maxWire))
 }
-func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
+func (h *Host) localOwner(w http.ResponseWriter, r *http.Request) bool {
 	var token string
 	h.DB.view(func(d *Durable) { token = d.Token })
 	origin := r.Header.Get("Origin")
 	if origin != "" && origin != "http://"+r.Host {
 		http.Error(w, "origin denied", 403)
-		return
+		return false
 	}
 	if !secureEqual(r.Header.Get("Authorization"), "Bearer "+token) {
 		http.Error(w, "owner authentication required", 403)
+		return false
+	}
+	return true
+}
+
+func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
+	if !h.localOwner(w, r) {
 		return
 	}
 	b, e := readRequest(w, r)
