@@ -25,7 +25,7 @@ class LocalTLS(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Relay)
         self.upstream = upstream
         self.drop = ""
-        self.limit = ""
+        self.limit_publish_for = ""
         self.limited = 0
         self.offline = False
         self.lock = threading.Lock()
@@ -49,12 +49,14 @@ class Relay(BaseHTTPRequestHandler):
         if self.server.offline:
             self.close_connection = True
             return
+        request = json.loads(data) if data else {}
         with self.server.lock:
-            if data and self.server.limit == json.loads(data)["op"]:
+            if (request.get("op") == "publish" and self.server.limit_publish_for
+                    and request.get("label") == self.server.limit_publish_for):
                 self.server.limited += 1
-                self.server.limit = ""
+                self.server.limit_publish_for = ""
                 self.send_response(429)
-                self.send_header("Retry-After", "1")
+                self.send_header("Retry-After", "4")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -67,7 +69,7 @@ class Relay(BaseHTTPRequestHandler):
             response = conn.getresponse()
             content = response.read()
             with self.server.lock:
-                if data and self.server.drop == json.loads(data)["op"]:
+                if data and self.server.drop == request["op"]:
                     self.server.drop = ""
                     self.close_connection = True
                     return
@@ -449,11 +451,18 @@ def run(args):
         sync(guest)
         item = next(t for t in guest.api("status")["Objects"] if t["ID"] == carried)
         assert item["Owner"] == guide
-        proxy.limit = "publish"
-        expect_error(lambda: guest.api("global-sync"), "HTTP 429")
-        expect_error(lambda: guest.api("global-sync"), "HTTP 429")
-        assert proxy.limited == 1 and guest.api("status")["Guests"][0]["Guest"]["Trip"] == trip
-        time.sleep(2.1)
+        # Other enrolled hosts also publish in the background. Only the guest
+        # should receive the one-shot limit, whether its manual sync or timer wins.
+        with proxy.lock:
+            proxy.limit_publish_for = guest.name
+        expect_error(lambda: sync(guest), "HTTP 429")
+        status = guest.api("global-status")
+        assert status["Connection"] == "rate-limit" and status["RetryAt"]
+        expect_error(lambda: sync(guest), "HTTP 429")
+        with proxy.lock:
+            assert proxy.limited == 1
+        assert guest.api("status")["Guests"][0]["Guest"]["Trip"] == trip
+        wait_value(lambda: guest.api("global-status")["RetryAt"] == 0, seconds=8)
 
         guest.api("global-gesture", ID=trip, Other=guide, Value="souvenir")
         sync(guest)
