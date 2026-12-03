@@ -171,7 +171,9 @@ public final class MainActivity extends Activity {
             .setPositiveButton(allowed?roamText("Start roaming","Freilauf starten"):roamText("Open overlay settings","Einblendungseinstellungen öffnen"),(dialog,which)->{
                 if (!Settings.canDrawOverlays(this)) {
                     try {
-                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));
+                        // Keep the system permission screens out of the app's launcher task.
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName()))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                         notice(roamText("Allow display over other apps, then return and choose Start roaming.",
                             "Erlaube die Anzeige über anderen Apps. Komm dann zurück und wähle Freilauf starten."));
                     } catch (RuntimeException unavailable) {

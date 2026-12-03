@@ -237,6 +237,7 @@ def run(apk, output):
 
         adb("shell", "am", "force-stop", APP)
         phone.start()
+        until("dashboard focused after launcher restart", lambda: APP + "/" in focused_window(), 15)
         assert overlay_allowed() and not windows() and not roaming_service(), "process restart restored activation"
         assert phone.api("get", ID=ident)["ID"] == ident and phone.api("status")["Host"]["ID"] == phone.id
         open_app()
