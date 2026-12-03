@@ -13,8 +13,8 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 	before := simulationClock
 	simulationClock = func() time.Time { return time.Unix(clock.Load(), 0) }
 	defer func() { simulationClock = before }()
-	h := machine(t, "Household PC", "desktop")
-	p := machine(t, "PT35 virtual electronics habitat", "portable")
+	h := steppedMachine(t, "Household PC", "desktop")
+	p := steppedMachine(t, "PT35 virtual electronics habitat", "portable")
 	defer h.Close()
 	defer p.Close()
 	enroll(t, h, p)
@@ -105,8 +105,8 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 			returned = returned || tripOf(f).Phase == "Returned"
 			carried = carried || collectedLED(f) != ""
 		}
-		// Read both stores at one point in time. The real-time recovery
-		// worker can commit a handoff between two separate resident reads.
+		// Check authority across both stores, including the durable outbox
+		// of a transfer that has not activated at the destination yet.
 		hostsHaveTraveller := false
 		h.DB.view(func(a *Durable) {
 			p.DB.view(func(z *Durable) {
@@ -209,4 +209,59 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 		}
 	})
 	t.Log("Unattended two-host household repaired three occupied homes and an installed bench, repaired a vacant home, expanded a residence, built a shared building with multiple contributors, performed a lighting expedition and preserved durable records.")
+}
+
+func TestLightingFinishesWithFullPhysicalStorage(t *testing.T) {
+	h := steppedMachine(t, "Full lighting workshop", "desktop")
+	f := born(t, h, "Bramble")
+	home := completeHouse(t, h, f, "den", 400, 750)
+	perform(t, h, Command{Value: "house-config", Other: home.ID, Text: `{"Storage":2,"Capacity":2,"Visitors":"owner"}`})
+	perform(t, h, Command{Value: "travel-settings", Text: `{"Enabled":true,"Resources":true,"MaximumVisitors":1,"MinimumBattery":30,"DurationMinutes":5,"CooldownSeconds":60,"AutoReturn":true}`})
+	perform(t, h, Command{Value: "travel-personal", ID: f.ID, Text: `{"Enabled":true,"Resources":true}`})
+	var possessions []string
+	for range 2 {
+		wood := supply(t, h, "wood", home.X, home.Y)
+		perform(t, h, Command{Value: "house-store", Other: home.ID, Target: wood.ID})
+		possessions = append(possessions, wood.ID)
+	}
+	crystal := supply(t, h, "crystal", home.X, home.Y)
+	chip := supply(t, h, "led chip", home.X, home.Y)
+	require(t, h.DB.update(func(d *Durable) error {
+		if s := houseSpace(d, d.Projects[home.ID], ""); s.Stored != 2 || s.Storage != 2 || canStore(d, home.ID, crystal) {
+			t.Fatalf("fixture requires two independently occupied physical slots: %+v", s)
+		}
+		resident := d.Residents[f.ID]
+		resident.Schedule.Activity = "standing"
+		item := d.Objects[chip.ID]
+		item.ResourceOrigin = id()
+		if err := storePossession(d, &resident, item); err != nil {
+			return err
+		}
+		d.Residents[f.ID] = resident
+		return nil
+	}))
+	perform(t, h, Command{Value: "house-improve", Other: home.ID, Name: "lighting"})
+	for range 40 {
+		runWorldStep(t, h, f.ID)
+		var finished bool
+		h.DB.view(func(d *Durable) { finished = contains(condition(d.Projects[home.ID]).Features, "lighting") })
+		if finished {
+			break
+		}
+	}
+	h.DB.view(func(d *Durable) {
+		p := d.Projects[home.ID]
+		space := houseSpace(d, p, "")
+		if !contains(condition(p).Features, "lighting") || p.Improvement != nil || space.Stored != 2 || space.Furniture != 1 {
+			t.Fatalf("lighting did not finish within separate storage and furniture capacity: %+v %+v", maintenanceStatus(d, p), space)
+		}
+		for _, oid := range possessions {
+			if item := d.Objects[oid]; item.House != home.ID || item.Owner != f.ID || item.State != "stored" {
+				t.Errorf("lighting changed stored possession %s: %+v", oid, item)
+			}
+		}
+		if d.Objects[crystal.ID].ID != "" || d.Objects[chip.ID].ID != "" || len(inventory(d.Residents[f.ID])) != 0 {
+			t.Error("lighting did not consume the exact authorized materials")
+		}
+	})
 }

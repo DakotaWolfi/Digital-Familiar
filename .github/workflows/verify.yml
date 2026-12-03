@@ -129,9 +129,9 @@ jobs:
         with:
           name: Familiar-Linux
           path: dist/familiar-linux-*
-      - name: Repeat the community demonstration under the race detector
+      - name: Repeat community and handoff scenarios under the race detector
         if: ${{ !cancelled() && runner.os == 'Windows' && github.head_ref == 'feature/pocket-companions-v0411' }}
-        run: go test -v -race -count=3 -run '^TestLittleArchitectsAndExplorersDemonstration$' ./internal/familiar
+        run: go test -v -race -count=3 -run '^(TestLittleArchitectsAndExplorersDemonstration|TestLightingFinishesWithFullPhysicalStorage|TestGiftHandoffChecksBothLocalAndForeignProximity|TestNeighboursDemonstration)$' ./internal/familiar
   arm64:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -155,7 +155,7 @@ jobs:
           python3 scripts/demo.py --binary ./familiar-demo --faults
       - name: Repeat unattended companionship under the race detector
         if: ${{ !cancelled() && github.head_ref == 'feature/pocket-companions-v0411' }}
-        run: go test -v -race -count=3 -run '^TestUnattendedCompanionship$' ./internal/familiar
+        run: go test -v -race -count=3 -run '^(TestUnattendedCompanionship|TestUnattendedMealBeforeTidying)$' ./internal/familiar
   android:
     runs-on: ubuntu-latest
     services:
@@ -230,7 +230,7 @@ jobs:
             dist/Familiar-android-side-by-side.apk
             dist/android-signer.txt
       - name: Install Android fixture tooling
-        timeout-minutes: 5
+        timeout-minutes: 12
         run: |
           options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
           sudo apt-get "${options[@]}" update -q

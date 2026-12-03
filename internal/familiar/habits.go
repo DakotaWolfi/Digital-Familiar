@@ -317,26 +317,33 @@ func workDig(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	}
 }
 
-func autoHabits(d *Durable, f *Familiar, l *Life, host string) bool {
-	cfg := habitatSettings(d)
-	if cfg.Feeding && !contains([]string{"sleeping", "resting"}, f.Schedule.Activity) {
-		l.Appetite = boundNeed(l.Appetite + 3)
-		if l.Appetite >= 45 {
-			var best Toy
-			foodScore := func(k string) int { return l.FoodLikes[k]*4 + int(seedOf(f.ID+"/food/"+k, 0)%6) }
-			for _, t := range d.Objects {
-				if !food(t.Kind) || t.Pinned || t.Gift || t.Hidden || t.Locked || (t.State != "available" && !(t.State == "stored" && t.House == d.HouseOccupants[f.ID] && houseAccess(d.Projects[t.House], f.ID))) || t.Actor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
-					continue
-				}
-				if best.ID == "" || foodScore(t.Kind) > foodScore(best.Kind) || foodScore(t.Kind) == foodScore(best.Kind) && t.ID < best.ID {
-					best = t
-				}
-			}
-			if best.ID != "" && beginWork(d, f, l, best.normal(host), "", "eat") == nil {
-				return true
-			}
+func planMeal(d *Durable, f *Familiar, l *Life, host string) bool {
+	if !habitatSettings(d).Feeding || contains([]string{"sleeping", "resting"}, f.Schedule.Activity) {
+		return false
+	}
+	l.Appetite = boundNeed(l.Appetite + 3)
+	if l.Appetite < 45 {
+		return false
+	}
+	var best Toy
+	foodScore := func(k string) int { return l.FoodLikes[k]*4 + int(seedOf(f.ID+"/food/"+k, 0)%6) }
+	for _, t := range d.Objects {
+		if !food(t.Kind) || t.Pinned || t.Gift || t.Hidden || t.Locked || t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
+			continue
+		}
+		inOccupiedHouse := t.State == "stored" && t.House == d.HouseOccupants[f.ID] && houseAccess(d.Projects[t.House], f.ID)
+		if t.State != "available" && !inOccupiedHouse {
+			continue
+		}
+		if best.ID == "" || foodScore(t.Kind) > foodScore(best.Kind) || foodScore(t.Kind) == foodScore(best.Kind) && t.ID < best.ID {
+			best = t
 		}
 	}
+	return best.ID != "" && beginWork(d, f, l, best.normal(host), "", "eat") == nil
+}
+
+func autoHabits(d *Durable, f *Familiar, l *Life) bool {
+	cfg := habitatSettings(d)
 	if f.Schedule.Activity == "settling" && l.Toy != "" {
 		if p, ok := d.Projects[l.Toy]; ok && hasRestSpace(d, p, f.ID) {
 			if isHouse(p) && enterHouse(d, *f, p) == nil {

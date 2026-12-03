@@ -8,7 +8,7 @@ import (
 )
 
 func TestNeighboursDemonstration(t *testing.T) {
-	h := machine(t, "Neighbourhood", "desktop")
+	h := steppedMachine(t, "Neighbourhood", "desktop")
 	f, g := born(t, h, "Aster"), born(t, h, "Bramble")
 	a, b := completeHouse(t, h, f, "den", 220, 760), completeHouse(t, h, g, "den", 720, 800)
 	bench := completeHouse(t, h, f, "workbench", 490, 710)

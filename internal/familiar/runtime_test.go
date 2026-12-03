@@ -18,7 +18,19 @@ import (
 
 func machine(t *testing.T, name, role string) *Host {
 	t.Helper()
-	h, e := Start(t.TempDir(), "127.0.0.1:0", "127.0.0.1:0", nil)
+	return fixtureMachine(t, name, role, true)
+}
+
+// steppedMachine lets a test advance the simulation without competing wall-time
+// ticks. Its control API and authenticated peer connections work as usual.
+func steppedMachine(t *testing.T, name, role string) *Host {
+	t.Helper()
+	return fixtureMachine(t, name, role, false)
+}
+
+func fixtureMachine(t *testing.T, name, role string, automaticMaintenance bool) *Host {
+	t.Helper()
+	h, e := startHost(t.TempDir(), "127.0.0.1:0", "127.0.0.1:0", nil, automaticMaintenance)
 	if e != nil {
 		t.Fatal(e)
 	}
