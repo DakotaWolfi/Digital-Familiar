@@ -571,8 +571,10 @@ async function updateCommunity(fill=false){
   const link=node('a',b.Finished?'Open house':'Inspect construction','open-building');
   link.href=b.Finished?houseLink(b.ID):'/?world=1&object='+encodeURIComponent(b.ID)+'#key='+encodeURIComponent(key);
   link.setAttribute('aria-label',link.textContent+' · '+name.textContent);
-  const owner=b.Public?tr('Community'):b.Assigned?tr('Assigned home'):tr('Unassigned home');
-  entry.append(name,node('small',[owner,b.Public?'':b.Owner,b.OwnerAway&&!b.Public?tr('Owner away'):''].filter(Boolean).join(' · ')));
+  const owner=b.Public?tr('Community'):b.Kind==='workbench'?'':b.Assigned?tr('Assigned home'):tr('Unassigned home');
+  const assignment=[owner,b.Public?'':b.Owner,b.OwnerAway&&!b.Public?tr('Owner away'):''].filter(Boolean);
+  entry.append(name);
+  if(assignment.length)entry.append(node('small',assignment.join(' · ')));
   if(b.Finished){
    const presence=b.Occupants?tr('Current occupants')+' '+b.Occupants:tr('Currently empty');
    entry.append(node('small',presence+' · '+tr('Building storage')+' '+storageSlotUsage(b.Stored,b.Capacity)),conditionBar('Condition',b.Overall),maintenanceSummary(b.Maintenance));

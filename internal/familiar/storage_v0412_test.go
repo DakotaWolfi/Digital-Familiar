@@ -52,3 +52,26 @@ func TestSpecializedStorageSeparatesOverfullHomeFromLegacyDepot(t *testing.T) {
 		t.Fatal("overfull storage admitted new items, borrowed depot space, or changed protected possessions")
 	}
 }
+
+func TestFurnishingProjectKeepsRoomDuringInventoryOrganization(t *testing.T) {
+	p := Project{ID: "home", Kind: "den", Finished: 1}
+	bench := Toy{ID: "found bench", Kind: "bench", House: p.ID, State: "stored"}
+	shelf := Toy{ID: "found shelf", Kind: "shelf", House: p.ID, State: "stored"}
+	d := Durable{Objects: map[string]Toy{bench.ID: bench, shelf.ID: shelf}}
+	plan := &HouseImprovement{Goal: "workshop area"}
+	for _, deferred := range []bool{false, true} {
+		p.Improvement, p.Deferred = plan, nil
+		if deferred {
+			p.Improvement, p.Deferred = nil, plan
+		}
+		if canInstall(&d, p, bench, "workshop") == nil || canInstall(&d, p, bench, "storage") == nil {
+			t.Fatal("existing bench could block the booked workshop area")
+		}
+		if canInstall(&d, p, shelf, "storage") != nil || canInstall(&d, p, plannedFurniture(p, plan.Goal), "workshop") != nil {
+			t.Fatal("reservation blocked a compatible installation or its own project")
+		}
+	}
+	if found := d.Objects[bench.ID]; found.ID != bench.ID || found.State != bench.State || found.House != bench.House {
+		t.Fatal("checking installation changed an existing possession")
+	}
+}

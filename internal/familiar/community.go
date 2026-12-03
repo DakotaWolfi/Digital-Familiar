@@ -66,7 +66,7 @@ func (h *Host) communityView() CommunityView {
 				continue
 			}
 			b := CommunityBuilding{Appearance: buildingAppearance(d, p), ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: d.Residents[p.Owner].Name, Public: communal(p), Finished: p.Finished != 0}
-			b.Assigned = !b.Public && (p.Owner != "" || len(p.Helpers) != 0 && (p.Shared || p.Kind == "shelter"))
+			b.Assigned = !b.Public && p.Kind != "workbench" && (p.Owner != "" || len(p.Helpers) != 0 && (p.Shared || p.Kind == "shelter"))
 			b.OwnerAway = p.Owner != "" && b.Owner == ""
 			if b.OwnerAway {
 				b.Owner = p.OwnerName

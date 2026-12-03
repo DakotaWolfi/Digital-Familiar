@@ -369,12 +369,32 @@ func canInstall(d *Durable, p Project, t Toy, room string) error {
 		return nil
 	}
 	s := houseSpace(d, p, t.ID)
+	kind := furnitureType(t)
+	reservedKind := 0
+	// An existing possession must leave room for active or deferred furnishings.
+	// A plan's own furniture has no item ID until construction completes.
+	if t.ID != "" {
+		for _, plan := range []*HouseImprovement{p.Improvement, p.Deferred} {
+			if plan == nil {
+				continue
+			}
+			planned := plannedFurniture(p, plan.Goal)
+			if planned.Kind == "" {
+				continue
+			}
+			space := footprint(planned)
+			s.Footprint += space
+			s.RoomUsed[roomFor(planned)] += space
+			if furnitureType(planned) == kind {
+				reservedKind++
+			}
+		}
+	}
 	if s.Footprint+footprint(t) > s.RoomSpace || s.RoomUsed[room]+footprint(t) > s.RoomLimits[room] {
 		return errors.New("this room has no furniture space")
 	}
-	kind := furnitureType(t)
 	if kind == "shelf" || kind == "chest" || kind == "bed" || kind == "bench" || kind == "led" || kind == "carpet" {
-		count := 0
+		count := reservedKind
 		for _, other := range houseItems(d, p.ID, t.ID) {
 			if other.State == "installed" && furnitureType(other) == kind {
 				count++

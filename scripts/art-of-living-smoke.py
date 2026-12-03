@@ -84,12 +84,13 @@ def run(args):
         host.stop()
         state["Artworks"] = {}
         state["Projects"] = {
-            name: dict(ID=name, Name=title, Kind="den", Finished=int(time.time()), Stage=2,
+            name: dict(ID=name, Name=title, Kind=kind, Finished=int(time.time()), Stage=2,
                        Owner=resident, OwnerName=label, House={"Storage": capacity})
-            for name, title, resident, label, capacity in [
-                ("assigned", "Iris home", owner, "Iris", 78),
-                ("away", "Hazel home", "away-owner", "Hazel", 0),
-                ("unused", "Spare home", "", "", 0),
+            for name, title, kind, resident, label, capacity in [
+                ("assigned", "Iris home", "den", owner, "Iris", 78),
+                ("away", "Hazel home", "den", "away-owner", "Hazel", 0),
+                ("unused", "Spare home", "den", "", "", 0),
+                ("bench", "Iris workshop", "workbench", owner, "Iris", 0),
             ]
         }
         state["Objects"] = {
@@ -108,6 +109,7 @@ def run(args):
         expect(home).to_contain_text("Currently empty · Building storage 100 / 78 · Slots over capacity 22")
         expect(cards.filter(has_text="Hazel home")).to_contain_text("Assigned home · Hazel · Owner away")
         expect(cards.filter(has_text="Spare home")).to_contain_text("Unassigned home")
+        expect(cards.filter(has_text="Iris workshop")).not_to_contain_text("Assigned home")
         page.locator("#worldview > summary").tap()
         page.locator("#world-accounting > summary").tap()
         counts = page.locator("#world-counts")
