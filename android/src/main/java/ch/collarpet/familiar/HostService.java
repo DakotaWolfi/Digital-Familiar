@@ -115,20 +115,25 @@ public final class HostService extends Service {
     }
 
     static JSONObject request(JSONObject ep, String action, String value) throws Exception {
+        return request(ep,new JSONObject().put("Action",action).put("Value",value));
+    }
+
+    static JSONObject request(JSONObject ep, JSONObject command) throws Exception {
         HttpURLConnection c = (HttpURLConnection)new URL(ep.getString("URL") + "/local").openConnection();
         try {
             c.setRequestMethod("POST"); c.setInstanceFollowRedirects(false); c.setDoOutput(true);
             c.setConnectTimeout(1000); c.setReadTimeout(2500);
             c.setRequestProperty("Authorization", "Bearer " + ep.getString("Token"));
             c.setRequestProperty("Content-Type", "application/json");
-            JSONObject command = new JSONObject().put("Action", action).put("Value", value);
             try (OutputStream o=c.getOutputStream()) { o.write(command.toString().getBytes(StandardCharsets.UTF_8)); }
             if(c.getResponseCode()!=200) throw new IOException("Local host request failed");
             try (BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))) {
                 StringBuilder body = new StringBuilder();
                 String line;
                 while((line=in.readLine())!=null) body.append(line);
-                JSONObject data=new JSONObject(body.toString()).optJSONObject("Data");
+                JSONObject envelope=new JSONObject(body.toString());
+                if (!envelope.optString("Error").isEmpty()) throw new IOException("Local host rejected the action");
+                JSONObject data=envelope.optJSONObject("Data");
                 return data==null ? new JSONObject() : data;
             }
         } finally { c.disconnect(); }

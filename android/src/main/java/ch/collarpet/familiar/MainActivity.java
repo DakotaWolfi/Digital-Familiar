@@ -1,6 +1,10 @@
 package ch.collarpet.familiar;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.pm.PackageInfo;
@@ -27,6 +31,7 @@ public final class MainActivity extends Activity {
     private TextView status;
     private int tries;
     private boolean closed;
+    private String interfaceLanguage="";
     private ValueCallback<Uri[]> selectedImage;
     private static final int CHOOSE_DOCUMENT=42, SAVE_PRIVATE_DOCUMENT=43;
     private byte[] pendingExport;
@@ -79,10 +84,10 @@ public final class MainActivity extends Activity {
         probe.execute(() -> {
             try {
                 JSONObject ep = HostService.endpoint(this);
-                HostService.request(ep, "status", "");
+                JSONObject live=HostService.request(ep, "status", "");
                 // Only the build named in the durable checkpoint can release it.
                 try { HostService.request(ep,"update-finish","verified"); } catch(Exception expected) {}
-                handler.post(() -> open(ep));
+                handler.post(() -> {interfaceLanguage=live.optString("Language");open(ep);});
             } catch (Exception e) { handler.post(this::retry); }
         });
     }
@@ -127,8 +132,68 @@ public final class MainActivity extends Activity {
                 }
             }
         });
-        setContentView(web);
+        LinearLayout app=new LinearLayout(this);
+        app.setOrientation(LinearLayout.VERTICAL);
+        Button roaming=new Button(this);
+        roaming.setAllCaps(false);
+        roaming.setText(roamText("Pocket companions","Begleiter unterwegs"));
+        roaming.setOnClickListener(v -> roamingOptions());
+        LinearLayout.LayoutParams control=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,LinearLayout.LayoutParams.WRAP_CONTENT);
+        control.gravity=Gravity.END;
+        app.addView(roaming,control);
+        app.addView(web,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1));
+        setContentView(app);
         web.loadUrl(origin + "/#key=" + ep.optString("Token"));
+    }
+    private String roamText(String en,String de) {
+        return interfaceLanguage.isEmpty()?Language.text(en,de):Language.german(interfaceLanguage)?de:en;
+    }
+    private void roamingOptions() {
+        String title=roamText("Pocket companions","Begleiter unterwegs");
+        if (RoamingService.running) {
+            String[] options={
+                RoamingService.hidden?roamText("Show companions","Gefährten einblenden"):roamText("Hide companions","Gefährten ausblenden"),
+                roamText("Companion size","Grösse der Gefährten"),
+                roamText("Stop roaming","Freilauf beenden")};
+            new AlertDialog.Builder(this).setTitle(title).setItems(options,(dialog,which)->{
+                if (which==0) startService(new Intent(this,RoamingService.class).setAction(RoamingService.TOGGLE));
+                else if (which==1) companionSize();
+                else stopService(new Intent(this,RoamingService.class));
+            }).setNegativeButton(android.R.string.cancel,null).show();
+            return;
+        }
+        boolean allowed=Settings.canDrawOverlays(this);
+        new AlertDialog.Builder(this).setTitle(title)
+            .setMessage(roamText("Let your companions roam in small windows above other apps. Start only when you want them there. You can hide them or stop roaming here or from the notification.",
+                    "Lass deine Gefährten in kleinen Fenstern über anderen Apps umherlaufen. Starte den Freilauf nur bei Bedarf. Hier und in der Benachrichtigung kannst du sie ausblenden oder den Freilauf beenden."))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setNeutralButton(roamText("Companion size","Grösse der Gefährten"),(d,w)->companionSize())
+            .setPositiveButton(allowed?roamText("Start roaming","Freilauf starten"):roamText("Open overlay settings","Einblendungseinstellungen öffnen"),(dialog,which)->{
+                if (!Settings.canDrawOverlays(this)) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));
+                        notice(roamText("Allow display over other apps, then return and choose Start roaming.",
+                            "Erlaube die Anzeige über anderen Apps. Komm dann zurück und wähle Freilauf starten."));
+                    } catch (RuntimeException unavailable) {
+                        notice(roamText("Overlay settings are unavailable on this device.","Einblendungseinstellungen sind auf diesem Gerät nicht verfügbar."));
+                    }
+                } else {
+                    try {startForegroundService(new Intent(this,RoamingService.class).setAction(RoamingService.START));}
+                    catch (RuntimeException unavailable) {
+                        notice(roamText("Android could not start roaming. The habitat is still available.","Android konnte den Freilauf nicht starten. Das Habitat ist weiterhin verfügbar."));
+                    }
+                }
+            }).show();
+    }
+    private void companionSize() {
+        android.content.SharedPreferences prefs=getSharedPreferences("roaming",MODE_PRIVATE);
+        String[] sizes={roamText("Standard","Standard"),roamText("Large","Gross")};
+        new AlertDialog.Builder(this).setTitle(roamText("Companion size","Grösse der Gefährten"))
+            .setSingleChoiceItems(sizes,prefs.getBoolean("large",false)?1:0,(dialog,chosen)->{
+                prefs.edit().putBoolean("large",chosen==1).apply();
+                if (RoamingService.running) startService(new Intent(this,RoamingService.class).setAction(RoamingService.REFRESH));
+                dialog.dismiss();
+            }).setNegativeButton(android.R.string.cancel,null).show();
     }
     private void notice(String message) { Toast.makeText(this,message,Toast.LENGTH_LONG).show(); }
     @SuppressWarnings("deprecation")
@@ -157,6 +222,7 @@ public final class MainActivity extends Activity {
                 }
                 HostService.request(endpoint,"update-android-prepare","install");
                 handler.post(() -> {
+                    stopService(new Intent(this,RoamingService.class));
                     Uri uri=Uri.parse("content://"+getPackageName()+".updates/verified.apk");
                     Intent i=new Intent(Intent.ACTION_INSTALL_PACKAGE).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     i.setClipData(ClipData.newRawUri("Verified package",uri));
