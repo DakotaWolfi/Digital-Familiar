@@ -103,6 +103,22 @@ def sync(host):
     return hub_api(host, "global-sync")
 
 
+def evacuate_safely(host):
+    busy = "Travel hub communication in progress. Retry shutdown preparation."
+    deadline = time.monotonic() + 22
+    while True:
+        report = host.api("evacuate", Value="persist")
+        if report["SafeShutdown"]:
+            return
+        blockers = [item for item in report.get("Items") or [] if not item["Ready"]]
+        # A healthy shutdown can overlap the scheduled sync that owns the
+        # hub lock. All other failures must still stop the test.
+        if (time.monotonic() >= deadline or len(blockers) != 1
+                or blockers[0]["Phase"] != "hub" or blockers[0]["Detail"] != busy):
+            raise AssertionError(f"{host.name} could not safely shut down: {report}")
+        time.sleep(.2)
+
+
 def find(host, trip):
     sync(host)
     states = [t for t in host.api("global-status")["Owned"] or [] if t["id"] == trip]
@@ -468,9 +484,9 @@ def run(args):
         sync(guest)
         sync(guest)
 
-        assert home.api("evacuate", Value="persist")["SafeShutdown"]
+        evacuate_safely(home)
         home.stop()
-        assert guest.api("evacuate", Value="persist")["SafeShutdown"]
+        evacuate_safely(guest)
         waiting = find(alt, trip)
         assert waiting["state"] == "waiting" and not waiting["home_online"]
         assert first not in local_ids(alt)
