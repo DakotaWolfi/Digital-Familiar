@@ -105,10 +105,11 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 .fragment-image,.artwork-tiles canvas{image-rendering:pixelated;max-width:100%;height:auto}
 .gallery-card button,.open-building,#world-open-house{min-height:44px}
 .gallery-card label{margin:0;text-align:left;font-size:.88rem}
-.artwork-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,max-content));gap:2px;max-width:100%;margin-bottom:10px}
-.artwork-tiles canvas:only-child{grid-column:span 2}
+.artwork-tiles{display:grid;grid-template-columns:repeat(var(--tile-columns,2),minmax(0,max-content));gap:2px;max-width:100%;margin-bottom:10px}
 #artwork-dialog{max-width:calc(100vw - 24px)}
-#artwork-preview{grid-template-columns:repeat(2,minmax(0,160px))}
+#gallery-cancel,#world-recycle-fragment{min-height:44px}
+#storage-pools,#gallery-pigments{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:4px 12px}
+#storage-pools dd,#gallery-pigments dd{margin:0}
 #interior:not([data-edit="true"]) .room-item{touch-action:manipulation;cursor:pointer}
 #interior[data-edit="true"] .room-item{touch-action:none;cursor:grab}
 #inventory-capacity{margin:0;color:var(--muted)}

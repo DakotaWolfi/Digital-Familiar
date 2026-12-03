@@ -3,7 +3,7 @@ const locationArgs=new URLSearchParams(location.search);
 const houseID=locationArgs.get('house');
 const cleanupOpen=locationArgs.get('cleanup');
 let currentHouse, currentWorld, currentCleanup, houseRecipes={}, lastInspection="";
-const houseLabels={built:'Built',stored:'Stored',retrieved:'Retrieved',arranged:'Arranged',entered:'Entered',left:'Left',ate:'Ate',rested:'Rested','received gift':'Received gift','used material':'Used material',crafted:'Crafted','planned maintenance':'Planned improvement','completed maintenance':'Completed improvement',contributed:'Contributed',organised:'Organised',recycled:'Recycled'};
+const houseLabels={built:'Built',stored:'Stored',retrieved:'Retrieved',arranged:'Arranged',entered:'Entered',left:'Left',ate:'Ate',rested:'Rested','received gift':'Received gift','used material':'Used material',crafted:'Crafted','planned maintenance':'Planned improvement','completed maintenance':'Completed improvement',contributed:'Contributed',organised:'Organised',recycled:'Recycled','planned mosaic':'Planned mosaic','contributed a fragment':'Contributed a fragment','assembled artwork':'Assembled artwork','cancelled mosaic':'Cancelled mosaic','recycled pigment':'Recycled pigment','finished a painting':'Finished a painting'};
 const hostWorld=(Value,extra={})=>call('world',{Value,...extra});
 const houseLink=id=>'/?house='+encodeURIComponent(id)+'#key='+encodeURIComponent(key);
 function houseProject(p){return p.Finished&&['den','shelter','nest','workbench','corner','community warehouse','community workshop','playground','community cafe','community gallery'].includes(p.Kind)}
@@ -18,7 +18,7 @@ function fallbackRoom(t){
  if(['component','board','led','robot','radio','circuit','workbench','metal'].includes(t.Kind))return 'workshop';
  if(['cookie','fruit','moonberry','biscuit','treat','food bowl'].includes(t.Kind))return 'pantry';
  if(['ball','puzzle'].includes(t.Kind))return 'playroom';
- if(['pixel','decoration','sign','mosaic'].includes(t.Kind))return 'gallery';
+ if(['pixel','painting','decoration','sign','mosaic'].includes(t.Kind))return 'gallery';
  if(['crystal','rare collectible'].includes(t.Kind))return 'treasures';
  return 'storage';
 }
@@ -174,6 +174,7 @@ function knownResidentName(id){return currentHouse?.Residents?.find(f=>f.ID===id
 function showHouseItem(id){
  const item=itemsInside().find(t=>t.ID===id);
  $('item-pixel').hidden=!item?.Pixels;
+ $('item-pixel').textContent=tr(item?.Kind==='painting'?'Show painting':'Show pixel fragment');
  paintStackControls(item);
  const locationLinks=$('inspection-location');
  locationLinks.replaceChildren();
@@ -284,7 +285,7 @@ function openItemMenu(){
  const t=selectedItem();if(!t)return;
  $('item-menu-title').textContent=tr(t.Name);
  $('item-pin').textContent=tr(t.Pinned?'Unpin':'Pin in place');
- $('item-recycle').disabled=t.Gift||t.Pinned;
+ $('item-recycle').disabled=t.Gift||t.Pinned||t.Kind==='pixel'||t.Kind==='painting';
  chooseOptions($('item-room'),Object.entries(roomNames));
  $('item-room').value=fallbackRoom(t);
  chooseOptions($('item-container'),[['','None'],...itemsInside().filter(v=>v.ID!==t.ID&&v.State==='installed'&&['chest','shelf'].includes(v.Kind)).map(v=>[v.ID,v.Name])]);
@@ -344,7 +345,7 @@ async function loadHouse(fill=false){
  $('house-improve').disabled=!!plan;$('house-help').disabled=!plan;$('house-cancel-improvement').disabled=!plan;
  chooseOptions($('house-plan'),(h.Plans||[]).map(p=>[p.Name,(p.Name.startsWith('upgrade/')?tr('Upgrade furniture')+' · '+tr(itemsInside().find(t=>t.ID===p.Name.slice(8))?.Name||p.Name):tr(p.Name.startsWith('object/')?itemsInside().find(t=>t.ID===p.Name.slice(7))?.Name||p.Name:p.Name))+' · '+Object.entries(p.Materials).map(([k,n])=>n+' × '+tr(k)).join(', ')]));
  $('house-usage').textContent=h.Space.Stored+'/'+h.Space.Storage;
- $('inventory-capacity').textContent=tr('Storage slots')+' '+h.Space.Stored+' / '+h.Space.Storage+' · '+tr('Furniture space')+' '+h.Space.Footprint+' / '+h.Space.RoomSpace+(h.Space.Stored>h.Space.Storage?' · '+tr('Over capacity'):'');
+ $('inventory-capacity').textContent=tr('Storage slots')+' '+h.Space.Stored+' / '+h.Space.Storage+' · '+tr('Furniture space')+' '+h.Space.Footprint+' / '+h.Space.RoomSpace+(h.Space.Reserved?' · '+tr('Reserved slots')+' '+h.Space.Reserved:'')+(h.Space.Stored>h.Space.Storage?' · '+tr('Over capacity'):'');
  $('storage-pools').replaceChildren(...storagePoolRows(h.Space.Categories).flatMap(([label,value])=>[node('dt',label),node('dd',value)]));
  const view={Recipes:h.Recipes,Objects:h.Depot,Projects:h.DestinationHouses};
  currentWorld=view;
@@ -460,6 +461,12 @@ wire('cleanup-apply',async()=>{
  await workspace();
 });
 if(cleanupOpen){$('worldview').open=true;$('cleanup-panel').open=true;}
+wire('world-recycle-fragment',async()=>{
+ const item=worldData?.Objects?.find(t=>t.ID===workspaceChoice('worlditems'));
+ if(!canRecycleFragment(item))throw Error(tr('Confirm recycling an available, unprotected fragment'));
+ if(!confirm(tr('Permanently recycle this fragment into pigments?')))return;
+ await worldAction('pigment-recycle',{ID:item.Owner||'',Target:item.ID,Reserve:true,Text:'recycle fragment into pigments'},false);
+});
 wire('recycle-object',async()=>{
  if(confirm(tr('Recycle this virtual object?')))await worldAction('recycle',{Other:workspaceChoice('worlditems'),Text:'recycle virtual object'},false);
 });
@@ -498,11 +505,10 @@ wire('patch-source',async()=>{
  try{
   if(bmp.width>12000||bmp.height>12000)throw Error(tr('Choose a smaller image.'));
   const canvas=node('canvas');canvas.width=canvas.height=n;
-  const c=canvas.getContext('2d'),patches=[];
+  const patches=[];
   for(const [i,[x,y]] of [[.16,.27],[.38,.72],[.78,.53],[.62,.18],[.87,.86],[.5,.5]].entries()){
    const w=Math.min(n,bmp.width),h=Math.min(n,bmp.height);
-   c.drawImage(bmp,Math.floor((bmp.width-w)*x),Math.floor((bmp.height-h)*y),w,h,0,0,n,n);
-   const RGB=[...c.getImageData(0,0,n,n).data].filter((_,i)=>i%4!==3).map(b=>b.toString(16).padStart(2,'0')).join('');
+   const RGB=sampleOpaqueFragment(canvas,bmp,Math.floor((bmp.width-w)*x),Math.floor((bmp.height-h)*y),w,h);
    patches.push({Size:n,RGB,X:180+110*i,Y:420+180*(i%3)});
   }
   await hostWorld('pixel-source',{Name,Reserve:true,Text:JSON.stringify(patches)});

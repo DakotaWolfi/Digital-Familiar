@@ -3,20 +3,21 @@
 const fragmentSelection=new Set();
 let inspectedArtwork='';
 const inventoryKinds={
- materials:['wood','stone','metal','cloth','crystal','unknown'],
+ materials:['wood','stone','metal','cloth','unknown'],
+ treasures:['crystal','rare collectible'],
  electronics:['component','board','led chip','sensor','switch','connector','display component','processor','memory chip','cooling component','radio component','camera component','motor','magnet','legacy component','led','radio','circuit','robot','sign'],
  food:['cookie','biscuit','fruit','food bowl','moonberry','treat'],
  toys:['ball','puzzle','cushion'],
 };
 function inventoryCategory(t){
- if(t.Kind==='pixel')return 'artwork';
+ if(t.Kind==='pixel'||t.Kind==='painting')return 'artwork';
  if(t.State==='installed')return 'furniture';
  return Object.keys(inventoryKinds).find(k=>inventoryKinds[k].includes(t.Kind))||'possessions';
 }
 function inventoryIcon(t,extent=48){
  const cv=node('canvas');cv.width=cv.height=extent;cv.setAttribute('aria-hidden','true');
  const c=cv.getContext('2d');
- if(t.Kind==='pixel'){
+ if(t.Kind==='pixel'||t.Kind==='painting'){
   cv.className='fragment-image';
   pixelArt(c,t,extent/2,extent/2,extent);
  }else{
@@ -177,11 +178,31 @@ for(const [id,payload] of [['stack-split',()=>({X:Number($('stack-quantity').val
  };
 }
 
-function openArtwork(title,fragments){
+function previewTiles(target,fragments,columns,extent){
+ target.style.setProperty('--tile-columns',columns);
+ target.replaceChildren(...fragments.map(t=>inventoryIcon(t,extent)));
+}
+function artworkTiles(a,lookup){
+ const ids=a.Painting?[a.Painting]:(a.Fragments||[]);
+ return ids.map(id=>lookup.get(id)).filter(Boolean);
+}
+function artworkColumns(a,tiles){
+ return a.Columns||Math.min(2,Math.max(1,tiles.length));
+}
+function openArtwork(title,fragments,columns=Math.min(2,Math.max(1,fragments.length))){
  $('artwork-title').textContent=title;
- $('artwork-preview').replaceChildren(...fragments.map(t=>inventoryIcon(t,160)));
+ const extent=Math.max(24,Math.min(160,Math.floor((window.innerWidth-80)/columns/8)*8));
+ previewTiles($('artwork-preview'),fragments,columns,extent);
  $('artwork-dialog').showModal();
 }
+function canRecycleFragment(t){
+ return t?.Kind==='pixel'&&t.PixelSize===8&&t.Pixels?.length===384&&['available','stored'].includes(t.State)&&
+  !t.Pinned&&!t.Gift&&!t.Favourite&&!t.Hidden&&!t.Locked&&!t.Actor&&!t.ReservedFor&&!t.SupplyFor;
+}
+wire('gallery-cancel',async()=>{
+ if(!confirm(tr('Cancel the mosaic and keep every fragment?')))return;
+ await artworkAction('house-mosaic-cancel',{ID:''},{Reserve:true});
+});
 wire('artwork-close',()=>$('artwork-dialog').close());
 wire('item-pixel',()=>{const t=selectedItem();if(t?.Pixels)openArtwork(tr(t.Name),[t]);});
 function isCommunityInterior(structure){
@@ -195,12 +216,12 @@ function paintInteriorArtwork(h){
  const items=new Map(itemsInside().map(t=>[t.ID,t]));
  const works=(h.Artwork||[]).filter(a=>!isCommunityInterior(h.Structure)||a.Exhibition);
  display.replaceChildren(...works.map(a=>{
-  const parts=a.Fragments.map(id=>items.get(id)).filter(Boolean);
+  const parts=artworkTiles(a,items), columns=artworkColumns(a,parts);
   const card=node('button',undefined,'room-artwork');
   const tiles=node('span',undefined,'artwork-tiles');
-  tiles.append(...parts.map(t=>inventoryIcon(t,32)));
+  previewTiles(tiles,parts,columns,32);
   card.append(tiles,node('span',a.Name));
-  card.onclick=()=>openArtwork(a.Name,parts);
+  card.onclick=()=>openArtwork(a.Name,parts,columns);
   return card;
  }));
  display.hidden=works.length===0;
@@ -210,7 +231,21 @@ function paintGallery(){
  if(!currentHouse)return;
  const items=itemsInside(), art=currentHouse.Artwork||[];
  const lookup=new Map(items.map(t=>[t.ID,t]));
- const used=new Set(art.flatMap(a=>a.Fragments));
+ const used=new Set(art.flatMap(a=>a.Painting?[a.Painting]:(a.Fragments||[])));
+ const draft=currentHouse.Mosaic;
+ const progress=[tr('Exhibition slots')+' '+art.length+' / '+currentHouse.DisplaySlots];
+ if(draft){
+  const done=draft.Tiles.filter(id=>lookup.get(id)?.State==='stored').length;
+  progress.push(tr('Assembling mosaic')+' · '+draft.Columns+' × '+draft.Rows+' · '+done+' / '+draft.Tiles.length);
+ }
+ if(currentHouse.PaintingPending)progress.push(tr('Painting in progress'));
+ $('gallery-progress').textContent=progress.join(' · ');
+ $('gallery-cancel').hidden=!draft;
+ const format=new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:2});
+ $('gallery-pigments').replaceChildren(...['Red','Green','Blue'].flatMap((key,i)=>{
+  const amount=currentHouse.Pigments?.[i]||0;
+  return [node('dt',key),node('dd',format.format(amount/255)+' · '+amount+' '+tr('exact units'))];
+ }));
  const fragments=items.filter(t=>t.Kind==='pixel'&&t.Pixels);
  for(const id of fragmentSelection)if(!lookup.has(id)||used.has(id))fragmentSelection.delete(id);
  const grid=$('fragment-gallery');
@@ -228,21 +263,30 @@ function paintGallery(){
   const button=node('button','Show pixel fragment');
   button.onclick=()=>openArtwork(tr(t.Name),[t]);
   card.append(inventoryIcon(t,64),node('strong',tr(t.Name)),node('small',t.OwnerLabel||tr('Unoccupied')),button,label);
+  if(!used.has(t.ID)&&canRecycleFragment(t)&&(!t.Owner||currentHouse.Residents?.some(f=>f.ID===t.Owner))){
+   const recycle=node('button','Recycle fragment into pigments');
+   recycle.onclick=async()=>{
+    if(!confirm(tr('Permanently recycle this fragment into pigments?')))return;
+    await artworkAction('pigment-recycle',t,{ID:t.Owner||$('house-visitor').value,Reserve:true,Text:'recycle fragment into pigments'});
+   };
+   card.append(recycle);
+  }
   return card;
  }));
  if(!fragments.length)grid.append(node('p','No pixel fragments in this building.'));
  const works=$('artwork-gallery');
  works.replaceChildren(...art.map(a=>{
   const card=node('article',undefined,'inventory-card gallery-card'), tiles=node('div',undefined,'artwork-tiles');
-  const parts=a.Fragments.map(id=>lookup.get(id)).filter(Boolean);
-  tiles.append(...parts.map(t=>inventoryIcon(t,64)));
+  const parts=artworkTiles(a,lookup),columns=artworkColumns(a,parts);
+  previewTiles(tiles,parts,columns,64);
   const show=node('button','Inspect artwork');
-  show.onclick=()=>openArtwork(a.Name,parts);
+  show.onclick=()=>openArtwork(a.Name,parts,columns);
   const rename=node('button','Rename artwork');
   rename.onclick=async()=>{const name=prompt(tr('Rename artwork'),a.Name);if(name)await artworkAction('house-art-name',a,{Name:name});};
-  const undo=node('button','Disassemble artwork');
-  undo.onclick=()=>artworkAction('house-art-disassemble',a);
-  card.append(tiles,node('strong',a.Name),node('small',knownResidentName(a.Owner)),show,rename,undo);
+  const undo=node('button',a.Painting?'Put painting away':'Disassemble artwork');
+  undo.onclick=()=>artworkAction(a.Painting?'house-art-put-away':'house-art-disassemble',a);
+  const artists=(a.Artists?.length?a.Artists:[a.Owner]).map(knownResidentName).join(', ');
+  card.append(tiles,node('strong',a.Name),node('small',artists),node('small',tr('Exhibition condition')+' '+a.DisplayCondition+'%'),show,rename,undo);
   if(isCommunityInterior(currentHouse.Structure)){
    const exhibit=node('button',a.Exhibition?'End exhibition':'Exhibit artwork');
    exhibit.onclick=()=>artworkAction('house-art-exhibit',a,{Reserve:!a.Exhibition});
@@ -250,6 +294,15 @@ function paintGallery(){
   }
   return card;
  }));
+ for(const painting of items.filter(t=>t.Kind==='painting'&&!used.has(t.ID)&&t.Pixels)){
+  const card=node('article',undefined,'inventory-card gallery-card');
+  const show=node('button','Show painting');show.onclick=()=>openArtwork(painting.Name,[painting]);
+  const exhibit=node('button','Display painting');
+  exhibit.disabled=currentHouse.Structure.Kind!=='community gallery'||!painting.Owner||painting.Locked||!!painting.Actor;
+  exhibit.onclick=()=>artworkAction('house-art-display',painting,{ID:painting.Owner});
+  card.append(inventoryIcon(painting,64),node('strong',painting.Name),node('small',painting.CraftedBy||knownResidentName(painting.Owner)),show,exhibit);
+  works.append(card);
+ }
  updateGallerySelection();
 }
 async function artworkAction(Value,a,extra={}){
