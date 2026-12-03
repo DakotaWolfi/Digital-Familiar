@@ -1,7 +1,8 @@
 'use strict';
 let releaseStatus;
 const updateFields={Check:'autocheck',Download:'autodownload',Prereleases:'prereleases',Notify:'updatenotify'};
-let updateSeen='', checkingStatus=false;
+let updateSeen='', checkingStatus=false,updateEdited=false;
+for(const id of Object.values(updateFields))$(id).onchange=()=>{updateEdited=true;};
 async function about(){
  const b=await call('about');
  $('buildinfo').textContent=b.Name+' '+b.Version+' · '+b.Status+' · '+b.OS+'/'+b.Architecture+' · '+b.Go+(b.Revision?' · '+b.Revision.slice(0,12):'');
@@ -12,7 +13,7 @@ async function updates(fill=false){
  if(checkingStatus)return;checkingStatus=true;
  try{
   const s=await call('update-status');releaseStatus=s;
-  if(fill)for(const [key,id] of Object.entries(updateFields))$(id).checked=!!s.Preferences[key];
+  if(fill&&!updateEdited)for(const [key,id] of Object.entries(updateFields))$(id).checked=!!s.Preferences[key];
   const latest=s.Latest, stage=s.Stage||'idle';
   const busy=['checking','downloading','installing'].includes(stage);
   $('checkupdates').disabled=busy;$('downloadupdate').hidden=!latest||busy||stage==='staged';
@@ -30,7 +31,7 @@ async function updates(fill=false){
 async function preferences(skipped=releaseStatus?.Preferences?.Skipped||''){
  const p={Skipped:skipped};
  for(const [k,id] of Object.entries(updateFields))p[k]=$(id).checked;
- await call('update-preferences',{Text:JSON.stringify(p)});
+ await call('update-preferences',{Text:JSON.stringify(p)});updateEdited=false;
  await updates(true);
 }
 wire('checkupdates',async()=>{await call('update-check');await updates()});

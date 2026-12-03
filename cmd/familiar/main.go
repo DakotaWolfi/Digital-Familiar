@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const usage = "familiar [--dir PATH] serve|gui|companion|version|travel-hub-test|status|fleet|create|rename|delete|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
+const usage = "familiar [--dir PATH] serve|gui|companion|install-launcher|version|travel-hub-test|status|fleet|create|rename|delete|invite|join|migrate|return-home|prepare-to-leave|evacuate|resume|config|configure|locate|home-availability|reserve|unreserve|set-home|preferences|remember|sharing|interact|chat|benchmark|request [options]"
 
 func run(args []string) error {
 	if len(args) == 2 && args[0] == "update-handoff" {
@@ -72,7 +72,10 @@ func run(args []string) error {
 		if e != nil {
 			return e
 		}
-		active := update.Selected(dir, exe)
+		active, e := update.Selected(dir, exe)
+		if e != nil {
+			return e
+		}
 		if active != exe {
 			cmd, e := update.StartProcess(active, append([]string{"--dir", dir, op}, args...)...)
 			if e != nil {
@@ -84,13 +87,28 @@ func run(args []string) error {
 			return front.StartCompanion(dir, exe, args)
 		}
 		ep, e := front.Ensure(dir, exe)
+		if errors.Is(e, front.ErrUpgradeStarted) {
+			return nil
+		}
 		if e != nil {
 			return e
 		}
 		if op == "start" {
 			return nil
 		}
-		return front.Launch(dir, exe, ep)
+		return front.Launch(dir, exe, ep, len(args) == 1 && args[0] == "--after-update")
+	}
+	if op == "install-launcher" {
+		fs := flag.NewFlagSet(op, flag.ContinueOnError)
+		desktop := fs.Bool("desktop", false, "also create the desktop shortcut")
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		return front.InstallShortcut(dir, exe, *desktop)
 	}
 	if op == "habitat" {
 		exe, err := os.Executable()
@@ -160,9 +178,14 @@ func run(args []string) error {
 			wire = h.Listening()
 		}
 		h.SetUpgrade(updateHook(dir, wire, ep.URL, upgrading))
+		var requested <-chan struct{}
+		if runtime.GOOS != "android" && os.Getenv("INVOCATION_ID") == "" {
+			requested = h.EnableLocalStop()
+		}
 		select {
 		case <-ctx.Done():
 		case <-upgrading:
+		case <-requested:
 		}
 		return nil
 	}
@@ -244,6 +267,9 @@ func run(args []string) error {
 func main() {
 	if e := run(os.Args[1:]); e != nil {
 		fmt.Fprintln(os.Stderr, e)
+		if exe, err := os.Executable(); err == nil && strings.EqualFold(filepath.Base(exe), "Familiar.exe") {
+			front.ShowLaunchError(e)
+		}
 		os.Exit(1)
 	}
 }

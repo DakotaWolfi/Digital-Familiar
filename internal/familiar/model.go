@@ -114,6 +114,7 @@ func defaults(name string) Config {
 type Durable struct {
 	Global          *hubState                  `json:",omitempty"`
 	Printing        *PrintSettings             `json:",omitempty"`
+	PrintUI         *bool                      `json:",omitempty"`
 	PrintLog        []PrintedEvent             `json:",omitempty"`
 	BackupHold      bool                       `json:",omitempty"`
 	RestoreFrom     string                     `json:",omitempty"`

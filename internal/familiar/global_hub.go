@@ -203,14 +203,25 @@ func (e hubRateLimited) Error() string {
 }
 
 func hubRetryAfter(header string, current time.Time) time.Duration {
-	if seconds, err := strconv.ParseInt(header, 10, 32); err == nil && seconds >= 0 {
-		return time.Duration(min(120, max(1, seconds))) * time.Second
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(header), 10, 64); err == nil && seconds >= 0 {
+		return time.Duration(min(86400, max(1, seconds))) * time.Second
 	}
 	if at, err := http.ParseTime(header); err == nil {
-		return min(2*time.Minute, max(time.Second, at.Sub(current)))
+		return min(24*time.Hour, max(time.Second, at.Sub(current)))
 	}
 	return 15 * time.Second
 }
+
+func (h *Host) limitHub(header string) error {
+	current := time.Now()
+	retry := current.Add(hubRetryAfter(header, current) + jitter.N(time.Second))
+	h.globalRetryUntil.Store(retry.UnixNano())
+	return hubRateLimited{retry}
+}
+
+type hubBusyError struct{}
+
+func (hubBusyError) Error() string { return "travel hub communication in progress; retry shortly" }
 
 type hubConnectionError struct{ HubConnection }
 
@@ -236,6 +247,8 @@ func hubProblem(err error) HubConnection {
 			category, message = "authentication", operation.Error()+" Check the enrollment with the household owner."
 		case operation.Code >= 500:
 			category, message = "api-unavailable", operation.Error()+" The hub will be checked again automatically."
+		case operation.Code == http.StatusConflict:
+			category = "conflict"
 		case operation.Reason == "protocol-mismatch":
 			category, message = "protocol", operation.Error()+" Check the runtime and portal versions."
 		case operation.Code >= 300 && operation.Code < 400:
@@ -280,10 +293,7 @@ func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation strin
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusTooManyRequests {
-		current := time.Now()
-		retry := current.Add(hubRetryAfter(res.Header.Get("Retry-After"), current) + jitter.N(time.Second))
-		h.globalRetryUntil.Store(retry.UnixNano())
-		return hubRateLimited{retry}
+		return h.limitHub(res.Header.Get("Retry-After"))
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, globalHubLimit+1))
 	var reply struct {
@@ -297,7 +307,12 @@ func (h *Host) hubPost(ctx context.Context, link hubLink, token, operation strin
 		if valid {
 			reason = hubAPIReason(reply.Error)
 		}
-		if reason != "" {
+		// Older portal installs could return their documented rate-limit
+		// error in a conflict response. Other conflicts are custody errors.
+		if res.StatusCode == http.StatusConflict && reason == "rate-limit" {
+			return h.limitHub(res.Header.Get("Retry-After"))
+		}
+		if reason != "" || res.StatusCode == http.StatusConflict {
 			return hubOperationError{res.StatusCode, reason}
 		}
 		return hubConnectionError{hubProblem(hubOperationError{Code: res.StatusCode})}

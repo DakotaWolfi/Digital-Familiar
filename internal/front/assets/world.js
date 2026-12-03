@@ -74,7 +74,7 @@ async function workspace(fill=false){
  const all=[...(Objects||[]).filter(o=>!o.House||focus&&o.Owner===focus),...(Projects||[]).map(p=>({...p,State:p.Finished?'incorporated':'under construction'}))];
  chooseOptions($('worlditems'),all.map(t=>[t.ID,buildingName(t)+' · '+tr(t.State)+(t.Hidden?' · hidden':'')+(t.Locked?' · locked':'')]));
  if(pendingObject&&all.some(t=>t.ID===pendingObject)){ $('worlditems').value=pendingObject;pendingObject=null;$('worlditems').onchange();}
- $('world-open-house').disabled=!(Projects||[]).some(p=>p.ID===$('worlditems').value&&houseProject(p));
+ updateWorldObjectActions();
  const portableStack=new Map((data.InventoryStacks||[]).flatMap(s=>s.IDs.map((id,i)=>[id,[i+1,s.IDs.length]])));
  chooseOptions($('inventory'),(Inventory||[]).map(t=>{const [member,size]=portableStack.get(t.ID)||[1,1];return [t.ID,tr(t.Name)+(size>1?' · '+member+'/'+size:'')]}));
  chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,buildingName(p)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
@@ -144,9 +144,33 @@ function setBuildInfo(){
 $('projects').onchange=setBuildInfo;$('recipe').onchange=()=>{
  $('projects').selectedIndex=-1;setBuildInfo();
 };
+function updateWorldObjectActions(){
+ const id=$('worlditems').value;
+ const project=worldData?.Projects?.find(t=>t.ID===id);
+ const object=worldData?.Objects?.find(t=>t.ID===id);
+ const item=project||object;
+ $('world-open-house').disabled=!(project&&houseProject(project));
+ $('object-actions').hidden=!item;
+ $('worldinspect').disabled=!item;
+ $('worldmove').disabled=!item||!!item.Locked||!!object?.House||!!object?.ReservedFor||!!object?.SupplyFor||object?.State==='buried';
+ if(item){
+  const stored=project?item.Hidden:object.State==='stored';
+  $('worldpin').hidden=!object||!!object.Pinned;
+  $('worldunpin').hidden=!object||!object.Pinned;
+  $('worldlock').hidden=!!item.Locked;
+  $('worldunlock').hidden=!item.Locked;
+  $('worldhide').hidden=!!item.Hidden||!!object?.House;
+  $('worldshow').hidden=!item.Hidden||!!object?.House;
+  $('worldstore').hidden=!!stored||!!object?.House;
+  $('worldrestore').hidden=!stored||!!object?.House;
+  $('favourite-on').closest('label').hidden=$('favourite-object').hidden=!object;
+  $('recycle-object').hidden=!object;
+  $('world-recycle-fragment').hidden=object?.Kind!=='pixel';
+ }
+ return item;
+}
 $('worlditems').onchange=()=>{
- const t=[...(worldData?.Objects||[]),...(worldData?.Projects||[])].find(t=>t.ID===$('worlditems').value);
- $('world-open-house').disabled=!(t&&houseProject(t));
+ const t=updateWorldObjectActions();
  if(t){$('worldx').value=t.X;$('worldy').value=t.Y;}renderWorldMap();
 };
 wire('world-open-house',()=>location.assign(houseLink(workspaceChoice('worlditems'))));

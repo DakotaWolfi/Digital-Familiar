@@ -62,6 +62,7 @@ def run(args):
             page.on("pageerror", lambda e: errors.append(str(e)))
             host.api("interface-language", Value="en")
             page.goto(host.ep["URL"] + "/" + auth)
+            page.locator('#home-navigation [data-page="buildings"]').tap()
             page.locator("#community-panel > summary").tap()
             page.get_by_role("link", name="Open house").tap()
             expect(page.locator("#inventory-capacity")).to_contain_text("Furniture space 2 / 8")

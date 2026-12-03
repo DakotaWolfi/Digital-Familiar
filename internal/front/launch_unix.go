@@ -16,7 +16,7 @@ import (
 func quiet(*exec.Cmd)    {}
 func detach(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
 
-func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
+func Launch(dir, exe string, ep familiar.LocalEndpoint, _ bool) error {
 	return exec.Command("xdg-open", ep.URL+"/#key="+url.QueryEscape(ep.Token)).Start()
 }
 func Companion(dir, exe string, ep familiar.LocalEndpoint) error {
@@ -104,3 +104,13 @@ func x11Companion(dir string) error {
 }
 
 func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error { return nil }
+
+func InstallShortcut(_ string, _ string, _ bool) error {
+	return errors.New("Windows shortcuts are unavailable on this platform")
+}
+
+func backendExecutable(exe string) string { return exe }
+
+func ShowLaunchError(_ error) {}
+
+var ErrUpgradeStarted = errors.New("state-preserving upgrade helper started")

@@ -1,12 +1,20 @@
-# Digital Familiar v0.4.10.1 · Everything in Its Place
+# Release metadata
 
-- Inventory groups combine visually compatible materials, including ordinary crystals, across owners and containers. Open a group to inspect individual items and their owners, condition, origin, sharing, reservations and locations. Physical stacks still hold up to twelve compatible items in the same storage location. Gift and pixel-fragment records stay individual.
-- Click or tap installed shelves and chests to see what they hold and how much space remains. The floor plan can show automatically stored items in grouped room trays alongside the original layout.
-- Open **Buildings** from the dashboard or embedded habitat to inspect houses and communal buildings, including vacant houses whose owners are travelling.
-- Refined wolf and cat tails and improved illustrated poses, responsive inventory layout, and caption placement. All nine species, three graphics modes, English and German, and full pixel-fragment artwork are retained.
+`VERSION` is the application version used by the Go builds and the release tag. The Android manifest's `versionName` must match it. Increase the manifest's `versionCode` for each Android release so existing installations can upgrade. CI checks the built APKs against these values. For each release, add `docs/releases/v<VERSION>.md`. Its first line is the GitHub release title, with the Markdown heading marker removed. The rest of the file is the release description. This versioned Markdown file also supplies `docs/release-notes.md` in the Windows and Linux ZIPs.
 
-Existing familiar state and travel custody carry forward. Android retains both package IDs and uses the existing permanent signer. [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#upgrading-from-v0410-to-v04101) · [Verification and before/after screenshots](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/inventory-polish/README.md)
+Start the file with a heading such as:
 
-Thank you to **Kira (KiraVelvetpaw)** for the v0.4.10 building storage and artwork foundation in [PR #12](https://github.com/DakotaWolfi/Digital-Familiar/pull/12).
+```markdown
+# Digital Familiar v0.4.13 — A Place Called Home
+```
 
-Released under the MIT license. The packages include third-party notices.
+Write the release changes, upgrade guidance, contributor credits, and outstanding acceptance checks below the heading. Keep older notes for reference. The path and heading must match the current version exactly, including the `v` prefix on the tag and heading. Verification fails if the current notes are missing, name another version, or omit the description.
+
+Run these checks before opening or updating a release PR:
+
+```sh
+python3 -m unittest discover -s scripts -p 'test_release_metadata.py'
+python3 scripts/release_metadata.py --tag "v$(cat VERSION)"
+```
+
+The PR workflow runs both checks. The release job reads the title and copies the approved notes from the same file, then appends the verified public Android signer information to its copy. See the [published v0.4.10.1 notes](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.10.1) for the earlier release.

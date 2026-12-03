@@ -98,6 +98,7 @@ type prefs struct {
 }
 type companion struct {
 	reducedMotion                       bool
+	drawFailures                        int
 	artMode                             string
 	motion                              motion
 	bubble, font                        uintptr
@@ -128,6 +129,8 @@ type result struct {
 	report      *familiar.Report
 	message     string
 	refresh     bool
+	fleetDone   bool
+	stopRuntime bool
 }
 type desk struct {
 	bubbleBoxes                   []image.Rectangle
@@ -158,7 +161,10 @@ type desk struct {
 	monitors                      []rect
 	tray                          notify
 	pixels                        []byte
-	refreshing                    bool
+	refreshing, fleetRefreshing   bool
+	lastVisibilityLog             time.Time
+	windowFaults                  int
+	restart                       bool
 	lastPoll                      time.Time
 	sessionEnding                 bool
 }
@@ -224,17 +230,26 @@ func (d *desk) poll() {
 		}()
 	}
 	go func() {
-		var s familiar.Summary
-		var f familiar.Fleet
-		e := d.request(familiar.Command{Action: "status"}, &s)
-		if e == nil {
-			e = d.request(familiar.Command{Action: "fleet"}, &f)
-		}
-		if e != nil {
-			d.post(result{message: e.Error(), refresh: true})
+		var state familiar.Summary
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		if err := familiar.Control(ctx, d.ep, familiar.Command{Action: "status"}, &state); err != nil {
+			d.post(result{message: err.Error(), refresh: true})
 			return
 		}
-		d.post(result{fleet: &f, local: &s, refresh: true})
+		d.post(result{local: &state, refresh: true})
+	}()
+	if d.fleetRefreshing {
+		return
+	}
+	d.fleetRefreshing = true
+	go func() {
+		var fleet familiar.Fleet
+		if d.request(familiar.Command{Action: "fleet"}, &fleet) != nil {
+			d.post(result{fleetDone: true})
+			return
+		}
+		d.post(result{fleet: &fleet, fleetDone: true})
 	}()
 }
 func (d *desk) selected() *choice {
@@ -266,8 +281,47 @@ func (d *desk) openDashboardPath(path string) {
 }
 func (d *desk) action(id int) {
 	switch id {
-	case 104, 105, 200:
+	case 104, 200:
 		d.web("")
+		return
+	case 105:
+		d.webPage("", "page=travel&shutdown=1")
+		return
+	case 242:
+		d.screens()
+		for _, p := range d.pets {
+			d.removePet(p)
+		}
+		d.syncPets()
+		d.timer()
+		d.poll()
+		setText(d.status, d.tr("Desktop visibility checked. Hidden settings were kept."))
+		return
+	case 243:
+		d.restart = true
+		api(user, "DestroyWindow", d.main)
+		return
+	case 244:
+		d.stopFromTray()
+		return
+	case 245:
+		d.webPage("", "page=diagnostics")
+		return
+	case 246, 247:
+		message := "Install a stable launcher and Start menu shortcut? Existing executables and familiar data will be kept."
+		if id == 247 {
+			message = "Install a stable launcher with Start menu and desktop shortcuts? Existing executables and familiar data will be kept."
+		}
+		if api(user, "MessageBoxW", d.main, ptr(u(d.tr(message))), ptr(u("Digital Familiar")), 0x124) != 6 {
+			return
+		}
+		go func(desktop bool) {
+			message := "Windows shortcuts are ready."
+			if err := InstallShortcut(d.dir, d.exe, desktop); err != nil {
+				message = err.Error()
+			}
+			d.post(result{message: message})
+		}(id == 247)
 		return
 	case 107:
 		d.popup(false)
@@ -335,7 +389,14 @@ func (d *desk) action(id int) {
 	case 206, 207, 208, 213:
 		d.settings.FPS = map[int]int{206: 6, 207: 18, 208: 30, 213: 0}[id]
 	case 209, 210:
-		args := []string{"add", `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, "/v", "DigitalFamiliar", "/t", "REG_SZ", "/d", fmt.Sprintf(`"%s" --dir "%s" gui`, d.exe, d.dir), "/f"}
+		launcher := update.WindowsLauncher(d.dir)
+		if id == 209 {
+			if _, err := os.Stat(launcher); err != nil {
+				setText(d.status, d.tr("Install the Start menu shortcut before enabling automatic startup."))
+				return
+			}
+		}
+		args := []string{"add", `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, "/v", "DigitalFamiliar", "/t", "REG_SZ", "/d", fmt.Sprintf(`"%s" --dir "%s" gui`, launcher, d.dir), "/f"}
 		if id == 210 {
 			args = []string{"delete", args[1], "/v", "DigitalFamiliar", "/f"}
 		}
@@ -460,10 +521,16 @@ func (d *desk) popup(tray bool) {
 	add(206, "6 frames per second", p.FPS == 6)
 	add(207, "18 frames per second", p.FPS == 18)
 	add(208, "30 frames per second", p.FPS == 30)
+	add(246, "Install Start menu shortcut…", false)
+	add(247, "Install Start menu and desktop shortcuts…", false)
 	add(209, "Start with Windows", false)
 	add(210, "Disable automatic startup", false)
 	if tray {
+		add(242, "Repair desktop visibility", false)
+		add(245, "Desktop diagnostics", false)
+		add(243, "Restart desktop interface", false)
 		add(211, "Close desktop interface", false)
+		add(244, "Stop application and runtime…", false)
 	}
 	var pt point
 	api(user, "GetCursorPos", ptr(&pt))
@@ -498,6 +565,16 @@ func (d *desk) update(r result) {
 	if r.refresh {
 		d.refreshing = false
 	}
+	if r.fleetDone {
+		d.fleetRefreshing = false
+	}
+	if r.local != nil {
+		d.applyScene(*r.local)
+	}
+	if r.stopRuntime {
+		api(user, "DestroyWindow", d.main)
+		return
+	}
 	if r.message != "" {
 		setText(d.status, d.tr(r.message))
 		return
@@ -531,18 +608,6 @@ func (d *desk) update(r result) {
 	if s := d.selected(); s != nil {
 		prev = s.f.ID
 	}
-	old := d.local
-	if !reflect.DeepEqual(old.Desktop, r.local.Desktop) {
-		d.endPointer(false)
-	}
-	if d.local.Theme != r.local.Theme {
-		for hwnd := range d.bubbles {
-			api(user, "InvalidateRect", hwnd, 0, 0)
-		}
-	}
-	d.local = *r.local
-	d.showDisplayLabels(d.local.IdentifyDisplays)
-	d.language = r.local.Language
 	send(d.combo, 0x14b, 0, 0)
 	d.menu = nil
 	for _, s := range r.fleet.Online {
@@ -559,6 +624,21 @@ func (d *desk) update(r result) {
 		}
 	}
 	send(d.combo, 0x14e, uintptr(sel), 0)
+}
+
+func (d *desk) applyScene(state familiar.Summary) {
+	old := d.local
+	if !reflect.DeepEqual(old.Desktop, state.Desktop) {
+		d.endPointer(false)
+	}
+	if old.Theme != state.Theme {
+		for hwnd := range d.bubbles {
+			api(user, "InvalidateRect", hwnd, 0, 0)
+		}
+	}
+	d.local = state
+	d.showDisplayLabels(state.IdentifyDisplays)
+	d.language = state.Language
 	if old.Host.ID == "" {
 		setText(d.status, fmt.Sprintf("%s · %d local residents · %d available slots", d.local.Host.Name, d.local.Current, d.local.Available))
 	} else if old.Current != d.local.Current {
@@ -698,7 +778,13 @@ func (d *desk) syncPets() {
 		retired[marker.ID] = true
 	}
 	for _, p := range d.pets {
-		if retired[p.f.ID] || d.settings.HiddenFamiliars[p.f.ID] {
+		areas, _ := d.habitat(p.f.ID)
+		lost := api(user, "IsWindow", p.win) == 0 || p.drawFailures >= 3
+		if lost {
+			d.windowFaults++
+		}
+		if lost || len(areas) == 0 ||
+			api(user, "GetWindow", p.win, 4) != d.penOwner() || retired[p.f.ID] || d.settings.HiddenFamiliars[p.f.ID] {
 			d.removePet(p)
 			continue
 		}
@@ -734,13 +820,17 @@ func (d *desk) syncPets() {
 			d.removePet(p)
 		} else {
 			have[p.f.ID] = true
+			if api(user, "IsWindowVisible", p.win) == 0 {
+				api(user, "ShowWindow", p.win, 4)
+			}
 		}
 	}
+	defer d.writeVisibility()
 	if !visible {
 		return
 	}
 	for i, f := range companions {
-		if have[f.ID] || d.settings.HiddenFamiliars[f.ID] || f.Scene.Inside != "" {
+		if have[f.ID] || retired[f.ID] || d.settings.HiddenFamiliars[f.ID] || f.Scene.Inside != "" {
 			continue
 		}
 		areas, names := d.habitat(f.ID)
@@ -765,6 +855,7 @@ func (d *desk) syncPets() {
 		}
 		win := api(user, "CreateWindowExW", ex, ptr(u("Familiar.Pet")), ptr(u(f.Name)), 0x80000000, uintptr(x), uintptr(r.B-100), 156, 100, d.penOwner(), 0, d.instance, 0)
 		if win == 0 {
+			d.windowFaults++
 			continue
 		}
 		p := &companion{f: f, win: win, size: 80, motion: motion{Pos: spot{float64(x), float64(r.B - 80)}, Monitor: screen, Display: names[screen], FaceRight: true}}
@@ -782,6 +873,7 @@ func (d *desk) syncPets() {
 		p.reducedMotion = d.local.ReducedMotion
 		p.setArtwork(d.local.Graphics)
 		api(user, "ShowWindow", win, 4)
+		have[f.ID] = true
 	}
 }
 
@@ -857,7 +949,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 		if hwnd == d.main && hwnd != 0 {
 			switch m {
 			case 0x111:
-				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 241)) {
+				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 248)) {
 					d.action(int(w & 0xffff))
 				}
 				return 0
@@ -904,9 +996,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 						}
 					}
 					if r.scene != nil {
-						d.local = *r.scene
-						d.syncPets()
-						d.timer()
+						d.applyScene(*r.scene)
 						return 0
 					}
 					if r.newUpdate != "" && r.newUpdate != d.notifiedUpdate {
@@ -932,6 +1022,9 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 				api(user, "ShowWindow", hwnd, 0)
 				return 0
 			case 2:
+				for _, p := range d.pets {
+					d.removePet(p)
+				}
 				api(shell, "Shell_NotifyIconW", 2, ptr(&d.tray))
 				api(user, "PostQuitMessage", 0)
 				return 0
@@ -941,7 +1034,37 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 	return api(user, "DefWindowProcW", hwnd, m, w, l)
 })
 
-func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
+func Launch(dir, exe string, ep familiar.LocalEndpoint, afterUpdate bool) error {
+	identity, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		identity = dir
+	}
+	name := fmt.Sprintf("Local\\DigitalFamiliarDesktop-%x", sha256.Sum256([]byte(strings.ToLower(identity))))
+	var lock uintptr
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		var err error
+		lock, _, err = kernel.NewProc("CreateMutexW").Call(0, 0, ptr(u(name)))
+		if lock == 0 {
+			return fmt.Errorf("reserve desktop interface: %w", err)
+		}
+		if err != syscall.ERROR_ALREADY_EXISTS {
+			break
+		}
+		api(kernel, "CloseHandle", lock)
+		if !afterUpdate {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the previous desktop interface is still closing; reopen Digital Familiar")
+		}
+		time.Sleep(180 * time.Millisecond)
+	}
+	defer func() {
+		if lock != 0 {
+			api(kernel, "CloseHandle", lock)
+		}
+	}()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	d := &desk{placements: make(chan familiar.Command, 24), pendingToys: map[string]familiar.Toy{}, toys: map[uintptr]familiar.Toy{}, dir: dir, exe: exe, ep: ep, pets: map[uintptr]*companion{}, ch: make(chan result, 16), done: make(chan struct{}), bubbles: map[uintptr]*companion{}, pelts: map[string][]byte{}, settings: prefs{Companions: true, ClickThrough: false, Top: true, TextMode: "changes", Movement: 1}}
@@ -988,6 +1111,16 @@ func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
 		}
 		api(user, "TranslateMessage", ptr(&m))
 		api(user, "DispatchMessageW", ptr(&m))
+	}
+	_ = os.Remove(filepath.Join(dir, "desktop-renderer.json"))
+	if d.restart {
+		api(kernel, "CloseHandle", lock)
+		lock = 0
+		process, err := update.StartProcess(exe, "--dir", dir, "gui")
+		if err != nil {
+			return err
+		}
+		return process.Process.Release()
 	}
 	return nil
 }

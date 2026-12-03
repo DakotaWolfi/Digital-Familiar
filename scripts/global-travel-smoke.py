@@ -200,6 +200,7 @@ def exercise_dashboard_connections(page, host, proxy):
 
     saved_settings = host.api("global-status")
     before = host.ep.copy()
+    dashboard_url = page.url
     host.stop()
     page.locator("#hub-test").click()
     expect(page.locator("#hub-test-result")).to_contain_text("local Familiar runtime could not be reached")
@@ -212,7 +213,7 @@ def exercise_dashboard_connections(page, host, proxy):
     assert host.ep == before
     expect(local_status).to_be_hidden(timeout=12000)
     expect(portal_status).to_contain_text("Travel Hub connection confirmed", timeout=24000)
-    assert page.url == before["URL"] + "/"
+    assert page.url == dashboard_url
     recovered = host.api("global-status")
     assert all(recovered[key] == saved_settings[key] for key in ("Household", "Accepting", "Automatic"))
     print("Chromium verified distinct portal and local API failures, historical heartbeat, and automatic recovery in the same tab.")
@@ -246,7 +247,7 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
             page = browser.new_page(viewport={"width": size[0], "height": size[1]})
             page.on("pageerror", lambda error: errors.append(str(error)))
             with page.expect_response(lambda response: response.url.endswith("/global-travel.js")) as asset:
-                page.goto(host.ep["URL"] + "/#key=" + host.ep["Token"])
+                page.goto(host.ep["URL"] + "/?page=travel#key=" + host.ep["Token"])
             assert asset.value.ok and "javascript" in asset.value.headers["content-type"]
             page.locator("#global-hub > summary").click()
             expect(page.locator("#hub-status")).to_contain_text("Host is not enrolled")
@@ -301,6 +302,7 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
         expect(destination.locator("#hub-guests img")).to_have_attribute("src", re.compile(r"/illustrated\.png\?.*species=snow-leopard"))
         expect(destination.locator("#hub-guests")).not_to_contain_text("Private dashboard fixture")
         expect(destination.get_by_role("button", name="Offer virtual keepsake")).to_be_visible()
+        destination.locator('#home-navigation [data-page="familiars"]').click()
         destination.locator("#refresh").click()
         expect(destination.locator(".visiting-card")).to_contain_text("Dashboard traveller")
         expect(destination.locator(".visiting-card")).to_contain_text("Fixture A")
@@ -331,6 +333,7 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
         expect(destination.locator("#speech")).to_contain_text("Approaching")
         expect_guest_state(guest, trip, "socialising")
         destination.goto(guest.ep["URL"]+"/")
+        destination.locator('#home-navigation [data-page="travel"]').click()
         destination.locator("#global-hub > summary").click() if not destination.locator("#global-hub").evaluate("e=>e.open") else None
 
 
@@ -352,6 +355,7 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
         assert returned["Memories"][:len(original["Memories"])] == original["Memories"]
         assert traveller not in local_ids(guest)
         assert returned["Home"] == original["Home"]
+        destination.locator('#home-navigation [data-page="familiars"]').click()
         destination.locator("#refresh").click()
         expect(destination.locator(".visiting-card")).to_have_count(0)
         destination.goto(guest.ep["URL"]+"/habitat.html?guest="+trip)

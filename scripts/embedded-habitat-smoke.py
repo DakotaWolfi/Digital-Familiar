@@ -40,6 +40,7 @@ def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(desk.ep["URL"] + "/#key=" + desk.ep["Token"])
             expect(page.locator("#cards .card")).to_have_count(3, timeout=15000)
+            page.locator('#home-navigation [data-page="devices"]').click()
             page.locator("#host-directory summary").first.click()
             trust = page.locator("#trusted-host-directory li")
             expect(trust).to_contain_text("PT35")

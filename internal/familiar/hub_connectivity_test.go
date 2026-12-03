@@ -249,3 +249,48 @@ func TestHubSyncPreservesLeaseAndDepartureDuringFailures(t *testing.T) {
 		t.Fatalf("historical heartbeat was presented as current connectivity: %+v", stale)
 	}
 }
+
+func TestLegacyHubRateLimitAndOwnershipConflictStayDistinct(t *testing.T) {
+	h := machine(t, "Rate-limit fixture", "desktop")
+	var requests atomic.Int64
+	var legacy atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusConflict)
+		if legacy.Load() {
+			fmt.Fprint(w, `{"v":1,"error":"rate-limit"}`)
+		} else {
+			fmt.Fprint(w, `{"v":1,"error":"trip-conflict"}`)
+		}
+	}))
+	defer server.Close()
+	h.globalHTTP = server.Client()
+	token := id() + id()
+	link := hubLink{URL: server.URL, Token: token, Household: id()}
+	require(t, h.DB.update(func(d *Durable) error {
+		link.Realm = realm(d)
+		initHubState(d).Link = link
+		return nil
+	}))
+	call := func() error { _, err := h.globalTravel(t.Context(), Command{Action: "global-directory"}); return err }
+	if err := call(); hubProblem(err).Category != "conflict" || h.hubStatus().RetryAt != 0 {
+		t.Fatalf("normal ownership conflict was classified as a rate limit: %v", err)
+	}
+	legacy.Store(true)
+	err := call()
+	if hubProblem(err).Category != "rate-limit" || h.hubStatus().RetryAt < now()+14 {
+		t.Fatalf("legacy rate limit was not respected: %v", err)
+	}
+	if err := call(); hubProblem(err).Category != "rate-limit" || requests.Load() != 2 {
+		t.Fatalf("network request escaped the retry window: %v", err)
+	}
+	response := httptest.NewRecorder()
+	writeReply(response, nil, err)
+	if response.Code != http.StatusTooManyRequests || response.Header().Get("Retry-After") == "" ||
+		!strings.Contains(response.Body.String(), `"Code":"rate-limit"`) || strings.Contains(response.Body.String(), token) {
+		t.Fatalf("wrong local HTTP status or exposed credential: %d", response.Code)
+	}
+	if hubRetryAfter("900", time.Now()) != 15*time.Minute {
+		t.Fatal("explicit server retry duration was shortened")
+	}
+}

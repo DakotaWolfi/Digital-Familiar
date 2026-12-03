@@ -100,6 +100,7 @@ def run(args):
 
         page.goto(url + "/?id=" + target["ID"])
         expect(page.locator("#petname")).to_have_text("Mistral")
+        page.locator('#home-navigation [data-page="settings"]').click()
         page.locator("#display-settings > summary").click()
         page.locator("#graphics-motion").check()
         expect(page.locator("#graphics-motion")).to_be_checked()
@@ -113,7 +114,7 @@ def run(args):
         assert host.api("status")["ReducedMotion"]
         page.locator("#interface-language").select_option("en")
         page.locator("#uilanguage").click()
-        expect(page.locator("#display-settings > summary")).to_have_text("Display and language")
+        expect(page.locator("#display-settings > summary")).to_have_text("Appearance and language")
         assert not errors, errors
 
         if args.output:

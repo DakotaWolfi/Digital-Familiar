@@ -101,7 +101,7 @@ def run(args):
         }
         store.write_text(json.dumps(state), encoding="utf-8")
         host.start()
-        dashboard = host.ep["URL"] + "/#key=" + host.ep["Token"]
+        dashboard = host.ep["URL"] + "/?buildings=1#key=" + host.ep["Token"]
         page.goto(dashboard)
         cards = page.locator(".building-card")
         home = cards.filter(has_text="Iris home")
@@ -110,6 +110,7 @@ def run(args):
         expect(cards.filter(has_text="Hazel home")).to_contain_text("Assigned home · Hazel · Owner away")
         expect(cards.filter(has_text="Spare home")).to_contain_text("Unassigned home")
         expect(cards.filter(has_text="Iris workshop")).not_to_contain_text("Assigned home")
+        page.locator('#home-navigation [data-page="world"]').tap()
         page.locator("#worldview > summary").tap()
         page.locator("#world-accounting > summary").tap()
         counts = page.locator("#world-counts")

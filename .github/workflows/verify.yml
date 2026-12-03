@@ -15,6 +15,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate release metadata
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_release_metadata.py'
+          python3 scripts/release_metadata.py --tag "v$(cat VERSION)"
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.4'
@@ -224,11 +229,12 @@ jobs:
           FAMILIAR_APPLICATION_ID=ch.collarpet.familiar.living.hotfix OUT="$RUNNER_TEMP/side-by-side" scripts/build-android.sh
           mv "$RUNNER_TEMP/side-by-side/Familiar-android.apk" dist/Familiar-android-side-by-side.apk
           bt="$ANDROID_HOME/build-tools/35.0.0"
+          version_code=$(python3 scripts/release_metadata.py --android-version-code)
           for variant in living living.hotfix; do
             apk=dist/Familiar-android.apk
             if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
             badging=$("$bt/aapt2" dump badging "$apk")
-            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='23' versionName='$(cat VERSION)'" <<< "$badging"
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='$version_code' versionName='$(cat VERSION)'" <<< "$badging"
             actual=$("$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}')
             test "$actual" = "$expected"
           done
@@ -302,11 +308,13 @@ jobs:
           git fetch --depth 1 origin f5dcf8b29d7c2646d296f20b71657833ffc23555
           git archive f5dcf8b29d7c2646d296f20b71657833ffc23555 | tar -x -C "$previous"
           FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-22" "$previous/scripts/build-android.sh"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-23" scripts/build-android.sh
-          for code in 22 23; do
-            manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
-            grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
-          done
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-current" scripts/build-android.sh
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          previous_manifest=$("$aapt" dump badging "$RUNNER_TEMP/in-place-22/Familiar-android.apk")
+          grep -F "package: name='ch.collarpet.familiar.living' versionCode='22'" <<< "$previous_manifest"
+          current_manifest=$("$aapt" dump badging "$RUNNER_TEMP/in-place-current/Familiar-android.apk")
+          version_code=$(python3 scripts/release_metadata.py --android-version-code)
+          grep -F "package: name='ch.collarpet.familiar.living' versionCode='$version_code' versionName='$(cat VERSION)'" <<< "$current_manifest"
       - name: Prepare the disposable visitor portal
         run: |
           portal="$RUNNER_TEMP/visitor-portal"
@@ -327,7 +335,7 @@ jobs:
           api-level: 35
           arch: x86_64
           script: |
-            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-22/Familiar-android.apk" "$RUNNER_TEMP/in-place-23/Familiar-android.apk"
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-22/Familiar-android.apk" "$RUNNER_TEMP/in-place-current/Familiar-android.apk"
             adb uninstall ch.collarpet.familiar.living
             python3 scripts/android-roaming-smoke.py dist/debug/Familiar-android.apk --output dist/roaming-screenshots
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk
@@ -406,10 +414,20 @@ jobs:
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [ "$head" != "$GITHUB_SHA" ]; then exit 0; fi
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          cp docs/release-notes.md "$RUNNER_TEMP/familiar-release-notes.md"
+          notes="$RUNNER_TEMP/familiar-release-notes.md"
+          title=$(python3 scripts/release_metadata.py --tag "$tag" --notes-file "$notes")
+          tag_ref="refs/tags/$tag"
+          tag_refs=$(git ls-remote origin "$tag_ref" "${tag_ref}^{}")
+          if [ -n "$tag_refs" ]; then
+            tag_commit=$(awk -v ref="$tag_ref" '$2 == ref { direct=$1 } $2 == ref "^{}" { peeled=$1 } END { print (peeled ? peeled : direct) }' <<< "$tag_refs")
+            if [ "$tag_commit" != "$GITHUB_SHA" ]; then
+              echo "Release tag $tag points to a different commit" >&2
+              exit 1
+            fi
+          fi
           signer=$(cat dist/android-signer.txt)
           grep -Eq '^[a-f0-9]{64}$' dist/android-signer.txt
-          printf '\nAndroid public signer SHA-256 %s.\n' "$signer" >> "$RUNNER_TEMP/familiar-release-notes.md"
+          printf '\nAndroid public signer SHA-256 %s.\n' "$signer" >> "$notes"
           test "$signer" = edb5e01166a7d3245537b35094fab08a3eb9e76a1f072294f771d2a89e41d6f4
-          printf '\nThe APKs use the same permanent signer as v0.4.7.2. Update using the same Android package ID.\n' >> "$RUNNER_TEMP/familiar-release-notes.md"
-          gh release create "$tag" --target "$GITHUB_SHA" --title "Digital Familiar $tag — Everything in Its Place" --notes-file "$RUNNER_TEMP/familiar-release-notes.md" dist/release/*
+          printf '\nThe APKs use the same permanent signer as v0.4.7.2. Update using the same Android package ID.\n' >> "$notes"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --notes-file "$notes" dist/release/*

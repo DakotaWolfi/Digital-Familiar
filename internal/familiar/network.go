@@ -50,8 +50,13 @@ type Host struct {
 	minds                     mindQueue
 	updater                   *update.Manager
 	updateMu                  sync.Mutex
+	stopMu                    sync.Mutex
+	localStop                 chan struct{}
+	stopPreparing             atomic.Bool
+	stopRequested             atomic.Bool
 	upgradeHooks              UpgradeHooks
 	routes                    routeBook
+	lan                       lanPairState
 	DB                        *Store
 	ID, Dir                   string
 	Probe                     *Probe
@@ -70,6 +75,7 @@ type LocalEndpoint struct{ URL, Token string }
 type reply struct {
 	Data  json.RawMessage
 	Error string
+	Code  string `json:",omitempty"`
 }
 
 func decode(r io.Reader, v any) error { return json.NewDecoder(r).Decode(v) }
@@ -393,8 +399,21 @@ func writeReply(w http.ResponseWriter, v any, e error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if e != nil {
-		w.WriteHeader(409)
-		json.NewEncoder(w).Encode(reply{Error: e.Error()})
+		status, code := http.StatusConflict, ""
+		var rate hubRateLimited
+		var busy hubBusyError
+		var operation hubOperationError
+		switch {
+		case errors.As(e, &rate):
+			status, code = http.StatusTooManyRequests, "rate-limit"
+			w.Header().Set("Retry-After", rate.until.UTC().Format(http.TimeFormat))
+		case errors.As(e, &busy):
+			code = "hub-busy"
+		case errors.As(e, &operation) && operation.Code == http.StatusConflict:
+			code = "travel-conflict"
+		}
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(reply{Error: e.Error(), Code: code})
 		return
 	}
 	b, err := json.Marshal(v)
@@ -432,12 +451,30 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var v any
-	if cmd.Action == "about" || strings.HasPrefix(cmd.Action, "update-") {
+	var stopped func()
+	switch {
+	case h.stopRequested.Load() && !contains([]string{"status", "local-lifecycle"}, cmd.Action):
+		e = errors.New("the runtime is shutting down")
+	case cmd.Action == "lan-pair":
+		v, e = h.lanOwner(r.Context(), cmd)
+	case cmd.Action == "print-integration" && cmd.Via == "":
+		v, e = h.printIntegration(cmd)
+	case cmd.Action == "local-desktop-renderer":
+		v = h.desktopReport()
+	case cmd.Action == "local-lifecycle":
+		v = h.lifecycle()
+	case cmd.Action == "local-stop":
+		v, stopped, e = h.prepareLocalStop(r.Context(), cmd)
+	case cmd.Action == "about" || strings.HasPrefix(cmd.Action, "update-"):
 		v, e = h.updateCommand(cmd)
-	} else {
+	default:
 		v, e = h.Do(r.Context(), cmd)
 	}
 	writeReply(w, v, e)
+	// Close waits for this handler, so the owner receives the evacuation report.
+	if stopped != nil {
+		stopped()
+	}
 }
 func identityReadPath(path string) bool {
 	return path == "host-instance" || path == "identity-warning" || path == "host-recovery-witness"
@@ -454,6 +491,14 @@ func (h *Host) handleWire(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v1/")
+	if h.stopRequested.Load() && path != "status" && !identityReadPath(path) {
+		writeReply(w, nil, errors.New("the runtime is shutting down"))
+		return
+	}
+	if path == "lan-pair" {
+		h.lanWire(w, r, from)
+		return
+	}
 	b, e := readRequest(w, r)
 	if e != nil {
 		writeReply(w, nil, e)
@@ -640,21 +685,25 @@ func (h *Host) acceptJoin(from string, j joinRequest) (joined, error) {
 			return errors.New("retired device identities cannot pair")
 		}
 		d.InvitePeer = from
-		for _, r := range d.Revoked {
-			a.Revoked = append(a.Revoked, r)
-		}
 		d.Peers[from] = j.Host
-		a.Key = d.RealmKey
-		a.Peers = append(a.Peers, h.card(d))
-		for _, p := range d.Peers {
-			if p.ID != from {
-				a.Peers = append(a.Peers, p)
-			}
-		}
+		a = h.joinSnapshot(d, from)
 		return nil
 	})
 	return a, e
 }
+func (h *Host) joinSnapshot(d *Durable, from string) joined {
+	a := joined{Key: d.RealmKey, Peers: []Peer{h.card(d)}}
+	for _, r := range d.Revoked {
+		a.Revoked = append(a.Revoked, r)
+	}
+	for _, p := range d.Peers {
+		if p.ID != from {
+			a.Peers = append(a.Peers, p)
+		}
+	}
+	return a
+}
+
 func containsPeer(peers []Peer, id string) bool {
 	for _, p := range peers {
 		if p.ID == id {
@@ -682,6 +731,13 @@ func (h *Host) join(ctx context.Context, i *Invite) error {
 	if len(a.Key) != 64 || digest([]byte(a.Key)) != i.Owner {
 		return errors.New("invalid enrollment response")
 	}
+	return h.applyJoin(i.Host, a)
+}
+
+func (h *Host) applyJoin(host Peer, a joined) error {
+	if !hubIdentifier(a.Key, 64) || !containsPeer(a.Peers, host.ID) {
+		return errors.New("invalid enrollment response")
+	}
 	return h.DB.update(func(d *Durable) error {
 		if d.RealmKey != a.Key && (d.Global != nil || len(d.Seen)+len(d.Peers)+len(d.Receipts)+len(d.Reservations) > 0) {
 			return errors.New("only a fresh host can join a different owner")
@@ -698,8 +754,8 @@ func (h *Host) join(ctx context.Context, i *Invite) error {
 		}
 		for _, p := range a.Peers {
 			if p.ID != h.ID && d.Revoked[p.ID].ID == "" && validAddress(p.Address) == nil {
-				if p.ID == i.Host.ID {
-					p.Address = i.Host.Address
+				if p.ID == host.ID {
+					p.Address = host.Address
 				}
 				d.Peers[p.ID] = p
 			}
