@@ -13,15 +13,16 @@ COMPONENT = APP + "/ch.collarpet.familiar.MainActivity"
 OP = "SYSTEM_ALERT_WINDOW"
 SETTINGS = "com.android.settings"
 POSITIVE_BUTTON = "android:id/button1"
+APP_LABEL = "Digital Familiar Living"
+OVERLAY_PREFERENCE = "Allow display over other apps"
 
 
-def ui():
+def ui_hierarchy():
     path = "/sdcard/roaming-smoke.xml"
     result = adb("shell", "uiautomator", "dump", path)
     if "dumped to" not in result:
         raise RuntimeError(result)
-    data = adb("shell", "cat", path)
-    return list(ET.fromstring(data).iter("node"))
+    return adb("shell", "cat", path)
 
 
 def point(node):
@@ -40,7 +41,7 @@ def tap_at(at):
 
 def tap(text, resource_id=None):
     def locate():
-        nodes = ui()
+        nodes = list(ET.fromstring(ui_hierarchy()).iter("node"))
         # Material dialog buttons expose the capitalized display text to UI Automator.
         for node in nodes:
             if (node.get("text", "").strip().casefold() == text.casefold()
@@ -63,7 +64,7 @@ def windows():
 
 def sprite_rect():
     for chunk in windows():
-        match = re.search(r"frame=\[(\d+),\s*(\d+)\]\[(\d+),\s*(\d+)\]", chunk)
+        match = re.search(r"\bframe=\[(\d+),\s*(\d+)\]\[(\d+),\s*(\d+)\]", chunk)
         if match:
             return tuple(map(int, match.groups()))
         match = re.search(r"\{\s*\((\d+),(\d+)\)\((\d+)x(\d+)\)", chunk)
@@ -80,6 +81,30 @@ def save(output, name):
         (output / name).write_bytes(data)
 
 
+def capture_failure(output):
+    def activities():
+        activity = adb("shell", "dumpsys", "activity", "activities")
+        resumed = [line.strip() for line in activity.splitlines()
+                   if "topResumedActivity" in line or "mResumedActivity" in line]
+        return "\n".join([focused_window(), *resumed, adb("shell", "appops", "get", APP, OP)])
+
+    if output:
+        try:
+            save(output, "android-roaming-failure.png")
+        except (OSError, subprocess.SubprocessError) as err:
+            print("Could not save failure screenshot:", err, flush=True)
+    for name, capture in (("current-activity.txt", activities), ("ui-hierarchy.xml", ui_hierarchy)):
+        try:
+            data = capture()
+            if output:
+                output.mkdir(parents=True, exist_ok=True)
+                (output / name).write_text(data + "\n", encoding="utf-8")
+            print(f"{name}:\n{data}" if name == "current-activity.txt" or not output
+                  else f"Captured {output / name}", flush=True)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as err:
+            print(f"Could not capture {name}: {err}", flush=True)
+
+
 def open_app():
     adb("shell", "am", "start", "-W", "-n", COMPONENT)
     tap("Pocket companions")
@@ -93,27 +118,51 @@ def roaming_service():
     return "ch.collarpet.familiar.RoamingService" in adb("shell", "dumpsys", "activity", "services", APP)
 
 
+def settings_preference(root, label):
+    parents = {child: parent for parent in root.iter() for child in parent}
+    for node in root.iter("node"):
+        if node.get("package") != SETTINGS or node.get("text") != label:
+            continue
+        while node is not None and node.get("package") == SETTINGS:
+            if node.get("enabled") == "true" and node.get("clickable") == "true":
+                return node
+            node = parents.get(node)
+    return None
+
+
 def denied_app_opens_settings():
     open_app()
     tap("Open overlay settings", POSITIVE_BUTTON)
     until("system Settings opened by Digital Familiar", lambda: SETTINGS + "/" in focused_window(), 20)
-    # API 35 opens the system list. Select the app before reading its permission.
-    tap("Digital Familiar Living")
 
-    def app_switch():
-        return next((node for node in ui() if node.get("package") == SETTINGS
-                     and node.get("class") == "android.widget.Switch"
-                     and node.get("enabled") == "true"), None)
+    def app_or_preference():
+        root = ET.fromstring(ui_hierarchy())
+        preference = settings_preference(root, OVERLAY_PREFERENCE)
+        if preference is not None:
+            return preference, True
+        app = settings_preference(root, APP_LABEL)
+        if app is not None:
+            return app, False
+        return None
 
-    return until("Digital Familiar overlay permission switch", app_switch, 20)
+    row, is_preference = until("overlay Settings app or permission row", app_or_preference, 20)
+    if not is_preference:
+        tap_at(point(row))
+        def preference_row():
+            preference = settings_preference(ET.fromstring(ui_hierarchy()), OVERLAY_PREFERENCE)
+            return (preference,) if preference is not None else None
+
+        row, = until("Digital Familiar overlay permission row", preference_row, 20)
+    print("System overlay permission preference is visible:", focused_window(), flush=True)
+    assert not overlay_allowed(), "permission was granted before explicit consent"
+    return row
 
 
 def permit_through_settings():
-    switch = denied_app_opens_settings()
-    assert switch.get("checked") == "false" and not overlay_allowed()
-    tap_at(point(switch))
-    until("application overlay granted through Settings",
-          overlay_allowed, 15)
+    # The Settings preference owns the click; its switch widget may not be
+    # exposed separately to accessibility.
+    tap_at(point(denied_app_opens_settings()))
+    until("application overlay granted through Settings", overlay_allowed, 15)
 
 
 def bounds_on_screen(width, height):
@@ -135,10 +184,9 @@ def run(apk, output):
         phone.api("world", Value="pause-world")
         ident = phone.api("create", Name="Juniper", Value="wolf")["ID"]
         phone.api("world", ID=ident, Value="desktop-place", X=760, Y=820)
-        switch = denied_app_opens_settings()
-        assert switch.get("checked") == "false" and not overlay_allowed()
+        denied_app_opens_settings()
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        adb("shell", "am", "start", "-W", "-n", COMPONENT)
         until("dashboard focused after leaving Settings", lambda: APP + "/" in focused_window(), 15)
         assert not windows() and not roaming_service(), "permission denial started roaming"
         permit_through_settings()
@@ -201,6 +249,9 @@ def run(apk, output):
         assert phone.api("get", ID=ident)["ID"] == ident and phone.api("status")["Host"]["ID"] == phone.id
         assert not overlay_allowed() and not windows() and not roaming_service(), "roaming resumed after revocation"
         print("Android API 35 verified consent, a bounded window outside the app, touch outside it, hide/show, rotation, screen-off, revocation and stable host custody.")
+    except Exception:
+        capture_failure(output)
+        raise
     finally:
         adb("shell", "wm", "user-rotation", "free")
         adb("shell", "appops", "set", APP, OP, "default")

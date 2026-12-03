@@ -166,6 +166,16 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 	}
 	if !repairs || !expanded || !furnished || !departure || !carried || !returned || !commons || !ordinary || !realProgress || vacancyHelper == "" {
 		h.DB.view(func(d *Durable) {
+			lightingHome := d.Projects[homes[1].ID]
+			resident := d.Residents[b.ID]
+			used, categories := looseUsage(d, "")
+			t.Logf("lighting home: condition=%+v improvement=%+v deferred=%+v maintenance=%+v space=%+v", condition(lightingHome), lightingHome.Improvement, lightingHome.Deferred, maintenanceStatus(d, lightingHome), houseSpace(d, lightingHome, ""))
+			t.Logf("lighting resident: activity=%s work=%+v trip=%+v portable items=%d/%d loose=%d/%d categories=%v LED capacity=%v", resident.Schedule.Activity, d.Work[b.ID], tripOf(resident), len(inventory(resident)), worldSettings(d).Storage, used, looseLimit(d), categories, looseCapacity(d, "led chip", ""))
+			for _, item := range inventory(resident) {
+				if item.Kind == "led chip" {
+					t.Logf("portable LED %s owner=%s origin=%s protected=%t", item.ID, item.Owner, item.ResourceOrigin, item.Gift || item.Pinned || item.Favourite || item.Locked)
+				}
+			}
 			for _, p := range d.Projects {
 				if communal(p) {
 					t.Logf("community project before deadline: %s finished=%t stage=%d participants=%d contributes=%v", p.Kind, p.Finished != 0, p.Stage, len(p.Helpers), p.Contributions)

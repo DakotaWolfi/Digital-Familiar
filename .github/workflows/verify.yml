@@ -129,6 +129,9 @@ jobs:
         with:
           name: Familiar-Linux
           path: dist/familiar-linux-*
+      - name: Repeat the community demonstration under the race detector
+        if: ${{ !cancelled() && runner.os == 'Windows' && github.head_ref == 'feature/pocket-companions-v0411' }}
+        run: go test -v -race -count=3 -run '^TestLittleArchitectsAndExplorersDemonstration$' ./internal/familiar
   arm64:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -150,6 +153,9 @@ jobs:
           python3 scripts/upgrade-smoke.py ./warm-base ./familiar-demo same
           python3 scripts/demo.py --binary ./familiar-demo
           python3 scripts/demo.py --binary ./familiar-demo --faults
+      - name: Repeat unattended companionship under the race detector
+        if: ${{ !cancelled() && github.head_ref == 'feature/pocket-companions-v0411' }}
+        run: go test -v -race -count=3 -run '^TestUnattendedCompanionship$' ./internal/familiar
   android:
     runs-on: ubuntu-latest
     services:
@@ -319,7 +325,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Pocket-Companions-Android-screenshots
-          path: dist/roaming-screenshots/*.png
+          path: dist/roaming-screenshots/
           if-no-files-found: ignore
 
   global-hub:

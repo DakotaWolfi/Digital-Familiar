@@ -136,6 +136,16 @@ func TestUnattendedCompanionship(t *testing.T) {
 	}))
 	t.Logf("2 simulated hours and 2400 unattended ticks. Activities=%v; work ticks fetch=%d visits=%d gifts=%d pixels=%d maintenance=%d; crafted world item present=%d; organisation history samples=%d", acts, fetch, visits, gifts, pixels, maintenance, project, organise)
 	if len(acts) < 12 || maintenance == 0 || pixels == 0 || fetch == 0 || project == 0 || organise == 0 || changes["house maintenance"] == 0 || changes["food"] == 0 {
+		h.DB.view(func(d *Durable) {
+			for _, f := range d.Residents {
+				t.Logf("resident %s appetite=%d activity=%s house=%s work=%s", f.Name, f.life().Appetite, f.Schedule.Activity, d.HouseOccupants[f.ID], d.Work[f.ID].Kind)
+			}
+			for _, item := range d.Objects {
+				if food(item.Kind) {
+					t.Logf("food %s: state=%s owner=%s house=%s actor=%s gift=%t", item.Kind, item.State, item.Owner, item.House, item.Actor, item.Gift)
+				}
+			}
+		})
 		t.Fatal("unattended simulation did not complete the expected variety", changes)
 	}
 	f, _ := h.resident(a)
