@@ -50,6 +50,9 @@ type Host struct {
 	minds                     mindQueue
 	updater                   *update.Manager
 	updateMu                  sync.Mutex
+	stopMu                    sync.Mutex
+	localStop                 chan struct{}
+	stopRequested             bool
 	upgradeHooks              UpgradeHooks
 	routes                    routeBook
 	DB                        *Store
@@ -432,12 +435,24 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var v any
-	if cmd.Action == "about" || strings.HasPrefix(cmd.Action, "update-") {
+	var stopped func()
+	switch {
+	case cmd.Action == "local-desktop-renderer":
+		v = h.desktopReport()
+	case cmd.Action == "local-lifecycle":
+		v = h.lifecycle()
+	case cmd.Action == "local-stop":
+		v, stopped, e = h.prepareLocalStop(r.Context(), cmd)
+	case cmd.Action == "about" || strings.HasPrefix(cmd.Action, "update-"):
 		v, e = h.updateCommand(cmd)
-	} else {
+	default:
 		v, e = h.Do(r.Context(), cmd)
 	}
 	writeReply(w, v, e)
+	// Close waits for this handler, so the owner receives the evacuation report.
+	if stopped != nil {
+		stopped()
+	}
 }
 func identityReadPath(path string) bool {
 	return path == "host-instance" || path == "identity-warning" || path == "host-recovery-witness"

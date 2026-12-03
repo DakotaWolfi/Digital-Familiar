@@ -129,7 +129,11 @@ func (d *desk) paintPet(win uintptr) {
 	}
 	s := p.size
 	if p.artMode != "classic" {
-		paintIllustratedPet(dc, p)
+		if paintIllustratedPet(dc, p) {
+			p.drawFailures = 0
+		} else {
+			p.drawFailures++
+		}
 		return
 	}
 	fill(dc, rect{0, 0, int32(s), int32(s)}, 0xff00ff)
@@ -171,21 +175,21 @@ func (p *companion) setArtwork(mode string) {
 	}
 }
 
-func paintIllustratedPet(dc uintptr, p *companion) {
+func paintIllustratedPet(dc uintptr, p *companion) bool {
 	s := p.size
 	if s <= 0 {
-		return
+		return false
 	}
 	mem := api(gdi, "CreateCompatibleDC", dc)
 	if mem == 0 {
-		return
+		return false
 	}
 	defer api(gdi, "DeleteDC", mem)
 	info := bitmap{Size: 40, Width: int32(s), Height: -int32(s), Planes: 1, Bits: 32}
 	var data unsafe.Pointer
 	dib := api(gdi, "CreateDIBSection", mem, ptr(&info), 0, ptr(&data), 0, 0)
 	if dib == 0 || data == nil {
-		return
+		return false
 	}
 	defer api(gdi, "DeleteObject", dib)
 	previous := api(gdi, "SelectObject", mem, dib)
@@ -212,7 +216,7 @@ func paintIllustratedPet(dc uintptr, p *companion) {
 	}
 	size, origin := point{int32(s), int32(s)}, point{}
 	blend := uint32(0x01ff0000)
-	api(user, "UpdateLayeredWindow", p.win, 0, 0, ptr(&size), mem, ptr(&origin), 0, ptr(&blend), 2)
+	return api(user, "UpdateLayeredWindow", p.win, 0, 0, ptr(&size), mem, ptr(&origin), 0, ptr(&blend), 2) != 0
 }
 
 func (d *desk) animate() {

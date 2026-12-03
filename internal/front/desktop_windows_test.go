@@ -88,6 +88,20 @@ func TestNativeDesktop(t *testing.T) {
 	if style&0x08080008 != 0x08080008 || style&0x20 != 0 {
 		t.Fatalf("default sprite input or layered/nonactivating/topmost styles incorrect: %#x", style)
 	}
+	// External hiding and native window destruction should reconcile against
+	// the local scene without a backend restart or an owner setting change.
+	api(user, "ShowWindow", pet, 0)
+	wait("unintentionally hidden HWND recovers", func() bool { return api(user, "IsWindowVisible", pet) != 0 })
+	oldWindow := pet
+	api(user, "PostMessageW", pet, 0x10, 0, 0)
+	wait("lost native companion window is rebuilt", func() bool {
+		pet = find("Familiar.Pet", "Aster desktop check")
+		return pet != 0 && pet != oldWindow && api(user, "IsWindowVisible", pet) != 0
+	})
+	api(user, "PostMessageW", main, 0x7e, 0, 0)
+	wait("display change preserves eligibility", func() bool {
+		return api(user, "IsWindowVisible", find("Familiar.Pet", "Aster desktop check")) != 0
+	})
 	// Query the real window using desktop coordinates, including transparent pixels.
 	var original point
 	api(user, "GetCursorPos", ptr(&original))

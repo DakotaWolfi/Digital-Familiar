@@ -160,9 +160,14 @@ func run(args []string) error {
 			wire = h.Listening()
 		}
 		h.SetUpgrade(updateHook(dir, wire, ep.URL, upgrading))
+		var requested <-chan struct{}
+		if runtime.GOOS != "android" && os.Getenv("INVOCATION_ID") == "" {
+			requested = h.EnableLocalStop()
+		}
 		select {
 		case <-ctx.Done():
 		case <-upgrading:
+		case <-requested:
 		}
 		return nil
 	}
