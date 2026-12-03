@@ -164,7 +164,7 @@ jobs:
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
           MYSQL_ROOT_HOST: "%"
-        ports: ["43306:3306"]
+        ports: ["3306/tcp"]
         options: --health-cmd "mysqladmin ping --silent" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -308,6 +308,8 @@ jobs:
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          DF_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
         with:
           api-level: 35
           arch: x86_64
@@ -336,7 +338,7 @@ jobs:
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
           MYSQL_ROOT_HOST: "%"
-        ports: ["43306:3306"]
+        ports: ["3306/tcp"]
         options: --health-cmd "mysqladmin ping --silent" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -346,6 +348,8 @@ jobs:
           cache: false
       - run: sudo apt-get update -q && sudo apt-get install -y php-cli php-mysql
       - name: Exercise Go hosts against the standalone MySQL portal over HTTPS
+        env:
+          DF_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
         run: |
           portal="$RUNNER_TEMP/travel-portal"
           mkdir "$portal"

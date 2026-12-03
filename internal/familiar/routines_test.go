@@ -172,6 +172,7 @@ func TestUnattendedMealBeforeTidying(t *testing.T) {
 		f.Schedule.Activity, f.Schedule.Steps = "standing", 7
 		l := f.life()
 		l.Appetite, l.Energy, l.Since = 42, 80, now()-7
+		worldInit(d)
 		d.Positions[f.ID] = [2]int{420, 750}
 		item := d.Objects[gift.ID]
 		item.Gift, item.Owner = true, f.ID
