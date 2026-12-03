@@ -26,7 +26,7 @@ def run(old, new, previous="0.4.9"):
             for i, kind in enumerate(["den"] * 4 + ["community warehouse", "community workshop"]):
                 buildings.append(host.api("world", ID=residents[i % 4], Value="build", Name=kind,
                                           X=235 + i * 95, Y=715)["ID"])
-            if previous == "0.4.11":
+            if previous in {"0.4.11", "0.4.12"}:
                 peer = Device(Path(work), "Portable fixture", "portable", [str(Path(old).resolve())])
                 peer.api("join", Invitation=host.api("invite"))
                 config = host.api("config")
@@ -63,7 +63,7 @@ def run(old, new, previous="0.4.9"):
                     if i == 0 and n == 1:
                         toy.update(Kind="pixel", Name="Original fragment", PixelSize=8, PixelSource="fixture",
                                    Pixels="".join(f"{v:02x}805a" for v in range(64)))
-                    if previous == "0.4.11" and i == 0:
+                    if previous in {"0.4.11", "0.4.12"} and i == 0:
                         if n in (1, 2):
                             toy.update(Kind="pixel", Name=f"Original fragment {n}", PixelSize=8, PixelSource="fixture",
                                        Pixels="".join(f"{v:02x}805{n}" for v in range(64)))

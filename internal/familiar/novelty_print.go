@@ -47,6 +47,28 @@ type printerReply struct {
 	Result string `json:"result"`
 }
 
+func printIntegration(d *Durable) bool {
+	if d.PrintUI != nil {
+		return *d.PrintUI
+	}
+	return d.Printing != nil // Existing installations keep their configuration pane.
+}
+
+func (h *Host) printIntegration(c Command) (bool, error) {
+	switch c.Value {
+	case "set":
+		return c.Reserve, h.DB.update(func(d *Durable) error {
+			d.PrintUI = &c.Reserve
+			return nil
+		})
+	case "":
+		var enabled bool
+		h.DB.view(func(d *Durable) { enabled = printIntegration(d) })
+		return enabled, nil
+	}
+	return false, errors.New("unknown integration setting")
+}
+
 func printSettings(d *Durable) PrintSettings {
 	if d.Printing != nil {
 		return *d.Printing

@@ -26,7 +26,7 @@ func (h *Host) EnableLocalStop() <-chan struct{} {
 
 func (h *Host) lifecycle() LocalLifecycle {
 	h.stopMu.Lock()
-	v := LocalLifecycle{CanStop: h.localStop != nil && !h.stopRequested}
+	v := LocalLifecycle{CanStop: h.localStop != nil && !h.stopRequested.Load()}
 	h.stopMu.Unlock()
 	h.DB.view(func(d *Durable) {
 		v.Policy = d.Config.ShutdownPolicy
@@ -48,7 +48,7 @@ func (h *Host) prepareLocalStop(ctx context.Context, c Command) (Report, func(),
 	}
 	h.stopMu.Lock()
 	defer h.stopMu.Unlock()
-	if h.localStop == nil || h.stopRequested {
+	if h.localStop == nil || h.stopRequested.Load() {
 		return Report{}, nil, errors.New("stop this runtime from its service manager or supervising application")
 	}
 	h.updateMu.Lock()
@@ -58,10 +58,26 @@ func (h *Host) prepareLocalStop(ctx context.Context, c Command) (Report, func(),
 	if upgrading {
 		return Report{}, nil, errors.New("finish the pending update before stopping")
 	}
+	h.stopPreparing.Store(true)
+	defer h.stopPreparing.Store(false)
 	report, err := h.evacuate(ctx, c.Value, c.Jobs)
 	if err != nil || !report.SafeShutdown {
 		return report, nil, err
 	}
-	h.stopRequested = true
+	h.DB.view(func(d *Durable) {
+		for _, receipt := range d.Receipts {
+			if (receipt.Phase == "sent" || receipt.Phase == "committed") && !receipt.Finalized {
+				report.Ready, report.SafeShutdown = false, false
+				report.Items = append(report.Items, Progress{ID: receipt.Familiar, Source: receipt.Source,
+					Destination: receipt.Target, Phase: "Recovery required", Detail: "Complete outstanding migration receipts before stopping."})
+			}
+		}
+		if report.SafeShutdown {
+			h.stopRequested.Store(true)
+		}
+	})
+	if !report.SafeShutdown {
+		return report, nil, nil
+	}
 	return report, func() { close(h.localStop) }, nil
 }

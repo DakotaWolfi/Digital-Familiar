@@ -43,7 +43,7 @@ func (h *Host) listenBeacons() {
 	defer send.Close()
 	h.beaconState("IPv4 signed beacons on 239.255.47.41 UDP 47441")
 	buf := make([]byte, 2048)
-	var next time.Time
+	var next, nextLAN time.Time
 	start := time.Now()
 	for h.ctx.Err() == nil && time.Since(start) < time.Minute {
 		var cfg Config
@@ -60,6 +60,11 @@ func (h *Host) listenBeacons() {
 			}
 			next = time.Now().Add(15 * time.Second)
 		}
+		if advert := h.lanAdvertisement(); advert != nil && time.Now().After(nextLAN) {
+			b, _ := json.Marshal(advert)
+			_, _ = send.Write(b)
+			nextLAN = time.Now().Add(3 * time.Second)
+		}
 		listener.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
 		n, src, e := listener.ReadFromUDP(buf)
 		if e != nil {
@@ -67,6 +72,11 @@ func (h *Host) listenBeacons() {
 				continue
 			}
 			return
+		}
+		var advert lanAdvertisement
+		if json.Unmarshal(buf[:n], &advert) == nil && advert.Identity != "" {
+			h.observeLAN(advert, src)
+			continue
 		}
 		if !cfg.Discover {
 			continue

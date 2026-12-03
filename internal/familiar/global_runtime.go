@@ -99,6 +99,19 @@ func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 		return testTravelHub(ctx, h.hubClient(), target), nil
 	case "global-status":
 		return h.hubStatus(), nil
+	case "global-familiar-settings":
+		f, ok := h.resident(c.ID)
+		if !ok {
+			return nil, errors.New("select a familiar on this host")
+		}
+		var preferences GlobalPreference
+		var policy string
+		readPreference(f, globalPersonalKey, &preferences)
+		readPreference(f, shutdownPreferenceKey, &policy)
+		return struct {
+			Automatic bool
+			Shutdown  string
+		}{preferences.Enabled, policy}, nil
 	case "global-visitor":
 		return h.visitCommand(c)
 	case "global-gesture":
@@ -152,9 +165,12 @@ func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 		})
 	}
 	if !h.globalMu.TryLock() {
-		return nil, errors.New("travel hub communication in progress; retry shortly")
+		return nil, hubBusyError{}
 	}
 	defer h.globalMu.Unlock()
+	if retry := time.Unix(0, h.globalRetryUntil.Load()); time.Now().Before(retry) {
+		return nil, hubRateLimited{retry}
+	}
 	if c.Action == "global-enroll" {
 		return h.enrollHub(ctx, c)
 	}

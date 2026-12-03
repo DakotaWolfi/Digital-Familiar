@@ -48,7 +48,7 @@ func (h *Host) recordHubOperation(operation string, start time.Time, err error) 
 		s.Failure = report.Message
 		s.LastSync = report.LastSuccess
 	}
-	if operation == "sync" || operation == "enroll" || contains([]string{"request-rejected", "reconciliation", "cancelled"}, report.Category) {
+	if operation == "sync" || operation == "enroll" || contains([]string{"request-rejected", "conflict", "reconciliation", "cancelled"}, report.Category) {
 		return
 	}
 	s.Connection = report.Category

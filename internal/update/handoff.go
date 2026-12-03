@@ -79,6 +79,11 @@ func Selected(dir, fallback string) (string, error) {
 			return unavailable()
 		}
 	}
+	if stable && p.Hash != "" && strings.EqualFold(filepath.Base(p.Next), "familiar-cli.exe") {
+		if actual, err := FileSHA(p.Next); err != nil || actual != p.Hash {
+			return unavailable()
+		}
+	}
 	return selected, nil
 }
 

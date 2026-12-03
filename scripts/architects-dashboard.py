@@ -16,7 +16,7 @@ def exercises_travel(browser, desk, peer, familiar):
     page.on("pageerror", lambda error: errors.append(str(error)))
     home = desk.ep["URL"]
     token = desk.ep["Token"]
-    page.goto(home + "/#key=" + token)
+    page.goto(home + "/?page=travel#key=" + token)
     expect(page.locator("#cards .card")).to_have_count(3, timeout=15000)
     page.locator("#travel-panel summary").first.click()
     page.locator("#travel-host").select_option(peer.id)

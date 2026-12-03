@@ -566,7 +566,8 @@ async function updateCommunity(fill=false){
   $('community-autonomous').checked=view.Settings.Autonomous;
   $('community-limit').value=view.Settings.Limit;
  }
- const cards=(view.Buildings||[]).map(b=>{
+ const groups={homes:[],communal:[],projects:[]};
+ for(const b of view.Buildings||[]){
   const entry=node('article',undefined,'building-card'),name=node('h3',buildingName(b));
   const link=node('a',b.Finished?'Open house':'Inspect construction','open-building');
   link.href=b.Finished?houseLink(b.ID):'/?world=1&object='+encodeURIComponent(b.ID)+'#key='+encodeURIComponent(key);
@@ -581,9 +582,23 @@ async function updateCommunity(fill=false){
    for(const e of (b.History||[]).slice(-3).reverse())entry.append(node('small',[e.Name,tr(houseLabels[e.Action]||e.Action),tr(e.Object)].filter(Boolean).join(' · ')));
   }else entry.append(node('small','Under construction'));
   entry.append(link);
-  return entry;
- });
- $('community-buildings').replaceChildren(...(cards.length?cards:[node('p','No community or residential buildings found.')]));
+  groups[!b.Finished?'projects':b.Public||b.Kind==='workbench'?'communal':'homes'].push(entry);
+ }
+ const container=$('community-buildings');
+ for(const [id,title] of [['homes','Private homes'],['communal','Communal buildings'],['projects','Active projects']]){
+  const storage='building-group-'+id;
+  let group=document.getElementById(storage);
+  if(!group){
+   group=node('details',undefined,'building-group');group.id=storage;
+   group.open=localStorage.getItem(storage)!=='closed';
+   group.ontoggle=()=>localStorage.setItem(storage,group.open?'open':'closed');
+   group.append(node('summary',title),node('div',undefined,'building-group-cards'));
+   group.firstElementChild.onclick=()=>localStorage.setItem(storage,group.open?'closed':'open');
+   container.append(group);
+  }
+  group.firstElementChild.textContent=tr(title)+' · '+groups[id].length;
+  group.lastElementChild.replaceChildren(...(groups[id].length?groups[id]:[node('p','Nothing here yet.')]));
+ }
 }
 $('community-panel').ontoggle=()=>{
  if($('community-panel').open)updateCommunity(true).catch(e=>$('community-error').textContent=tr(e.message));
@@ -594,7 +609,7 @@ wire('community-save',async()=>{
 });
 setInterval(()=>{
  const section=$('buildings');
- if(!houseID&&!document.hidden&&!section.contains(document.activeElement)&&section.getBoundingClientRect().top<innerHeight)updateCommunity().catch(()=>{});
+ if(!houseID&&!document.hidden&&section.getClientRects().length&&!section.contains(document.activeElement)&&section.getBoundingClientRect().top<innerHeight)updateCommunity().catch(()=>{});
 },6500);
 if(!houseID){
  const refreshBuildings=()=>updateCommunity().catch(e=>$('community-error').textContent=tr(e.message));

@@ -45,12 +45,22 @@ wire('uilanguage',async()=>{
  const Value=$('interface-language').value;
  await call('interface-language',{Value});
  delete $('interface-language').dataset.edited;
- await initLocale(Value);await refresh();
+ await initLocale(Value);await refresh();$('appearance-feedback').textContent=tr('Interface language saved.');
 });
 const models={LanguageCorrection:'model-language-correction',Engine:'engine',URL:'modelurl',Model:'hostmodel',Background:'modelbackground',Provide:'modelpeer',SharePrivateContext:'modelprivate',Workers:'modelworkers',MinimumRAMMiB:'modelram',ContextBytes:'modelcontext',ReplyTokens:'modelreply',TimeoutSeconds:'modeltimeout'};
+let savedProviderEngine='',savedProviderURL='';
+const providerDefaults={'ollama':'http://127.0.0.1:11434','llama.cpp':'http://127.0.0.1:8080','lm-studio':'http://127.0.0.1:1234'};
+$('engine').addEventListener('change',()=>{
+ const url=$('modelurl');
+ if(!url.value||Object.values(providerDefaults).includes(url.value))url.value=providerDefaults[$('engine').value]||'';
+ $('providerpanel').dataset.edited='yes';
+});
+$('providerpanel').addEventListener('input',e=>{if(e.target.matches('input,select'))$('providerpanel').dataset.edited='yes';});
 const flags=new Set(['Provide','SharePrivateContext','Background','LanguageCorrection']), numeric=new Set(['Workers','MinimumRAMMiB','ContextBytes','ReplyTokens','TimeoutSeconds']);
 async function loadProvider(){
  const cfg=await call('config');
+ if($('providerpanel').dataset.edited)return;
+ savedProviderEngine=cfg.Model.Engine;savedProviderURL=cfg.Model.URL;
  for(const [key,id] of Object.entries(models)){
   if(flags.has(key))$(id).checked=!!cfg.Model[key];else $(id).value=cfg.Model[key]??0;
  }
@@ -60,12 +70,14 @@ $('providerpanel').ontoggle=()=>{if($('providerpanel').open)loadProvider().catch
 wire('modelsave',async()=>{
  const cfg=await call('config');
  for(const [key,id] of Object.entries(models))cfg.Model[key]=flags.has(key)?$(id).checked:numeric.has(key)?Number($(id).value):$(id).value.trim();
- await call('configure',{Settings:cfg});$('inferenceoutput').textContent=tr('Settings saved.');
+ await call('configure',{Settings:cfg});delete $('providerpanel').dataset.edited;savedProviderEngine=cfg.Model.Engine;savedProviderURL=cfg.Model.URL;$('inferenceoutput').textContent=tr('Settings saved.');
 });
 wire('modeltest',async()=>{
+ if($('providerpanel').dataset.edited)throw Error('Save inference settings before testing.');
  const a=await call('inference-test');$('inferenceoutput').textContent=a.Text+' · '+a.TokensPerSecond.toFixed(1)+' tok/s · '+tr('Tier')+' '+a.Tier;
 });
 wire('modellist',async()=>{
+ if($('engine').value!==savedProviderEngine||$('modelurl').value!==savedProviderURL)throw Error('Save the provider and endpoint before listing models.');
  const values=await call('inference-models');
  for(const id of ['modelchoices','personalchoices'])$(id).replaceChildren(...values.map(v=>{const n=document.createElement('option');n.value=v;return n}));
  $('inferenceoutput').textContent=tr('Available models')+' · '+values.length;

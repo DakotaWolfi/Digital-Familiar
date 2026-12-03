@@ -19,7 +19,11 @@ async function call(Action,more={},signal){
  if(!r.headers.get('content-type')?.includes('json'))throw Error(tr('Unexpected response from the local Familiar runtime.')+' HTTP '+r.status);
  let v;
  try{v=await r.json();}catch{throw Error(signal?.aborted?'The local dashboard request timed out.':'The local Familiar runtime returned an incomplete response.');}
- if(v?.Error)throw Error(v.Error);
+ if(v?.Error){
+  const error=new Error(v.Error);error.code=v.Code;error.status=r.status;
+  if(r.status===429)error.retryAt=Date.parse(r.headers.get('Retry-After'))||0;
+  throw error;
+ }
  if(!r.ok||!v||typeof v!=='object'||!('Data' in v))throw Error(tr('Unexpected response from the local Familiar runtime.')+' HTTP '+r.status);
  return v.Data;
 }
@@ -101,8 +105,11 @@ function renderCards(){
  for(const [i,tile] of ordered.entries())if(cards.children[i]!==tile)cards.insertBefore(tile,cards.children[i]||null);
 }
 async function saveGraphics(){
- try{await call('graphics',{Value:$('graphics-quality').value,Text:'motion',Reserve:$('graphics-motion').checked});await refresh()}
- catch(e){$('graphics-quality').value=graphicsMode;$('graphics-motion').checked=graphicsReduced;$('notice').textContent=tr(e.message)}
+ const quality=$('graphics-quality'),motion=$('graphics-motion'),output=$('appearance-feedback');
+ quality.disabled=motion.disabled=true;
+ try{await call('graphics',{Value:quality.value,Text:'motion',Reserve:motion.checked});await refresh();output.textContent=tr('Graphics preferences saved.');}
+ catch(e){quality.value=graphicsMode;motion.checked=graphicsReduced;output.textContent=tr(e.message);}
+ finally{quality.disabled=motion.disabled=false;}
 }
 $('graphics-quality').onchange=saveGraphics;
 $('graphics-motion').onchange=saveGraphics;
@@ -110,12 +117,26 @@ async function refresh(){await localeReady;[local,fleet]=await Promise.all([call
  for(const s of fleet.Online){const hw=s.Hardware;devices.append(node('div',s.Host.Name+' · '+s.Host.Role+' · '+s.Current+'/'+s.Capacity+' residents · '+s.Available+' free · '+hw.Arch+' · '+hw.FreeRAMMiB+' MiB available · tier '+s.Performance.Tier+(hw.BatteryPercent>=0?' · '+hw.BatteryPercent+'% battery':''),'device'))}
  for(const v of fleet.Offline||[])devices.append(node('div',v.Name+' · '+tr('offline'),'device'));
  $('individual').hidden=!focus;$('overview').hidden=!!focus;if($('worldview')?.open)window.workspace?.().catch(()=>{});
- if(focus){const f=await call('get',{ID:focus});await renderFamiliarHome(f);$('petname').textContent=f.Name;window.loadCustom?.(f);(typeof loadMind==='function'?loadMind(f):null);$('personality').value=f.Personality;$('petinfo').textContent=f.Appearance+' · '+tr(f.Personality)+' · '+tr(f.Emotion)+' · '+tr('home on')+' '+name(f.Home)+(local.HostRevocations?.some(r=>r.ID===f.Home)?' · '+tr('Retired home. Select and set a trusted replacement.'):'');const home=fleet.Online.find(s=>s.Residents?.some(x=>x.ID===focus));for(const id of ['destination','inference','other'])$(id).replaceChildren();option($('inference'),'',tr('Local only'));for(const s of fleet.Online){option($('destination'),s.Host.ID,s.Host.Name);if(s.Host.ID!==home?.Host.ID)option($('inference'),s.Host.ID,s.Host.Name)}if(fleet.Online.some(s=>s.Host.ID===f.Home))$('destination').value=f.Home;$('inference').value=f.RemoteInference;$('sharing').value=f.Sharing;for(const x of home?.Residents||[])if(x.ID!==focus)option($('other'),x.ID,x.Name);for(const x of home?.Guests||[])if(x.Guest?.LeaseAt>Date.now())option($('other'),x.ID,x.Name+' · '+tr('visiting'));ownerMemories=f.Memories||[];renderMemories();if(window.updateLiving)await window.updateLiving(f,home)}
+ if(focus){const f=await call('get',{ID:focus});await renderFamiliarHome(f);$('petname').textContent=f.Name;window.loadCustom?.(f);(typeof loadMind==='function'?loadMind(f):null);if(!$('personality').dataset.edited){$('personality').value=f.Personality;updatePersonalityPreset();}$('petinfo').textContent=f.Appearance+' · '+tr(f.Personality)+' · '+tr(f.Emotion)+' · '+tr('home on')+' '+name(f.Home)+(local.HostRevocations?.some(r=>r.ID===f.Home)?' · '+tr('Retired home. Select and set a trusted replacement.'):'');const home=fleet.Online.find(s=>s.Residents?.some(x=>x.ID===focus));for(const id of ['destination','inference','other'])$(id).replaceChildren();option($('inference'),'',tr('Local only'));for(const s of fleet.Online){option($('destination'),s.Host.ID,s.Host.Name);if(s.Host.ID!==home?.Host.ID)option($('inference'),s.Host.ID,s.Host.Name)}if(fleet.Online.some(s=>s.Host.ID===f.Home))$('destination').value=f.Home;$('inference').value=f.RemoteInference;$('sharing').value=f.Sharing;for(const x of home?.Residents||[])if(x.ID!==focus)option($('other'),x.ID,x.Name);for(const x of home?.Guests||[])if(x.Guest?.LeaseAt>Date.now())option($('other'),x.ID,x.Name+' · '+tr('visiting'));ownerMemories=f.Memories||[];renderMemories();if(window.updateLiving)await window.updateLiving(f,home)}
 }
 function selected(){const ids=[...selections];if(!ids.length)throw Error('Select a familiar first.');return ids}
 wire('refresh',refresh);wire('new',async()=>{const n=prompt(tr('Familiar name'));if(n){await call('create',{Name:n,Value:$('newspecies').value});await refresh()}});
 
-wire('persona',async()=>{await call('persona',{ID:focus,Text:$('personality').value});await refresh()});
+function updatePersonalityPreset(){
+ const value=$('personality').value,preset=$('personality-preset');
+ preset.value=[...preset.options].some(o=>o.value===value)?value:'';
+}
+$('personality').oninput=()=>{$('personality').dataset.edited='yes';updatePersonalityPreset();};
+$('personality-preset').onchange=()=>{
+ if($('personality-preset').value)$('personality').value=$('personality-preset').value;
+ else $('personality').focus();
+ $('personality').dataset.edited='yes';
+};
+wire('persona',async()=>{
+ await call('persona',{ID:focus,Text:$('personality').value});
+ delete $('personality').dataset.edited;
+ await refresh();$('notice').textContent=tr('Personality saved.');
+});
 wire('remember',async()=>{await call('remember',{ID:focus,Text:$('discovery').value,Value:$('visibility').value});$('discovery').value='';await refresh()});
 wire('summarise',async()=>{await call('summarise',{ID:focus});await refresh()});
 async function workflow(op,payload){
@@ -170,7 +191,26 @@ wire('sharepolicy',async()=>{await call('sharing',{ID:focus,Value:$('sharing').v
 wire('privacy',async()=>{await call('inference-privacy',{ID:focus,Target:$('inference').value});await refresh()});
 wire('evac',()=>workflow('evacuate',{Value:$('policy').value,Jobs:[...selections].map(ID=>({ID,Destination:chosen.get(ID)||''}))}));wire('resume',async()=>{await call('resume');$('notice').textContent=tr('Admissions resumed.');await refresh()});
 wire('invite',async()=>{$('paircode').value=JSON.stringify(await call('invite'));$('paircode').select()});wire('join',async()=>{await call('join',{Invitation:JSON.parse($('paircode').value),Target:$('pairaddress').value.trim()});$('paircode').value='';await refresh()});
-wire('loadcfg',async()=>{$('settings').value=JSON.stringify(await call('config'),null,2)});wire('savecfg',async()=>{await call('configure',{Settings:JSON.parse($('settings').value)});await refresh();$('notice').textContent=tr('Settings saved.')});
+let savedConfig;
+wire('loadcfg',async()=>{
+ if(savedConfig&&$('settings').value!==savedConfig&&!confirm(tr('Reload saved settings and discard the current draft?')))return;
+ savedConfig=JSON.stringify(await call('config'),null,2);
+ $('settings').value=savedConfig;$('savecfg').disabled=$('backupcfg').disabled=false;
+});
+wire('backupcfg',()=>{
+ if(!savedConfig)return;
+ const url=URL.createObjectURL(new Blob([savedConfig],{type:'application/json'}));
+ const link=node('a');link.href=url;link.download='digital-familiar-private-settings.json';link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),500);
+});
+wire('savecfg',async()=>{
+ if(!savedConfig)throw Error('Load the current settings first.');
+ const Settings=JSON.parse($('settings').value);
+ if(JSON.stringify(await call('config'),null,2)!==savedConfig)throw Error('Saved settings changed on this host. Copy your draft, then reload before saving.');
+ await call('configure',{Settings});
+ savedConfig=JSON.stringify(await call('config'),null,2);$('settings').value=savedConfig;
+ await refresh();$('notice').textContent=tr('Settings saved.');
+});
 if(location.hash==="#network")$("network").open=true;
 refresh().catch(e=>$('notice').textContent=tr(e.message));
 

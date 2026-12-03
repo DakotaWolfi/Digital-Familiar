@@ -1,17 +1,38 @@
 'use strict';
 let hubURL='', hubSettingsDirty=false, hubReading, hubHospitalityReading=false, hubLocal, hubSnapshot, hubHomes;
 const guestFocus=new URLSearchParams(location.search).get('guest');
-function hubSend(Action,fields){return call(Action,fields)}
+const hubPendingReads=new Map();
+let hubRateUntil=0,hubURLDirty=false,hubPersonalID='',hubPersonalTicket=0;
+const providerOperations=new Set(['global-enroll','global-sync','global-directory','global-depart','global-cancel','global-recall','global-retrieve']);
+function hubSend(Action,fields){
+ if(providerOperations.has(Action)&&Date.now()<hubRateUntil){
+  const error=new Error('Travel Hub requests are rate limited.');error.code='rate-limit';error.retryAt=hubRateUntil;return Promise.reject(error);
+ }
+ const dedupe=Action==='global-sync'||Action==='global-directory';
+ if(dedupe&&hubPendingReads.has(Action))return hubPendingReads.get(Action);
+ const promise=call(Action,fields).catch(error=>{
+  if(error.code==='rate-limit')hubRateUntil=Math.max(error.retryAt||0,hubRateUntil);
+  throw error;
+ }).finally(()=>{if(dedupe)hubPendingReads.delete(Action);});
+ if(dedupe)hubPendingReads.set(Action,promise);
+ return promise;
+}
 function hubOption(sel,value,text){const el=document.createElement('option');el.value=value;el.textContent=text;sel.append(el)}
 function hubButton(text,fn){
  const b=node('button',text);
- b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){hubFeedback(tr(text)+' · '+tr(e.message))}finally{await refreshHub();b.disabled=false}};
+ b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){hubFeedback(tr(text)+' · '+hubError(e))}finally{await refreshHub();b.disabled=false}};
  return b;
 }
 const hubTripState={'queued':'Waiting for destination','visiting':'Visiting','waiting':'Resting in hub custody','done':'Returned'};
 function hubFeedback(text){$('hub-feedback').textContent=tr(text)}
+function hubError(error){
+ if(error.code==='rate-limit')return tr('Travel Hub requests are rate limited.')+(error.retryAt?' '+tr('Rate limit ends')+' '+hubTime(error.retryAt/1000):'');
+ if(error.code==='hub-busy')return tr('Travel sync in progress.');
+ if(error.code==='travel-conflict')return tr('The Travel Hub rejected a conflicting change.')+' '+tr(error.message);
+ return tr(error.message);
+}
 async function hubAction(label, fn){
- hubFeedback(label);try{const message=await fn();hubFeedback(message);}catch(e){hubFeedback([tr(label),tr(e.message)].filter(Boolean).join(' · '));await refreshHub();}
+ hubFeedback(label);try{const message=await fn();hubFeedback(message);}catch(e){hubFeedback([tr(label),hubError(e)].filter(Boolean).join(' · '));await refreshHub();}
 }
 const hospitalityOptions={Invitations:'Allow resident invitations',Communal:'Allow communal building visits',Collect:'Allow collecting unowned resources',Gifts:'Allow consensual gifts',Maintenance:'Allow communal maintenance'};
 async function hubRead(action,fields={},limit=6000){
@@ -30,6 +51,17 @@ function hubHome(){
  if(f){const link=node('a','Familiar home');link.href='/?id='+encodeURIComponent(f.ID)+'&home=1';line.append(document.createTextNode(' '),link);}
  const box=$('hub-temporary-home');box.disabled=!hubHomes?.includes(hubLocal?.Host.ID);
  if(box.disabled)box.checked=false;
+ if(f&&hubPersonalID!==f.ID){
+  hubPersonalID=f.ID;
+  const ticket=++hubPersonalTicket;
+  $('hub-personal-save').disabled=$('hub-shutdown-save').disabled=true;
+  hubRead('global-familiar-settings',{ID:f.ID}).then(value=>{
+   if(ticket!==hubPersonalTicket||$('hub-familiar').value!==f.ID)return;
+   $('hub-personal').checked=value.Automatic;
+   $('hub-shutdown-default').value=value.Shutdown;
+   $('hub-personal-save').disabled=$('hub-shutdown-save').disabled=false;
+  }).catch(e=>{if(ticket===hubPersonalTicket){hubPersonalID='';hubFeedback(hubError(e));}});
+ }
 }
 const hubOperations={
  sync:'Travel sync',enroll:'Host enrollment',publish:'Publish heartbeat',poll:'Read trips',directory:'Find destinations',
@@ -90,7 +122,7 @@ function renderHubStatus(s,localStatus,hubCurrent,localCurrent){
 async function readHub(details){
  const [hub,local]=await Promise.allSettled([hubRead('global-status'),hubRead('status')]);
  const hubCurrent=hub.status==='fulfilled', localCurrent=local.status==='fulfilled';
- if(hubCurrent){hubSnapshot=hub.value;hubHomes=hubSnapshot.EnrolledHomes}
+ if(hubCurrent){hubSnapshot=hub.value;hubHomes=hubSnapshot.EnrolledHomes;hubRateUntil=(hubSnapshot.RetryAt||0)*1000;}
  if(localCurrent)hubLocal=local.value;
  const errors=[];
  if(!hubCurrent)errors.push(tr('Read local Travel Hub status')+' · '+tr(hub.reason.message));
@@ -105,16 +137,12 @@ async function readHub(details){
  }
 }
 async function refreshHub(details=true,periodic=false){
- if(hubReading){
-  if(periodic)return hubReading;
-  await hubReading;
-  return refreshHub(details);
- }
+ if(hubReading)return hubReading;
  hubReading=readHub(details);
  try{await hubReading}finally{hubReading=null}
 }
 function renderHubControls(s,localStatus){
- if(s.URL&&s.URL!==hubURL&&document.activeElement!==$('hub-url')){$('hub-url').value=s.URL;hubURL=s.URL;}
+ if(s.URL&&s.URL!==hubURL&&!hubURLDirty&&document.activeElement!==$('hub-url')){$('hub-url').value=s.URL;hubURL=s.URL;}
  if(!hubSettingsDirty){$('hub-accept').checked=s.Accepting;$('hub-auto').checked=s.Automatic;}
  const selected=$('hub-familiar').value;
  $('hub-familiar').replaceChildren();
@@ -188,10 +216,11 @@ wire('hub-test',async()=>{
 });
 wire('hub-enroll',async()=>{
  const secret=$('hub-key').value.trim();
- try{await hubSend('global-enroll',{Target:$('hub-url').value,Text:secret});await refreshHub()}
+ try{await hubSend('global-enroll',{Target:$('hub-url').value,Text:secret});hubURLDirty=false;await refreshHub()}
  finally{$('hub-key').value=''}
 });
 wire('hub-sync',()=>hubAction('Refreshing Travel Hub…',async()=>{await hubSend('global-sync');await refreshHub();return 'Travel Hub status refreshed.';}));
+$('hub-url').addEventListener('input',()=>{hubURLDirty=true;});
 for(const id of ['hub-accept','hub-auto'])$(id).onchange=()=>{hubSettingsDirty=true;};
 $('hub-familiar').onchange=hubHome;
 wire('hub-hospitality-save',()=>hubAction('Saving hospitality…',async()=>{const cfg={};for(const field of Object.keys(hospitalityOptions))cfg[field]=$('hospitality-'+field).checked;await hubSend('global-hospitality',{Text:JSON.stringify(cfg)});return 'Visitor hospitality saved.';}));
@@ -200,7 +229,7 @@ wire('hub-save',()=>hubAction('Saving travel settings…',async()=>{
  await hubSend('global-settings',{Value:'both',Reserve:accepting,Text:String(automatic)});
  if($('hub-accept').checked===accepting&&$('hub-auto').checked===automatic)hubSettingsDirty=false;await refreshHub();
  try{await hubSend('global-sync');return 'Travel settings saved and published.';}
- catch(e){return tr('Travel settings saved locally.')+' '+tr(e.message);}
+ catch(e){return tr('Travel settings saved locally.')+' '+hubError(e);}
  finally{await refreshHub();}
 }));
 wire('hub-personal-save',async()=>{
@@ -228,6 +257,7 @@ wire('hub-depart',async()=>{
 });
 const hubPanel=$('global-hub');
 function refreshOpenHub(){
+ if(!hubPanel.getClientRects().length)return;
  const active=document.activeElement;
  const editing=hubPanel.contains(active)&&active.matches('input, select, textarea, button');
  refreshHub(!editing,true).catch(e=>hubFeedback(e.message));
@@ -238,5 +268,5 @@ function refreshOpenHub(){
 }
 hubPanel.addEventListener('toggle',()=>{if(hubPanel.open)refreshOpenHub()});
 if(guestFocus){$('global-hub').open=true;refreshHub().then(()=>$('visitor-'+guestFocus)?.scrollIntoView()).catch(e=>hubFeedback(e.message));}
-document.addEventListener('visibilitychange',()=>{if(hubPanel.open&&!document.hidden)refreshOpenHub()});
-setInterval(()=>{if(hubPanel.open&&!document.hidden)refreshOpenHub()},7000);
+document.addEventListener('visibilitychange',()=>{if(hubPanel.open&&hubPanel.getClientRects().length&&!document.hidden)refreshOpenHub()});
+setInterval(()=>{if(hubPanel.open&&hubPanel.getClientRects().length&&!document.hidden)refreshOpenHub()},7000);

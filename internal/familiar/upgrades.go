@@ -33,7 +33,7 @@ func snapshot(h *Host, d *Durable) UpgradeSnapshot {
 func (h *Host) upgradeCheckpoint(expected string) (UpgradeSnapshot, error) {
 	h.stopMu.Lock()
 	defer h.stopMu.Unlock()
-	if h.stopRequested {
+	if h.stopRequested.Load() {
 		return UpgradeSnapshot{}, errors.New("the runtime is shutting down")
 	}
 	h.updateMu.Lock()

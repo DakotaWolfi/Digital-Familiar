@@ -800,7 +800,14 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 	case "evacuate":
 		return h.evacuate(ctx, c.Value, c.Jobs)
 	case "resume":
-		return nil, h.DB.update(func(d *Durable) error { d.Draining = false; d.ResumeOnRestart = false; return nil })
+		return nil, h.DB.update(func(d *Durable) error {
+			if h.stopPreparing.Load() || h.stopRequested.Load() {
+				return errors.New("the runtime is shutting down")
+			}
+			d.Draining = false
+			d.ResumeOnRestart = false
+			return nil
+		})
 	case "recover":
 		h.Recover(ctx)
 		return h.Summary(), nil
