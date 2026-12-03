@@ -2,6 +2,7 @@ package familiar
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -127,6 +128,21 @@ func TestMakingFriendsReproducesFourResidentShortage(t *testing.T) {
 		}
 	})
 	var progress, roof, finished, expanded, replenished bool
+	checkpoint := make(map[string]Toy, len(storedIDs))
+	loans := map[string]Work{}
+	stateForPhase := map[string]string{"approach": "reserved", "inspection": "inspecting", "transport": "carried"}
+	checkPossession := func(got, want Toy) {
+		t.Helper()
+		if got.ID != want.ID || got.Owner != want.Owner || got.Kind != want.Kind || !got.Favourite {
+			t.Fatalf("stored possession %s lost its identity, owner, kind or favourite flag: %+v", want.ID, got)
+		}
+	}
+	checkStoredLocation := func(got, want Toy) {
+		t.Helper()
+		if got.House != want.House || got.State != "stored" || got.Actor != "" {
+			t.Fatalf("possession %s did not return to storage in %s: %+v", want.ID, want.House, got)
+		}
+	}
 	hw := h.Probe.get()
 	require(t, h.DB.update(func(d *Durable) error {
 		for range 1100 {
@@ -146,10 +162,26 @@ func TestMakingFriendsReproducesFourResidentShortage(t *testing.T) {
 			}
 		}
 		for key, want := range storedIDs {
-			if got := d.Objects[key]; got.Owner != want.Owner || got.House != want.House || got.Kind != want.Kind {
-				t.Errorf("stored possession changed: %s", key)
+			got := d.Objects[key]
+			checkPossession(got, want)
+			checkpoint[key] = copyState(got)
+			if got.Actor == "" {
+				checkStoredLocation(got, want)
+				continue
 			}
+			// A favourite component can be undergoing room organisation at
+			// the same tick construction and maintenance reach their goals.
+			w := d.Work[got.Actor]
+			if !loanedFrom(d, got, want.House) || w.Kind != "organise" || w.Project != want.House ||
+				d.Residents[got.Actor].ID != got.Actor || got.House != "" || stateForPhase[w.Phase] == "" || got.State != stateForPhase[w.Phase] {
+				t.Fatalf("possession %s left storage without a valid return job: item=%+v work=%+v", key, got, w)
+			}
+			loans[got.Actor] = w
 		}
+		// Freeze the checkpoint against live ticks before closing the host.
+		cfg := worldSettings(d)
+		cfg.Paused = true
+		d.WorldSettings = &cfg
 		return nil
 	}))
 	if !progress || !roof || !finished || !expanded || !replenished {
@@ -164,13 +196,45 @@ func TestMakingFriendsReproducesFourResidentShortage(t *testing.T) {
 		if len(d.Residents) != 4 || len(d.Projects) != 6 || d.Projects[unfinished.ID].Finished == 0 || condition(d.Projects[homes[0].ID]).Parts["roof"] != 100 || d.Global.Visits[trip].Epoch != 4 {
 			t.Error("restart lost a resident, structure, repair or visitor custody")
 		}
-		for key, want := range storedIDs {
-			if got := d.Objects[key]; got.Owner != want.Owner || got.House != want.House {
-				t.Errorf("restart lost stored possession %s", key)
+		for key, want := range checkpoint {
+			if got := d.Objects[key]; !reflect.DeepEqual(got, want) {
+				t.Fatalf("restart changed possession %s: got %+v, want %+v", key, got, want)
+			}
+		}
+		for actor, want := range loans {
+			if got := d.Work[actor]; got != want {
+				t.Fatalf("restart changed the return job for %s: got %+v, want %+v", want.Object, got, want)
 			}
 		}
 	})
-	t.Log("43 stored possessions and six structures retained; the fourth home, roof repair, both communal upgrades, and a visitor collection completed.")
+	require(t, store.update(func(d *Durable) error {
+		// Resume only the saved jobs, so no new activity can borrow the
+		// items again before we check their original storage locations.
+		for actor, loan := range loans {
+			f := d.Residents[actor]
+			l := f.life()
+			for range 24 {
+				w, active := d.Work[actor]
+				if !active {
+					break
+				}
+				clock.Add(3)
+				applyTask(d, &f, &l, w, h.ID)
+			}
+			if _, active := d.Work[actor]; active {
+				t.Fatalf("saved organisation job did not finish for %s", loan.Object)
+			}
+			f.setLife(l)
+			d.Residents[actor] = f
+		}
+		for key, want := range storedIDs {
+			got := d.Objects[key]
+			checkPossession(got, want)
+			checkStoredLocation(got, want)
+		}
+		return nil
+	}))
+	t.Logf("43 stored possessions and six structures retained; construction, roof repair, both upgrades and visitor collection completed; %d saved organisation jobs resumed.", len(loans))
 }
 
 func TestProjectSupplyAtFullyProtectedLooseCapacity(t *testing.T) {

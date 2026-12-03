@@ -153,16 +153,27 @@ def exercise_dashboard_connections(page, host, proxy):
     address.focus()
     expect(portal_status).to_contain_text("Travel Hub connection confirmed", timeout=10000)
     expect(heartbeat).to_contain_text("Last published heartbeat")
-    assert host.api("global-status")["LastSync"]
+    before_outage = host.api("global-status")
+    assert before_outage["LastSync"] and before_outage["Admission"]["PublishedAt"]
 
-    heartbeat_before = heartbeat.inner_text()
     proxy.offline = True
     try:
         expect_error(lambda: sync(host), "Travel Hub HTTPS connection failed")
+        # A background publish can finish after the initial dashboard read.
+        # Once the failed sync owns and releases the client, the last published
+        # heartbeat is authoritative for the duration of this outage.
+        admission = host.api("global-status")["Admission"]
+        published = admission["PublishedAt"]
+        assert published >= before_outage["Admission"]["PublishedAt"]
+        published_text = page.evaluate("seconds => new Date(seconds * 1000).toLocaleString()", published)
         expect(portal_status).to_contain_text("Showing last known trip status", timeout=10000)
         expect(local_status).to_be_hidden()
-        expect(heartbeat).to_have_text(heartbeat_before)
+        expect(heartbeat).to_contain_text("Last published heartbeat " + published_text)
+        expect(heartbeat).to_contain_text(
+            "Heartbeat accepted visitors" if admission["Accepting"] else "Heartbeat did not accept arrivals")
+        expect(heartbeat).to_contain_text(f'{admission["Free"]} slots reported at heartbeat')
         expect(portal_status).to_contain_text("Next automatic sync", timeout=10000)
+        assert host.api("global-status")["Admission"] == admission
     finally:
         proxy.offline = False
     expect(portal_status).to_contain_text("Travel Hub connection confirmed", timeout=23000)
