@@ -358,7 +358,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			return nil, errors.New("choose the resident who will own the fragment")
 		}
 		t = storageOwner(p, t, c.ID)
-		if !canStore(d, p.ID, t) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+		if !canStore(d, p.ID, t) {
 			return nil, errors.New("object unavailable or house storage is full")
 		}
 		t.X, t.Y, t.Touched = p.X, p.Y, now()
@@ -447,7 +447,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 				if target.ID == p.ID || !houseAccess(target, p.Owner) || !houseAccess(target, o.Owner) && o.Owner != "" {
 					return nil, errors.New("choose a compatible destination house")
 				}
-				if !canStore(d, target.ID, o) || o.Kind == "pixel" && !housePixelRoom(d, target.ID) {
+				if !canStore(d, target.ID, o) {
 					return nil, errors.New("destination house storage is full")
 				}
 				o = storedAt(o, target.ID)

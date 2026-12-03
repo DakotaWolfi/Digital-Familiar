@@ -110,7 +110,9 @@ func looseRoom(d *Durable, kind, ignore string) bool { return looseCapacity(d, k
 func canCreateObject(d *Durable, kind string) bool {
 	return looseRoom(d, kind, "")
 }
-func storedRoom(d *Durable, p string) bool { return canStore(d, p, Toy{State: "stored"}) }
+func storedRoom(d *Durable, p, kind string) bool {
+	return canStore(d, p, Toy{Kind: kind, State: "stored"})
+}
 
 func lastTouched(t Toy) int64 { return max(t.Created, t.Discovered, t.Touched, t.Moved) }
 func protectedObject(d *Durable, t Toy) bool {
@@ -192,7 +194,7 @@ func cleanupObjects(d *Durable, c Command) (CleanupPreview, error) {
 		t := d.Objects[id]
 		if c.Name == "store" {
 			p, ok := nearbyHouse(d, t)
-			if !ok || !canStore(d, p.ID, storageOwner(p, t, "")) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+			if !ok || !canStore(d, p.ID, storageOwner(p, t, "")) {
 				continue
 			}
 			t = storageOwner(p, t, "")

@@ -287,7 +287,7 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	chooseActivity(f, l, "happy", "collect the coloured fragment", "I found an interesting pattern.", 7)
 	sayEvent(f, l, "That colour would look nice in my house.", "Diese Farbe würde gut in mein Haus passen.", true)
 	p, ok := nearbyHouse(d, Toy{Owner: f.ID, X: t.X, Y: t.Y})
-	if cfg.Stored > 0 && ok && storedRoom(d, p.ID) && housePixelRoom(d, p.ID) {
+	if cfg.Stored > 0 && ok && storedRoom(d, p.ID, "pixel") {
 		if beginWork(d, f, l, t, p.ID, "tidy") == nil {
 			d.PixelStatus.Reason = "Carrying the fragment home."
 		}
@@ -295,8 +295,8 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 }
 func housePixelRoom(d *Durable, pid string) bool {
 	count := 0
-	for _, t := range d.Objects {
-		if t.House == pid && t.Kind == "pixel" {
+	for _, t := range houseItems(d, pid, "") {
+		if t.Kind == "pixel" {
 			count++
 		}
 	}

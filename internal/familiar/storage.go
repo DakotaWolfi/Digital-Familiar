@@ -21,9 +21,65 @@ type ContainerSpace struct {
 	Items, Stored, Capacity int
 }
 
+type StoragePool struct {
+	Used, Capacity, Available, Overflow int
+}
+
+var storageKinds = []string{"materials", "electronics", "food", "artwork", "treasures", "toys"}
+
+func storageKind(t Toy) string {
+	switch {
+	case t.Kind == "crystal" || t.Kind == "rare collectible":
+		return "treasures"
+	case t.PixelSize > 0 || t.Kind == "pixel" || t.Kind == "painting":
+		return "artwork"
+	}
+	kind := objectCategory(t.Kind)
+	if contains(storageKinds, kind) {
+		return kind
+	}
+	return "general"
+}
+
+// Category budgets partition the building's base slots. Furniture only adds
+// flexible slots and consumes independent room footprint.
+func storagePools(kind string, base, total int, items []Toy) map[string]StoragePool {
+	weights := [6]int{24, 12, 10, 12, 8, 10}
+	switch kind {
+	case "community warehouse":
+		weights = [6]int{44, 18, 8, 5, 5, 5}
+	case "workbench", "community workshop":
+		weights = [6]int{30, 30, 5, 10, 5, 5}
+	case "community gallery":
+		weights = [6]int{15, 5, 5, 50, 5, 5}
+	case "community cafe":
+		weights = [6]int{18, 8, 35, 8, 5, 8}
+	}
+	counts := map[string]int{}
+	for _, t := range items {
+		if t.State != "installed" {
+			counts[storageKind(t)]++
+		}
+	}
+	pools := make(map[string]StoragePool, len(storageKinds)+1)
+	flex := StoragePool{Used: counts["general"], Capacity: total}
+	for i, k := range storageKinds {
+		limit := base * weights[i] / 100
+		used := min(counts[k], limit)
+		overflow := counts[k] - used
+		pools[k] = StoragePool{Used: used, Capacity: limit, Available: limit - used, Overflow: overflow}
+		flex.Used += overflow
+		flex.Capacity -= limit
+	}
+	flex.Available = max(0, flex.Capacity-flex.Used)
+	pools["general"] = flex
+	return pools
+}
+
 type HouseSpace struct {
 	Stored, Storage, Furniture, Footprint, RoomSpace int
 	RoomUsed, RoomLimits                             map[string]int
+	Categories                                       map[string]StoragePool
 }
 
 type FurnitureInfo struct {
@@ -223,7 +279,8 @@ func footprint(t Toy) int { return max(1, furnitureInfo[t.Kind].Footprint) }
 
 func houseSpace(d *Durable, p Project, exclude string) HouseSpace {
 	level := condition(p).Level
-	s := HouseSpace{Storage: houseSettings(p).Storage, RoomSpace: 8 + 3*(level-1), RoomUsed: map[string]int{}, RoomLimits: map[string]int{}}
+	base := houseSettings(p).Storage
+	s := HouseSpace{Storage: base, RoomSpace: 8 + 3*(level-1), RoomUsed: map[string]int{}, RoomLimits: map[string]int{}}
 	for _, room := range interiorRooms {
 		s.RoomLimits[room] = 3 + level
 	}
@@ -242,6 +299,7 @@ func houseSpace(d *Durable, p Project, exclude string) HouseSpace {
 		s.RoomUsed[placementFor(t).Room] += footprint(t)
 		s.Storage += furnishedStorage(t)
 	}
+	s.Categories = storagePools(p.Kind, base, s.Storage, items)
 	return s
 }
 
@@ -278,15 +336,18 @@ func canStore(d *Durable, pid string, incoming Toy) bool {
 	if existing.ID != "" && (existing.House == pid && existing.State == "stored" || loanedFrom(d, existing, pid)) {
 		return true // Repositioning or returning an item keeps its reserved slot.
 	}
+	var pools map[string]StoragePool
 	if pid == "" {
-		return storageSlots(houseItems(d, "", incoming.ID)) < clutter(d).Stored
+		limit := clutter(d).Stored
+		pools = storagePools("", limit, limit, houseItems(d, "", incoming.ID))
+	} else {
+		p := d.Projects[pid]
+		if !isHouse(p) || incoming.Kind == "pixel" && !housePixelRoom(d, pid) {
+			return false
+		}
+		pools = houseSpace(d, p, incoming.ID).Categories
 	}
-	p := d.Projects[pid]
-	if !isHouse(p) {
-		return false
-	}
-	space := houseSpace(d, p, incoming.ID)
-	return space.Stored < space.Storage
+	return pools[storageKind(incoming)].Available > 0 || pools["general"].Available > 0
 }
 
 func canInstall(d *Durable, p Project, t Toy, room string) error {
@@ -427,7 +488,7 @@ func storageDestination(d *Durable, t Toy, actor string) (Project, bool) {
 	var best Project
 	bestScore := 3000
 	for _, p := range d.Projects {
-		if !houseAccess(p, actor) || p.Hidden || p.Locked || (t.Kind == "pixel" && !housePixelRoom(d, p.ID)) {
+		if !houseAccess(p, actor) || p.Hidden || p.Locked {
 			continue
 		}
 		if communal(p) && t.Owner == "" && actor == "" {

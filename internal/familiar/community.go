@@ -238,7 +238,7 @@ func planCommunityDonation(d *Durable, f *Familiar, l *Life) bool {
 	var candidate Toy
 	loose := 0
 	for _, t := range d.Objects {
-		if t.Owner != "" || t.State != "available" || objectCategory(t.Kind) != "materials" || protectedObject(d, t) || !eligibleHomeMaterial(d, t, f.ID) {
+		if t.Owner != "" || t.State != "available" || objectCategory(t.Kind) != "materials" || protectedObject(d, t) || residentReserve(d, t) || !eligibleHomeMaterial(d, t, f.ID) {
 			continue
 		}
 		loose++

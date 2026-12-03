@@ -153,7 +153,7 @@ func respondGift(d *Durable, c Command) error {
 	if inside := d.Projects[d.HouseOccupants[g.ID]]; houseAccess(inside, g.ID) {
 		p, ok = inside, true
 	}
-	if ok && houseAccess(p, g.ID) && canStore(d, p.ID, storageOwner(p, t, g.ID)) && (t.Kind != "pixel" || housePixelRoom(d, p.ID)) {
+	if ok && houseAccess(p, g.ID) && canStore(d, p.ID, storageOwner(p, t, g.ID)) {
 		t.State, t.House, t.X, t.Y, t.Display = "stored", p.ID, p.X, p.Y, p.Display
 		logHouse(d, p.ID, g.ID, "received gift", t.Name)
 	}

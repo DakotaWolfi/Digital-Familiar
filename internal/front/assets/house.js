@@ -345,6 +345,7 @@ async function loadHouse(fill=false){
  chooseOptions($('house-plan'),(h.Plans||[]).map(p=>[p.Name,(p.Name.startsWith('upgrade/')?tr('Upgrade furniture')+' · '+tr(itemsInside().find(t=>t.ID===p.Name.slice(8))?.Name||p.Name):tr(p.Name.startsWith('object/')?itemsInside().find(t=>t.ID===p.Name.slice(7))?.Name||p.Name:p.Name))+' · '+Object.entries(p.Materials).map(([k,n])=>n+' × '+tr(k)).join(', ')]));
  $('house-usage').textContent=h.Space.Stored+'/'+h.Space.Storage;
  $('inventory-capacity').textContent=tr('Storage slots')+' '+h.Space.Stored+' / '+h.Space.Storage+' · '+tr('Furniture space')+' '+h.Space.Footprint+' / '+h.Space.RoomSpace+(h.Space.Stored>h.Space.Storage?' · '+tr('Over capacity'):'');
+ $('storage-pools').replaceChildren(...storagePoolRows(h.Space.Categories).flatMap(([label,value])=>[node('dt',label),node('dd',value)]));
  const view={Recipes:h.Recipes,Objects:h.Depot,Projects:h.DestinationHouses};
  currentWorld=view;
  houseRecipes=h.Recipes||{};

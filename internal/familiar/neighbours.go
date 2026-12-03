@@ -131,7 +131,7 @@ func storeVisitItem(d *Durable, c Command, p Project) error {
 		t.Owner, t.Shared = c.ID, false
 	}
 	t = storedAt(t, p.ID)
-	if !canStore(d, p.ID, t) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+	if !canStore(d, p.ID, t) {
 		return errors.New("house storage is full")
 	}
 	t.Touched = now()

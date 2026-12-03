@@ -35,9 +35,20 @@ function renderHelpers(field,choices,invited,project){
 function selectedHelpers(field){
  return [...field.querySelectorAll('input:checked:not(:disabled)')].map(input=>input.value);
 }
+const storagePoolLabels={materials:'Building materials',electronics:'Electronics',food:'Food',artwork:'Artwork and fragments',treasures:'Treasures',toys:'Toys',general:'Flexible storage'};
+function storagePoolRows(pools){
+ return Object.entries(storagePoolLabels).flatMap(([kind,label])=>{
+  const pool=pools?.[kind];
+  if(!pool)return [];
+  const space=pool.Used+' / '+pool.Capacity+' · '+tr('Available slots')+' '+pool.Available;
+  const details=(pool.Overflow?' · '+tr('In flexible storage')+' '+pool.Overflow:'')+(pool.Used>pool.Capacity?' · '+tr('Over capacity'):'');
+  return [[label,space+details]];
+ });
+}
 function renderWorldAccounting(a){
  if(!a)return;
  const rows=[['Loose slots',a.Loose+' / '+a.LooseLimit],['Visible loose objects',a.Visible],['World objects',a.Total],['Stored or installed',a.Stored],['Storage slots',a.StoredSlots+' / '+a.StoredLimit],['Installed furniture',a.Furniture],['Unassigned storage slots',a.DepotStored+' / '+a.DepotLimit],['Buried',a.Buried+' / '+a.BuriedLimit],['Structures',a.Structures+' / '+a.StructureLimit],['Carried',a.Carried],['Reserved',a.Reserved],['Staged for projects',a.Staged],['Project supply slots',a.ProjectSupplySlots],['Hidden',a.Hidden],['Owned',a.Owned],['Unowned',a.Unowned],['Portable inventory',a.PersonalInventory],['Visitor cargo',a.VisitorCargo],['Pending custody transfers',a.Escrow],['Orphaned references',a.Orphaned]];
+ rows.push(...storagePoolRows(a.StorageCategories));
  for(const [kind,max] of Object.entries(a.CategoryLimits||{}))rows.push([tr('Loose slots')+' · '+tr(kind),(a.LooseByCategory?.[kind]||0)+' / '+max]);
  for(const [section,counts] of [['By location',a.ByLocation],['By type',a.ByKind],['By owner',a.ByOwner]]){
   const value=Object.entries(counts||{}).sort(([a],[b])=>a.localeCompare(b)).map(([key,n])=>(section==='By owner'?petName(key):tr(key))+' '+n).join(' · ');

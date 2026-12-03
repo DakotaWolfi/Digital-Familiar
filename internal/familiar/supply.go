@@ -10,6 +10,7 @@ type ObjectAccounting struct {
 	Owned, Unowned, PersonalInventory, VisitorCargo, Escrow, Orphaned, ProjectSupplySlots                           int
 	Reserves                                                                                                        map[string]materialReserve
 	ByLocation, ByKind, ByOwner, LooseByCategory, CategoryLimits                                                    map[string]int
+	StorageCategories                                                                                               map[string]StoragePool
 	OrphanIDs                                                                                                       []string
 }
 
@@ -21,7 +22,9 @@ func objectAccounting(d *Durable) ObjectAccounting {
 		ByLocation: map[string]int{}, ByKind: map[string]int{}, ByOwner: map[string]int{}, CategoryLimits: map[string]int{},
 	}
 	v.Reserves = householdReserve(d)
-	v.DepotStored = storageSlots(houseItems(d, "", ""))
+	depot := houseItems(d, "", "")
+	v.DepotStored = storageSlots(depot)
+	v.StorageCategories = storagePools("", v.DepotLimit, v.DepotLimit, depot)
 	v.StoredSlots, v.StoredLimit = v.DepotStored, v.DepotLimit
 	for _, p := range d.Projects {
 		if isHouse(p) {
@@ -29,6 +32,14 @@ func objectAccounting(d *Durable) ObjectAccounting {
 			v.StoredSlots += space.Stored
 			v.StoredLimit += space.Storage
 			v.Furniture += space.Furniture
+			for k, pool := range space.Categories {
+				all := v.StorageCategories[k]
+				all.Used += pool.Used
+				all.Capacity += pool.Capacity
+				all.Available += pool.Available
+				all.Overflow += pool.Overflow
+				v.StorageCategories[k] = all
+			}
 		}
 	}
 	v.Loose, v.LooseByCategory = looseUsage(d, "")
@@ -203,7 +214,7 @@ func constructionStatus(d *Durable, p Project) ConstructionStatus {
 		v.Blocked = "Carrying is disabled"
 	case len(v.Missing) > 0:
 		v.Blocked = supplyBlock(d, v.Missing)
-	case r.Workshop && p.Stage+1 == len(r.Stages) && len(wantedMaterials(p, r)) == 0 && !storedRoom(d, p.Workshop):
+	case r.Workshop && p.Stage+1 == len(r.Stages) && len(wantedMaterials(p, r)) == 0 && !storedRoom(d, p.Workshop, p.Kind):
 		if err := looseCapacity(d, p.Kind, ""); err != nil {
 			v.Blocked = err.Error()
 		}
