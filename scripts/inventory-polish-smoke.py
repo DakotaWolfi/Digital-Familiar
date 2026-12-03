@@ -94,7 +94,13 @@ def run(args):
         inventory = desktop.locator("section[aria-labelledby=inventory-title]")
         cards = desktop.locator("#inventory-results .inventory-card")
         crystals = cards.filter(has_text="Crystal")
-        expect(desktop.locator("#inventory-capacity")).to_contain_text("Storage slots")
+        capacity = desktop.locator("#inventory-capacity")
+        if args.baseline:
+            expect(capacity).to_contain_text("Storage slots")
+        else:
+            space = host.api("world", Value="house", Other=home)["Space"]
+            expect(capacity).to_contain_text(f"Building storage {space['Stored']} / {space['Storage']}")
+            expect(capacity).to_contain_text(f"Furniture space {space['Footprint']} / {space['RoomSpace']}")
         expect(crystals).to_have_count(3 if args.baseline else 2)
         if args.output:
             inventory.screenshot(path=args.output / ("inventory-before.png" if args.baseline else "inventory-after.png"), scale="css")
