@@ -301,6 +301,9 @@ func houseSpace(d *Durable, p Project, exclude string) HouseSpace {
 		s.Storage += furnishedStorage(t)
 	}
 	booked := mosaicReservations(d, p.ID, exclude)
+	if paintReservations(d, p.ID) {
+		booked = append(booked, Toy{Kind: "painting", State: "stored"})
+	}
 	s.Reserved = len(booked)
 	s.Categories = storagePools(p.Kind, base, s.Storage, append(items, booked...))
 	return s

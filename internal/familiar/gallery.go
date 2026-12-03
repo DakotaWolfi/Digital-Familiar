@@ -31,6 +31,9 @@ func artworkRoom(d *Durable, p Project) bool {
 	if d.MosaicDrafts[p.ID].Name != "" {
 		booked = 1
 	}
+	if paintReservations(d, p.ID) {
+		booked++
+	}
 	return len(houseArt(d, p.ID))+booked < displayLimit(p)
 }
 

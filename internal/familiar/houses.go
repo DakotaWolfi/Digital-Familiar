@@ -28,6 +28,8 @@ type HouseView struct {
 	Artwork                []Artwork
 	Mosaic                 *MosaicDraft `json:",omitempty"`
 	DisplaySlots           int
+	Pigments               Pigment
+	PaintingPending        bool
 	Furniture              map[string]FurnitureInfo
 	Benefits, NextBenefits HomeBenefits
 	NextMaterials          map[string]int `json:",omitempty"`
@@ -190,6 +192,7 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 		}
 		v.Space, v.Artwork, v.Furniture = houseSpace(d, p, ""), houseArt(d, p.ID), furnitureInfo
 		v.DisplaySlots = displayLimit(p)
+		v.Pigments, v.PaintingPending = d.Pigments, paintReservations(d, pid)
 		if draft, ok := d.MosaicDrafts[p.ID]; ok {
 			v.Mosaic = &draft
 		}
@@ -296,7 +299,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		return nil, changeMaterialStack(d, p, t.ID, c)
 	case "house-mosaic-cancel":
 		return nil, cancelMosaicCommand(d, p, c)
-	case "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble":
+	case "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble", "house-art-put-away", "house-art-display":
 		return artworkCommand(d, p, c)
 	case "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item":
 		return interiorItem(d, p, t, c)
@@ -427,7 +430,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			}
 		}
 	case "house-remove":
-		if len(houseArt(d, p.ID)) > 0 || d.MosaicDrafts[p.ID].Name != "" {
+		if len(houseArt(d, p.ID)) > 0 || d.MosaicDrafts[p.ID].Name != "" || paintReservations(d, p.ID) {
 			return nil, errors.New("disassemble the artwork before removing this house")
 		}
 		if p.Improvement != nil || p.Deferred != nil {

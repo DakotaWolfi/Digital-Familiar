@@ -130,6 +130,7 @@ type Durable struct {
 	Wear            *WearSettings              `json:",omitempty"`
 	WearTime        int64                      `json:",omitempty"`
 	HouseExits      map[string]ExteriorExit    `json:",omitempty"`
+	Pigments        Pigment                    `json:",omitzero"`
 	MosaicDrafts    map[string]MosaicDraft     `json:",omitempty"`
 	Artworks        map[string]Artwork         `json:",omitempty"`
 	PixelStatus     PixelStatus                `json:",omitempty,omitzero"`

@@ -196,7 +196,9 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 	}
 	p, has := d.Projects[w.Project]
-	if w.Project != "" && (!has || !((w.Kind == "tidy" || w.Kind == "organise" || w.Kind == "artwork") && houseAccess(p, f.ID) || w.Kind == mosaicDelivery && mosaicWorkAllowed(d, p, t) || w.Kind == "donate" && communal(p) && isHouse(p) && !p.Hidden || canWork(d, f.ID, p))) {
+	publicArtWork := w.Kind == mosaicDelivery && mosaicWorkAllowed(d, p, t) ||
+		(w.Kind == paintingDelivery || w.Kind == pigmentDelivery) && gallery(p)
+	if w.Project != "" && (!has || !((w.Kind == "tidy" || w.Kind == "organise" || w.Kind == "artwork") && houseAccess(p, f.ID) || publicArtWork || w.Kind == "donate" && communal(p) && isHouse(p) && !p.Hidden || canWork(d, f.ID, p))) {
 		interruptWork(d, f.ID)
 		return
 	}
@@ -243,6 +245,14 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 		if w.Kind == mosaicDelivery {
 			deliverMosaicTile(d, p, f, l, t)
+			return
+		}
+		if w.Kind == paintingDelivery {
+			deliverGalleryPainting(d, p, f, l, t)
+			return
+		}
+		if w.Kind == pigmentDelivery {
+			deliverGalleryPigment(d, p, f, l, t)
 			return
 		}
 		if w.Kind == "donate" {
@@ -565,7 +575,7 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if socialInitiative(d, f, l, host) {
 		return true
 	}
-	if planGalleryMosaic(d, f, l, host) || startPixelWork(d, f, l) {
+	if planGalleryMosaic(d, f, l, host) || planGalleryPainting(d, f, l, host) || startPixelWork(d, f, l) {
 		return true
 	}
 	if startTidy(d, f, l, host) {
