@@ -747,7 +747,7 @@ func editWorld(d *Durable, host string, c Command) (any, error) {
 	}
 	var t Toy
 	if c.Value == "place" {
-		if materials[c.Name] == "" || c.Name == "pixel" {
+		if materials[c.Name] == "" || c.Name == "pixel" || c.Name == "painting" {
 			return nil, errors.New("choose a supported object")
 		}
 		if err := looseCapacity(d, c.Name, ""); err != nil {

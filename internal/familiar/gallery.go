@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"sort"
+	"strings"
 )
 
 const mosaicDelivery = "gallery mosaic"
@@ -60,8 +61,9 @@ func galleryTiles(d *Durable) []Toy {
 	unique := tiles[:0]
 	seen := map[string]bool{}
 	for _, t := range tiles {
-		if !seen[t.Pixels] {
-			seen[t.Pixels] = true
+		image := strings.ToLower(t.Pixels)
+		if !seen[image] {
+			seen[image] = true
 			unique = append(unique, t)
 		}
 	}

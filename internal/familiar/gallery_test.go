@@ -34,6 +34,10 @@ func TestCommunalMosaicPersistsReservationsAndCustody(t *testing.T) {
 			originals[tile.ID] = tile
 			d.Objects[tile.ID] = tile
 		}
+		duplicate := originals["tile-00"]
+		duplicate.ID = "tile-duplicate"
+		duplicate.Pixels = strings.ToUpper(duplicate.Pixels)
+		d.Objects[duplicate.ID] = duplicate
 		for _, who := range []Familiar{artist, helper} {
 			f := d.Residents[who.ID]
 			l := f.life()
@@ -51,8 +55,8 @@ func TestCommunalMosaicPersistsReservationsAndCustody(t *testing.T) {
 		if space := houseSpace(d, p, ""); space.Reserved != 12 || space.Stored != 0 {
 			t.Fatalf("destination slots were not booked: %+v", space)
 		}
-		if used, _ := looseUsage(d, ""); used != 13 {
-			t.Fatalf("draft released %d loose slots early", 13-used)
+		if used, _ := looseUsage(d, ""); used != 14 {
+			t.Fatalf("draft released %d loose slots early", 14-used)
 		}
 		return nil
 	}))
@@ -86,6 +90,9 @@ func TestCommunalMosaicPersistsReservationsAndCustody(t *testing.T) {
 		if len(d.Artworks) != 0 || !d.Objects[protected.ID].Gift || d.Objects[protected.ID].Owner != protected.Owner {
 			t.Fatal("protected gift or disassembly changed")
 		}
+		if tile := d.Objects["tile-duplicate"]; tile.House != "" || tile.ReservedFor != "" || tile.State != "available" {
+			t.Fatalf("duplicate fragment was selected: %+v", tile)
+		}
 		for id := range originals {
 			if tile := d.Objects[id]; tile.House != p.ID || tile.State != "stored" || tile.ReservedFor != "" {
 				t.Fatalf("unexpected disassembled tile: %+v", tile)
@@ -100,5 +107,24 @@ func TestMosaicShapesAvoidThinStrips(t *testing.T) {
 		if [2]int{w, h} != want {
 			t.Errorf("%d fragments gave %d by %d, want %v", n, w, h, want)
 		}
+	}
+}
+
+func TestMosaicCancellationPreservesEachLocation(t *testing.T) {
+	const house = "gallery"
+	delivered := Toy{ID: "delivered", Kind: "pixel", House: house, State: "stored", ReservedFor: house}
+	carry := Toy{ID: "carry", Kind: "pixel", Actor: "helper", State: "carried", ReservedFor: house}
+	d := Durable{Objects: map[string]Toy{delivered.ID: delivered, carry.ID: carry},
+		MosaicDrafts: map[string]MosaicDraft{house: {Tiles: []string{delivered.ID, carry.ID}}},
+		Work: map[string]Work{"helper": {Kind: mosaicDelivery, Project: house, Object: carry.ID,
+			ReturnState: "available", X: 700, Y: 700}}}
+	cancelMosaic(&d, house)
+	if len(d.Work) != 0 || len(d.MosaicDrafts) != 0 || len(d.Objects) != 2 {
+		t.Fatal("cancellation lost an item or retained a claim")
+	}
+	atHome, atSource := d.Objects[delivered.ID], d.Objects[carry.ID]
+	if atHome.House != house || atHome.State != "stored" || atHome.ReservedFor != "" ||
+		atSource.House != "" || atSource.State != "available" || atSource.ReservedFor != "" || atSource.Actor != "" {
+		t.Fatalf("unexpected cancelled tiles: %+v %+v", atHome, atSource)
 	}
 }
