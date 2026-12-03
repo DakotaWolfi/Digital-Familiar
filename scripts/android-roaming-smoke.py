@@ -11,12 +11,17 @@ android = runpy.run_path(str(Path(__file__).with_name("android-smoke.py")))
 APP, Phone, adb, until = (android[name] for name in ("APP", "Phone", "adb", "until"))
 COMPONENT = APP + "/ch.collarpet.familiar.MainActivity"
 OP = "SYSTEM_ALERT_WINDOW"
+SETTINGS = "com.android.settings"
+POSITIVE_BUTTON = "android:id/button1"
 
 
 def ui():
-    adb("shell", "uiautomator", "dump", "/sdcard/roaming-smoke.xml")
-    data = adb("shell", "cat", "/sdcard/roaming-smoke.xml")
-    return ET.fromstring(data).iter("node")
+    path = "/sdcard/roaming-smoke.xml"
+    result = adb("shell", "uiautomator", "dump", path)
+    if "dumped to" not in result:
+        raise RuntimeError(result)
+    data = adb("shell", "cat", path)
+    return list(ET.fromstring(data).iter("node"))
 
 
 def point(node):
@@ -24,12 +29,29 @@ def point(node):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
-def tap(text):
+def focused_window():
+    return next((line.strip() for line in adb("shell", "dumpsys", "window", "displays").splitlines()
+                 if "mCurrentFocus=Window{" in line), "")
+
+
+def tap_at(at):
+    adb("shell", "input", "tap", *map(str, at))
+
+
+def tap(text, resource_id=None):
     def locate():
-        return next((node for node in ui() if node.get("text") == text), None) is not None
-    until("visible action " + text, locate, 20)
-    node = next(node for node in ui() if node.get("text") == text)
-    adb("shell", "input", "tap", *map(str, point(node)))
+        nodes = ui()
+        # Material dialog buttons expose the capitalized display text to UI Automator.
+        for node in nodes:
+            if (node.get("text", "").strip().casefold() == text.casefold()
+                    and node.get("enabled") == "true"
+                    and (resource_id is None or node.get("resource-id") == resource_id)):
+                return point(node)
+        controls = [(n.get("resource-id"), n.get("text")) for n in nodes
+                    if n.get("class") == "android.widget.Button"]
+        raise RuntimeError(f"{focused_window()} visible buttons: {controls}")
+
+    tap_at(until("visible action " + text, locate, 20))
 
 
 def windows():
@@ -63,25 +85,45 @@ def open_app():
     tap("Pocket companions")
 
 
+def overlay_allowed():
+    return re.search(r"\bSYSTEM_ALERT_WINDOW:\s+allow\b", adb("shell", "appops", "get", APP, OP)) is not None
+
+
+def roaming_service():
+    return "ch.collarpet.familiar.RoamingService" in adb("shell", "dumpsys", "activity", "services", APP)
+
+
+def denied_app_opens_settings():
+    open_app()
+    tap("Open overlay settings", POSITIVE_BUTTON)
+    until("system Settings opened by Digital Familiar", lambda: SETTINGS + "/" in focused_window(), 20)
+    # API 35 opens the system list. Select the app before reading its permission.
+    tap("Digital Familiar Living")
+
+    def app_switch():
+        return next((node for node in ui() if node.get("package") == SETTINGS
+                     and node.get("class") == "android.widget.Switch"
+                     and node.get("enabled") == "true"), None)
+
+    return until("Digital Familiar overlay permission switch", app_switch, 20)
+
+
 def permit_through_settings():
-    # Android 11+ can present the global list even when the app URI is supplied.
-    adb("shell", "am", "start", "-W", "-a", "android.settings.action.MANAGE_OVERLAY_PERMISSION", "-d", "package:" + APP)
-    def row_or_switch():
-        found = None
-        for node in ui():
-            if node.get("class") == "android.widget.Switch":
-                return point(node), True, node.get("checked") == "true"
-            if node.get("text") == "Digital Familiar Living":
-                found = point(node)
-        return (found, False, False) if found else None
-    at, switch, granted = until("overlay permission settings", row_or_switch, 20)
-    if not switch:
-        adb("shell", "input", "tap", *map(str, at))
-        at, switch, granted = until("app overlay switch", lambda: (v if (v := row_or_switch()) and v[1] else None), 20)
-    if not granted:
-        adb("shell", "input", "tap", *map(str, at))
+    switch = denied_app_opens_settings()
+    assert switch.get("checked") == "false" and not overlay_allowed()
+    tap_at(point(switch))
     until("application overlay granted through Settings",
-          lambda: "allow" in adb("shell", "appops", "get", APP, OP), 15)
+          overlay_allowed, 15)
+
+
+def bounds_on_screen(width, height):
+    rect = sprite_rect()
+    if rect:
+        x1, y1, x2, y2 = rect
+        if (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height
+                and x2-x1 <= width/2 and y2-y1 <= height/2):
+            return rect
+    return None
 
 
 def run(apk, output):
@@ -89,34 +131,41 @@ def run(apk, output):
     try:
         # A newly installed app must request approval and persist no activation.
         adb("shell", "appops", "set", APP, OP, "default")
+        # Keep autonomous movement from reacting to coordinates meant for a touch gesture.
+        phone.api("world", Value="pause-world")
         ident = phone.api("create", Name="Juniper", Value="wolf")["ID"]
         phone.api("world", ID=ident, Value="desktop-place", X=760, Y=820)
-        open_app()
-        tap("Open overlay settings")
-        adb("shell", "am", "start", "-W", "-n", COMPONENT)
-        assert not windows(), "permission denial created a companion window"
+        switch = denied_app_opens_settings()
+        assert switch.get("checked") == "false" and not overlay_allowed()
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        until("dashboard focused after leaving Settings", lambda: APP + "/" in focused_window(), 15)
+        assert not windows() and not roaming_service(), "permission denial started roaming"
         permit_through_settings()
         adb("shell", "am", "start", "-W", "-n", COMPONENT)
-        assert not windows(), "consent alone started roaming"
+        assert not windows() and not roaming_service(), "consent alone started roaming"
         open_app()
-        tap("Start roaming")
-        until("one companion window", lambda: len(windows()) == 1, 25)
+        tap("Start roaming", POSITIVE_BUTTON)
+        until("one companion window and an active roaming service",
+              lambda: len(windows()) == 1 and roaming_service(), 25)
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
-        until("system launcher is focused", lambda: any("mCurrentFocus" in l and APP not in l
-              for l in adb("shell", "dumpsys", "window").splitlines()), 15)
+        until("system launcher is focused", lambda: (focus := focused_window()) and APP not in focus, 15)
         assert len(windows()) == 1, "overlay did not survive leaving the app"
         save(output, "android-roaming-home.png")
-        rect = until("bounded companion coordinates", sprite_rect, 12)
-        x1, y1, x2, y2 = rect
         width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
-        assert 0 < x2-x1 <= width/2 and 0 < y2-y1 <= height/2, rect
+        x1, y1, x2, y2 = until("bounded companion coordinates", lambda: bounds_on_screen(width, height), 12)
         x, y = (x1+x2)//2, (y1+y2)//2
         adb("shell", "input", "tap", str(x), str(y))
         until("touch pets the resident", lambda: phone.api("get", ID=ident)["Schedule"]["Activity"] in
               ("being petted", "happy", "affectionate"), 12)
-        before = phone.api("status")["Residents"][0].get("Position")
+        before = phone.api("status")["Residents"][0]["Position"]
         adb("shell", "input", "swipe", str(x), str(y), str(max(10, x-width//7)), str(max(10, y-height//7)), "500")
-        until("drag updates the existing resident", lambda: phone.api("status")["Residents"][0].get("Position") != before, 12)
+
+        def moved_up_left():
+            after = phone.api("status")["Residents"][0]["Position"]
+            return after[0] < before[0] and after[1] < before[1]
+
+        until("drag updates the existing resident", moved_up_left, 12)
 
         # Open the dashboard and tap its top control outside the small sprite surface.
         # The dialog appearing with the overlay attached verifies outside touches.
@@ -127,7 +176,8 @@ def run(apk, output):
         tap("Show companions")
         until("show returns windows", lambda: len(windows()) == 1, 20)
         adb("shell", "wm", "user-rotation", "lock", "1")
-        until("landscape overlay", lambda: len(windows()) == 1, 20)
+        until("landscape configuration", lambda: "-land-" in adb("shell", "am", "get-config"), 20)
+        until("bounded landscape overlay", lambda: len(windows()) == 1 and bounds_on_screen(height, width), 20)
         save(output, "android-roaming-landscape.png")
         adb("shell", "wm", "user-rotation", "lock", "0")
 
@@ -137,11 +187,19 @@ def run(apk, output):
         adb("shell", "wm", "dismiss-keyguard")
         until("resume after unlock", lambda: len(windows()) == 1, 20)
 
-        adb("shell", "appops", "set", APP, OP, "deny")
-        until("revocation removes windows", lambda: not windows(), 12)
+        adb("shell", "am", "force-stop", APP)
         phone.start()
-        assert phone.api("get", ID=ident)["ID"] == ident
-        assert not windows(), "process restart restored activation"
+        assert overlay_allowed() and not windows() and not roaming_service(), "process restart restored activation"
+        assert phone.api("get", ID=ident)["ID"] == ident and phone.api("status")["Host"]["ID"] == phone.id
+        open_app()
+        tap("Start roaming", POSITIVE_BUTTON)
+        until("explicit reactivation after process restart", lambda: len(windows()) == 1, 20)
+        adb("shell", "appops", "set", APP, OP, "deny")
+        until("revocation removes windows and stops the roaming service",
+              lambda: not windows() and not roaming_service(), 12)
+        phone.start()
+        assert phone.api("get", ID=ident)["ID"] == ident and phone.api("status")["Host"]["ID"] == phone.id
+        assert not overlay_allowed() and not windows() and not roaming_service(), "roaming resumed after revocation"
         print("Android API 35 verified consent, a bounded window outside the app, touch outside it, hide/show, rotation, screen-off, revocation and stable host custody.")
     finally:
         adb("shell", "wm", "user-rotation", "free")
