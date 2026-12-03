@@ -39,7 +39,7 @@ def tap_at(at):
     adb("shell", "input", "tap", *map(str, at))
 
 
-def tap(text, resource_id=None):
+def visible_action(text, resource_id=None):
     def locate():
         nodes = list(ET.fromstring(ui_hierarchy()).iter("node"))
         # Material dialog buttons expose the capitalized display text to UI Automator.
@@ -52,7 +52,11 @@ def tap(text, resource_id=None):
                     if n.get("class") == "android.widget.Button"]
         raise RuntimeError(f"{focused_window()} visible buttons: {controls}")
 
-    tap_at(until("visible action " + text, locate, 20))
+    return until("visible action " + text, locate, 20)
+
+
+def tap(text, resource_id=None):
+    tap_at(visible_action(text, resource_id))
 
 
 def windows():
@@ -105,9 +109,29 @@ def capture_failure(output):
             print(f"Could not capture {name}: {err}", flush=True)
 
 
-def open_app():
+def header_control(status="Roaming stopped", label="Pocket companions"):
+    def locate():
+        root = ET.fromstring(ui_hierarchy())
+        for web in root.iter("node"):
+            if web.get("class") != "android.webkit.WebView":
+                continue
+            for node in web.iter("node"):
+                if node is web or node.get("enabled") != "true":
+                    continue
+                names = {node.get("text", ""), node.get("content-desc", "")}
+                if any(label in name and status in name for name in names):
+                    return point(node)
+                if node.get("clickable") == "true" and label in names:
+                    if any(status in (n.get("text"),n.get("content-desc")) for n in node.iter("node")):
+                        return point(node)
+        return None
+
+    return until("in-dashboard roaming control: " + status, locate, 20)
+
+
+def open_app(status="Roaming stopped", label="Pocket companions"):
     adb("shell", "am", "start", "-W", "-n", COMPONENT)
-    tap("Pocket companions")
+    tap_at(header_control(status, label))
 
 
 def overlay_allowed():
@@ -184,6 +208,17 @@ def run(apk, output):
         phone.api("world", Value="pause-world")
         ident = phone.api("create", Name="Juniper", Value="wolf")["ID"]
         phone.api("world", ID=ident, Value="desktop-place", X=760, Y=820)
+        phone.api("interface-theme", Value="dark")
+        phone.api("interface-language", Value="de")
+        open_app("Freilauf beendet", "Begleiter unterwegs")
+        visible_action("Einblendungseinstellungen öffnen", POSITIVE_BUTTON)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        header_control("Freilauf beendet", "Begleiter unterwegs")
+        save(output, "android-roaming-header-dark.png")
+        phone.api("interface-language", Value="en")
+        phone.api("interface-theme", Value="light")
+        header_control()
+        save(output, "android-roaming-header-light.png")
         denied_app_opens_settings()
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         adb("shell", "am", "start", "-W", "-n", COMPONENT)
@@ -196,6 +231,7 @@ def run(apk, output):
         tap("Start roaming", POSITIVE_BUTTON)
         until("one companion window and an active roaming service",
               lambda: len(windows()) == 1 and roaming_service(), 25)
+        header_control("Roaming active")
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
         until("system launcher is focused", lambda: (focus := focused_window()) and APP not in focus, 15)
         assert len(windows()) == 1, "overlay did not survive leaving the app"
@@ -217,15 +253,17 @@ def run(apk, output):
 
         # Open the dashboard and tap its top control outside the small sprite surface.
         # The dialog appearing with the overlay attached verifies outside touches.
-        open_app()
+        open_app("Roaming active")
         tap("Hide companions")
         until("hide removes windows", lambda: not windows(), 10)
-        open_app()
+        open_app("Roaming hidden")
         tap("Show companions")
         until("show returns windows", lambda: len(windows()) == 1, 20)
+        header_control("Roaming active")
         adb("shell", "wm", "user-rotation", "lock", "1")
         until("landscape configuration", lambda: "-land-" in adb("shell", "am", "get-config"), 20)
         until("bounded landscape overlay", lambda: len(windows()) == 1 and bounds_on_screen(height, width), 20)
+        header_control("Roaming active")
         save(output, "android-roaming-landscape.png")
         adb("shell", "wm", "user-rotation", "lock", "0")
 
@@ -249,7 +287,8 @@ def run(apk, output):
         phone.start()
         assert phone.api("get", ID=ident)["ID"] == ident and phone.api("status")["Host"]["ID"] == phone.id
         assert not overlay_allowed() and not windows() and not roaming_service(), "roaming resumed after revocation"
-        print("Android API 35 verified consent, a bounded window outside the app, touch outside it, hide/show, rotation, screen-off, revocation and stable host custody.")
+        header_control()
+        print("Android API 35 verified the themed bilingual header, its three statuses, consent, a bounded window outside the app, touch outside it, rotation, screen-off, revocation and stable host custody.")
     except Exception:
         capture_failure(output)
         raise

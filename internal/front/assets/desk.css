@@ -120,6 +120,16 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 .room-artwork .artwork-tiles{margin:0}
 
 .header-link{color:var(--label);display:inline-flex;align-items:center;min-height:44px;padding-inline:8px;font-weight:650}
+.roaming-control{display:grid;grid-template-columns:8px auto;align-content:center;align-items:center;column-gap:7px;min-height:48px;min-width:48px;padding:4px 10px;border:1px solid var(--border);border-radius:8px;background:var(--header);color:var(--label);text-decoration:none}
+.roaming-control[hidden]{display:none}
+.roaming-control:hover,.roaming-control:focus-visible{background:var(--banner);color:#fff}
+.roaming-control:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.roaming-control::before{content:"";grid-row:span 2;width:7px;height:7px;border-radius:50%;border:1px solid currentColor}
+.roaming-control[data-state="active"]::before{background:#a8dfb8;border-color:#a8dfb8}
+.roaming-control[data-state="hidden"]::before{background:#f2cb89;border-color:#f2cb89}
+.roaming-control span,.roaming-control small{color:inherit;line-height:1.2}
+.roaming-control span{font-weight:650}
+.roaming-control small{font-size:12px}
 #buildings{scroll-margin:12px}
 #buildings>details{margin-top:12px}
 #community-buildings .building-card{display:flex;flex-direction:column;gap:4px;padding:12px}

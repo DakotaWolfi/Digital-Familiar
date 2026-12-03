@@ -213,6 +213,22 @@ def main():
         page=browser.new_page(viewport={"width":640,"height":480})
         errors=[];page.on("pageerror",lambda error:errors.append(str(error)))
         page.goto(host.ep["URL"]+"/?id="+f+"#key="+host.ep["Token"])
+        roaming=page.locator("#pocket-roaming")
+        expect(roaming).to_be_hidden()
+        page.set_viewport_size({"width":390,"height":810})
+        update_roaming="state => { document.documentElement.dataset.roaming=state; dispatchEvent(new Event('familiar-roaming')); }"
+        page.evaluate(update_roaming,"stopped")
+        expect(roaming).to_have_accessible_name("Pocket companions · Roaming stopped")
+        assert roaming.bounding_box()["height"] >= 48
+        page.locator("#theme-choice").select_option("light")
+        expect(roaming).to_have_css("background-color","rgb(25, 57, 50)")
+        page.locator("#theme-choice").select_option("dark")
+        expect(roaming).to_have_css("background-color","rgb(21, 42, 35)")
+        page.evaluate(update_roaming,"active")
+        expect(roaming).to_have_accessible_name("Pocket companions · Roaming active")
+        page.evaluate(update_roaming,"hidden")
+        expect(roaming).to_have_accessible_name("Pocket companions · Roaming hidden")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator("#mindpanel > summary").click()
         expect(page.locator("#species")).to_have_value("fox")
         page.locator("#species").select_option("cat")
@@ -234,6 +250,8 @@ def main():
         page.locator("#uilanguage").click()
         expect(page.locator("#refresh")).to_have_text("Aktualisieren",timeout=12000)
         expect(page.locator("#petname")).to_have_text("Wölfchen")
+        expect(roaming).to_have_accessible_name("Begleiter unterwegs · Freilauf ausgeblendet")
+        expect(roaming).to_have_attribute("href","/local-roaming?lang=de")
         assert host.api("status")["Language"]=="de"
         assert host.api("get",ID=f)["ID"]==f and not errors,errors
         page.close()

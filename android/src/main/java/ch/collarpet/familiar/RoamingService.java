@@ -50,6 +50,8 @@ public final class RoamingService extends Service {
     private static final String CHANNEL="pocket-companions";
     private static final int NOTICE=32;
     static volatile boolean running, hidden;
+    // Both the service lifecycle and the resumed dashboard run on the main thread.
+    static Runnable stateObserver;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final RoamingArt art=new RoamingArt();
@@ -89,7 +91,12 @@ public final class RoamingService extends Service {
             hidden=!hidden;
         }
         reconcile();
+        notifyDashboard();
         return START_NOT_STICKY;
+    }
+
+    private static void notifyDashboard() {
+        if (stateObserver!=null) stateObserver.run();
     }
 
     private void startSession() {
@@ -442,6 +449,7 @@ public final class RoamingService extends Service {
     private void stopRoaming() {
         running=false;
         hidden=false;
+        notifyDashboard();
         suspended=true;
         generation++;
         ui.removeCallbacks(frame);
@@ -454,6 +462,7 @@ public final class RoamingService extends Service {
     @Override public void onDestroy() {
         running=false;
         hidden=false;
+        notifyDashboard();
         generation++;
         ui.removeCallbacksAndMessages(null);
         clearSprites();

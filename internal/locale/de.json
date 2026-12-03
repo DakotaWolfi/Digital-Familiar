@@ -1434,5 +1434,9 @@
   "Assigned to flexible storage": "Flexiblem Lager zugeordnet",
   "Each item uses one slot. Items beyond their category use flexible space. If that space is over capacity, existing items stay and can be retrieved. Storage reserved for deliveries also counts in the category rows.": "Jeder Gegenstand belegt einen Platz. Gegenstände über dem Kategorienlimit nutzen flexiblen Lagerplatz. Ist dieser überfüllt, bleiben vorhandene Gegenstände erhalten und können entnommen werden. Für Lieferungen reservierte Plätze zählen in den Kategorien mit.",
   "Building storage and the legacy depot have separate limits. The combined total is for reference. Free depot space cannot expand a home, and each building keeps its own category and flexible slots.": "Gebäudelager und bisheriges Depot haben eigene Grenzen. Die Gesamtsumme dient der Übersicht. Freier Platz im Depot erweitert kein Zuhause. Jedes Gebäude hat eigene Kategorieplätze und flexible Plätze.",
-  "These totals add the slots for each building. Available slots in one building cannot cover overflow in another.": "Diese Summen erfassen die Plätze aller Gebäude. Freie Plätze eines Gebäudes gleichen die Überbelegung eines anderen Gebäudes nicht aus."
+  "These totals add the slots for each building. Available slots in one building cannot cover overflow in another.": "Diese Summen erfassen die Plätze aller Gebäude. Freie Plätze eines Gebäudes gleichen die Überbelegung eines anderen Gebäudes nicht aus.",
+  "Pocket companions": "Begleiter unterwegs",
+  "Roaming active": "Freilauf aktiv",
+  "Roaming hidden": "Freilauf ausgeblendet",
+  "Roaming stopped": "Freilauf beendet"
 }

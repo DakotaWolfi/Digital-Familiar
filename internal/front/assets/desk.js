@@ -25,6 +25,23 @@ async function call(Action,more={},signal){
 }
 $('theme-choice').addEventListener('change',e=>call('interface-theme',{Value:e.target.value}).catch(e=>$('notice').textContent=tr(e.message)));
 
+const roamingLabels={active:'Roaming active',hidden:'Roaming hidden',stopped:'Roaming stopped'};
+function renderRoaming(){
+ const state=document.documentElement.dataset.roaming;
+ const link=$('pocket-roaming');
+ link.hidden=!Object.hasOwn(roamingLabels,state);
+ if(link.hidden)return;
+ const label=tr('Pocket companions'),status=tr(roamingLabels[state]);
+ link.href='/local-roaming?lang='+(uiLanguage==='de'?'de':'en');
+ link.dataset.state=state;
+ link.setAttribute('aria-label',label+' · '+status);
+ $('pocket-roaming-label').textContent=label;
+ $('pocket-roaming-state').textContent=status;
+}
+addEventListener('familiar-roaming',renderRoaming);
+addEventListener('familiar-language',renderRoaming);
+renderRoaming();
+
 function name(id){return fleet?.Online.find(s=>s.Host.ID===id)?.Host.Name||fleet?.Offline?.find(p=>p.ID===id)?.Name||id?.slice(0,12)||'unassigned'}
 function showReport(rep,op){$('activity').hidden=false;const box=$('progress');box.replaceChildren();for(const p of rep.Items||[]){const row=node('p',petName(p.ID)+' · '+tr(p.Phase)+' · '+name(p.Source)+' → '+name(p.Destination));if(p.Detail)row.append(node('small',p.Detail));if(p.Ready&&p.Source!==p.Destination)row.append(node('small','Destination activated. Previous host released ownership.'));if(!p.Ready&&p.Alternatives?.length)row.append(node('small','Available destinations: '+p.Alternatives.map(h=>h.Name).join(', ')));box.append(row)}box.append(node('strong',rep.SafeShutdown?'Safe to shut down':rep.Ready?(op==='prepare-to-leave'?'Ready to leave':'Completed'):'Awaiting completion'))}
 let memoryLimit=12, ownerMemories=[];

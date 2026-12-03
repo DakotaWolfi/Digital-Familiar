@@ -2,9 +2,6 @@ package ch.collarpet.familiar;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.view.Gravity;
-import android.widget.Button;
-import android.widget.LinearLayout;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.pm.PackageInfo;
@@ -19,7 +16,9 @@ import java.io.File;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import android.os.*;
+import android.view.WindowInsets;
 import android.webkit.*;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 import org.json.JSONObject;
 import java.util.concurrent.*;
@@ -32,6 +31,8 @@ public final class MainActivity extends Activity {
     private int tries;
     private boolean closed;
     private String interfaceLanguage="";
+    private String dashboardOrigin;
+    private final Runnable roamingObserver=this::refreshRoamingStatus;
     private ValueCallback<Uri[]> selectedImage;
     private static final int CHOOSE_DOCUMENT=42, SAVE_PRIVATE_DOCUMENT=43;
     private byte[] pendingExport;
@@ -79,6 +80,15 @@ public final class MainActivity extends Activity {
         // A restored task can reuse an Activity instance while its service was stopped.
         startForegroundService(new Intent(this, HostService.class));
     }
+    @Override public void onResume() {
+        super.onResume();
+        RoamingService.stateObserver=roamingObserver;
+        refreshRoamingStatus();
+    }
+    @Override public void onPause() {
+        if (RoamingService.stateObserver==roamingObserver) RoamingService.stateObserver=null;
+        super.onPause();
+    }
     private void connect() {
         if (closed) return;
         probe.execute(() -> {
@@ -94,6 +104,7 @@ public final class MainActivity extends Activity {
     private void open(JSONObject ep) {
         if (closed || web != null) return;
         String origin = ep.optString("URL");
+        dashboardOrigin=origin;
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -116,6 +127,14 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return true;
                 String address=request.getUrl().toString();
+                if (address.equals(origin+"/local-roaming?lang=en") || address.equals(origin+"/local-roaming?lang=de")) {
+                    // This route only opens the native, consent-gated menu. It is never loaded by the WebView.
+                    if (view==web && dashboardPage(view) && request.hasGesture() && "GET".equals(request.getMethod())) {
+                        interfaceLanguage=request.getUrl().getQueryParameter("lang");
+                        roamingOptions();
+                    }
+                    return true;
+                }
                 if (address.equals(origin+"/local-install")) { install(ep); return true; }
                 if (address.equals("https://github.com/DakotaWolfi/Digital-Familiar") ||
                     address.equals("https://github.com/DakotaWolfi/Digital-Familiar/releases") ||
@@ -126,31 +145,42 @@ public final class MainActivity extends Activity {
                 }
                 return !address.startsWith(origin + "/");
             }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (view==web) refreshRoamingStatus();
+            }
             @Override public void onReceivedError(WebView view, WebResourceRequest r, WebResourceError e) {
                 if (!closed && r.isForMainFrame() && view == web) {
                     setContentView(status); web=null; view.destroy(); retry();
                 }
             }
         });
-        LinearLayout app=new LinearLayout(this);
-        app.setOrientation(LinearLayout.VERTICAL);
-        Button roaming=new Button(this);
-        roaming.setAllCaps(false);
-        roaming.setText(roamText("Pocket companions","Begleiter unterwegs"));
-        roaming.setOnClickListener(v -> roamingOptions());
-        LinearLayout.LayoutParams control=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,LinearLayout.LayoutParams.WRAP_CONTENT);
-        control.gravity=Gravity.END;
-        app.addView(roaming,control);
-        app.addView(web,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1));
-        setContentView(app);
+        FrameLayout dashboard=new FrameLayout(this);
+        dashboard.addView(web);
+        if (Build.VERSION.SDK_INT>=35) dashboard.setOnApplyWindowInsetsListener((view,insets)->{
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            return insets;
+        });
+        setContentView(dashboard);
         web.loadUrl(origin + "/#key=" + ep.optString("Token"));
+    }
+    private boolean dashboardPage(WebView view) {
+        String url=view.getUrl();
+        return dashboardOrigin!=null && url!=null && url.startsWith(dashboardOrigin+"/") && "/".equals(Uri.parse(url).getEncodedPath());
+    }
+    private void refreshRoamingStatus() {
+        if (closed || web==null || !dashboardPage(web)) return;
+        String state=RoamingService.running && Settings.canDrawOverlays(this)
+            ? (RoamingService.hidden ? "hidden" : "active") : "stopped";
+        web.evaluateJavascript("document.documentElement.dataset.roaming="+JSONObject.quote(state)
+            +";window.dispatchEvent(new Event('familiar-roaming'));",null);
     }
     private String roamText(String en,String de) {
         return interfaceLanguage.isEmpty()?Language.text(en,de):Language.german(interfaceLanguage)?de:en;
     }
     private void roamingOptions() {
         String title=roamText("Pocket companions","Begleiter unterwegs");
-        if (RoamingService.running) {
+        if (RoamingService.running && Settings.canDrawOverlays(this)) {
             String[] options={
                 RoamingService.hidden?roamText("Show companions","Gefährten einblenden"):roamText("Hide companions","Gefährten ausblenden"),
                 roamText("Companion size","Grösse der Gefährten"),
