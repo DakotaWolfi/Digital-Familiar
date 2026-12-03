@@ -92,11 +92,16 @@ func _ready() -> void:
 	load_sample()
 	_apply_camera(1)
 	if auto_launch:
-		for argument in OS.get_cmdline_user_args():
+		var arguments := OS.get_cmdline_user_args()
+		for argument in arguments:
+			if argument.begins_with("--capture="):
+				# Reproducible captures use only the synthetic sample village.
+				capture(argument.trim_prefix("--capture="))
+				return
+		for argument in arguments:
 			if argument.begins_with("--endpoint="):
 				connect_live(argument.trim_prefix("--endpoint="))
-			if argument.begins_with("--capture="):
-				capture(argument.trim_prefix("--capture="))
+				return
 
 func setup_lighting() -> void:
 	scene_environment = Environment.new()
