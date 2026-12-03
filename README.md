@@ -1,6 +1,6 @@
 # Digital Familiar
 
-**A Place for Everything (v0.4.10)** brings building-based storage, bounded material stacks, functional furniture, touch inventory and reversible pixel artwork. [Verification and screenshots](docs/inventory-verification/README.md)
+**Everything in Its Place (v0.4.10.1)** adds mixed-owner material groups, shelf and chest inspection, optional stored-item floor plan views, direct building navigation and refined companion artwork. [Verification and screenshots](docs/inventory-polish/README.md)
 
 **Making Friends (v0.4.8.2)** adds resident–visitor encounters, proximity-checked gifts, and independent loose-object and storage budgets. [Release notes](https://github.com/DakotaWolfi/Digital-Familiar/releases/tag/v0.4.8.2) · [Verification](docs/verification-v0482.md)
 
@@ -24,9 +24,9 @@ A familiar can live on Collar Pet, PT35, a Windows PC, an Android phone or a hea
 
 [Host Management & Embedded Habitats in v0.4.6](docs/embedded-habitats.md) adds trusted-host controls, recognisable neighbourhood buildings, a PT35 habitat, and experimental Printstation integration.
 
-## Download v0.4.10
+## Download v0.4.10.1
 
-[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/Digital-Familiar-0.4.10-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/Digital-Familiar-0.4.10-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/Digital-Familiar-0.4.10-Android-arm64.apk) · [Android side-by-side APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/Digital-Familiar-0.4.10-Android-Side-by-Side-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10/SHA256SUMS)
+[Windows x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10.1/Digital-Familiar-0.4.10.1-Windows-x64.zip) · [Linux ARM64 and x64 ZIP](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10.1/Digital-Familiar-0.4.10.1-Linux.zip) · [Android ARM64 APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10.1/Digital-Familiar-0.4.10.1-Android-arm64.apk) · [Android side-by-side APK](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10.1/Digital-Familiar-0.4.10.1-Android-Side-by-Side-arm64.apk) · [SHA-256 checksums](https://github.com/DakotaWolfi/Digital-Familiar/releases/download/v0.4.10.1/SHA256SUMS)
 
 **Android users.** Compare the published APK signer with your installed version. If it changed, evacuate and verify all residents before replacing the empty application. An encrypted empty-host checkpoint can preserve host identity in v0.4.8.2. [Android signing](docs/android-signing.md)
 

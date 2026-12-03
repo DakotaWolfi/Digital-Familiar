@@ -17,6 +17,8 @@ type overlayImage struct {
 	data          []byte
 	width, height int
 	rects         []image.Rectangle
+	captions      []image.Rectangle
+	light         bool
 }
 
 func (p *overlayImage) fill(r image.Rectangle, c color.NRGBA) {
@@ -254,7 +256,7 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 	if e != nil || b == nil {
 		return e
 	}
-	p := overlayImage{data: b.data, width: out.width, height: out.height}
+	p := overlayImage{data: b.data, width: out.width, height: out.height, light: o.summary.Theme == "light"}
 	for _, r := range b.old {
 		p.clear(r)
 	}
@@ -339,8 +341,8 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 			items = append(items, hitItem{id: f.ID, box: r})
 			inputs = append(inputs, r)
 		}
-		if f.Scene.Speech != "" && t.Unix()-f.Scene.SpokenAt < 5 {
-			p.label(box.Min.X, box.Min.Y-19, clampText(f.Scene.Speech, 30))
+		if f.SpeechMode != "disabled" && f.Scene.Speech != "" && t.Unix()-f.Scene.SpokenAt < 5 {
+			p.caption((box.Min.X+box.Max.X)/2, box.Min.Y-4, f.Scene.Speech, true)
 		}
 	}
 	if o.menu != nil && o.menu.out == out {

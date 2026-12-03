@@ -26,8 +26,9 @@ function layoutRoom(name,h){
  if(!roomNodes.has(name)){
   const room=node('section',undefined,'room'),title=node('h3',roomNames[name]);
   const floor=node('div',undefined,'room-floor'),feature=node('span',undefined,'room-feature');
-  floor.dataset.room=name;floor.append(feature);room.append(title,floor);$('interior').append(room);
-  roomNodes.set(name,{room,floor,feature});
+  const stored=node('div',undefined,'room-storage');stored.hidden=true;stored.tabIndex=-1;
+  floor.dataset.room=name;floor.append(feature);room.append(title,floor,stored);$('interior').append(room);
+  roomNodes.set(name,{room,floor,feature,stored});
  }
  const r=roomNodes.get(name),part=roomWear[name],wear=h.Condition.Parts[part]??h.Condition.Parts.floor;
  r.room.dataset.wear=wear<=60?'damaged':wear<=80?'worn':'sound';
@@ -37,22 +38,53 @@ function layoutRoom(name,h){
 const placementX=x=>Math.min(85,Math.max(15,x/10))+'%';
 function putInterior(el,at){el.style.left=placementX(at.X);el.style.top=Math.max(17,Math.min(80,at.Y/10))+'%'}
 function selectedItem(){return itemsInside().find(t=>t.ID===lastInspection)}
-const roomItems=()=>itemsInside().filter(t=>t.State==='installed'||t.Interior&&(t.Interior.Manual||t.Favourite)&&!t.Interior.Container);
+const onFloor=t=>!t.Hidden&&!t.Interior?.Container&&(t.State==='installed'||t.State==='stored'&&(t.Interior?.Manual||t.Favourite));
+const autoStored=t=>t.State==='stored'&&!t.Hidden&&!t.Interior?.Container&&!onFloor(t);
+function paintRoomStorage(){
+ const items=itemsInside(),auto=items.filter(autoStored);
+ const inBoxes=items.filter(t=>t.Interior?.Container).length;
+ const hidden=items.length-items.filter(onFloor).length-auto.length-inBoxes;
+ $('interior-storage-summary').textContent=tr('Automatically stored')+' '+auto.length+' · '+tr('Inside containers')+' '+inBoxes+' · '+tr('Hidden or in use')+' '+hidden;
+ const show=$('interior-show-stored').checked;
+ const groups=new Map();
+ for(const t of auto){
+  const room=fallbackRoom(t);
+  if(!groups.has(room))groups.set(room,[]);
+  groups.get(room).push(t);
+ }
+ for(const [name,r] of roomNodes){
+  r.stored.hidden=!show||!groups.has(name);
+  if(r.stored.hidden)continue;
+  r.stored.replaceChildren(...inventoryRows(groups.get(name)).map(({item,ids})=>{
+   const card=node('button',undefined,'room-storage-item');
+   card.type='button';
+   card.append(inventoryIcon(item,32),node('span',tr(item.Name)+(ids.length>1?' ×'+ids.length:'')));
+   card.onclick=()=>{
+    openStorage('room');
+    showHouseItem(item.ID);
+    $('inventory-members').open=ids.length>1;
+    $('inspection-title').focus();
+   };
+   return card;
+  }));
+ }
+}
 function paintInterior(h){
+ if(!h)return;
  const rooms={};
  const front=h.Workshop?['workshop','storage']:h.Structure.Kind==='shelter'?['playroom','bedroom']:['bedroom','playroom'];
  for(const name of [...front,...Object.keys(roomNames).filter(n=>!front.includes(n))])rooms[name]=layoutRoom(name,h);
- for(const [id,el] of itemNodes){if(!roomItems().some(t=>t.ID===id)){el.remove();itemNodes.delete(id)}}
+ const floorItems=itemsInside().filter(onFloor),floorIDs=new Set(floorItems.map(t=>t.ID));
+ for(const [id,el] of itemNodes){if(!floorIDs.has(id)){el.remove();itemNodes.delete(id)}}
  paintInteriorArtwork(h);
+ paintRoomStorage();
  const counts={},roomTotals={};
- for(const t of roomItems())if(!t.Hidden&&!t.Interior?.Container){
+ for(const t of floorItems){
   const room=fallbackRoom(t);roomTotals[room]=(roomTotals[room]||0)+1;
  }
- for(const t of roomItems()){
+ for(const t of floorItems){
   const room=fallbackRoom(t),n=counts[room]||0;
-  const hidden=t.Hidden||!!t.Interior?.Container;
   const floor=rooms[room]||rooms.storage;
-  if(hidden){itemNodes.get(t.ID)?.remove();continue}
   counts[room]=n+1;
   let b=itemNodes.get(t.ID);
   if(!b){
@@ -61,7 +93,10 @@ function paintInterior(h){
    b.append(canvas,caption);itemNodes.set(t.ID,b);
   }
   const title=tr(t.Name);
-  b.lastChild.textContent=title;b.title=title+' · '+tr(roomNames[room]);b.setAttribute('aria-label',title);b.setAttribute('aria-pressed',String(t.ID===lastInspection));
+  const units=h.Containers?.[t.ID]?.Items;
+  b.lastChild.textContent=title+(units?' · '+units:'');b.title=title+' · '+tr(roomNames[room])+(units===undefined?'':' · '+tr('Open contents'));
+  b.setAttribute('aria-label',title+(units===undefined?'':' · '+tr('Open contents')));
+  b.setAttribute('aria-pressed',String(t.ID===lastInspection));
   const columns=3, rows=Math.max(2,Math.ceil((roomTotals[room]||0)/columns));
   const auto={X:170+(n%columns)*330,Y:220+Math.floor(n/columns)*(600/Math.max(rows-1,1))};
   putInterior(b,t.Interior||auto);
@@ -140,26 +175,55 @@ function showHouseItem(id){
  const item=itemsInside().find(t=>t.ID===id);
  $('item-pixel').hidden=!item?.Pixels;
  paintStackControls(item);
+ const locationLinks=$('inspection-location');
+ locationLinks.replaceChildren();
+ $('item-properties').hidden=!item;
  if(!item){lastInspection='';$('item-inspection').replaceChildren();$('item-menu-open').disabled=true;return}
- lastInspection=id;$('house-items').value=id;$('item-menu-open').disabled=false;
+ lastInspection=id;$('house-items').value=id;$('item-menu-open').disabled=!!(item.Actor||item.ReservedFor||item.SupplyFor);
  for(const [key,b] of itemNodes)b.setAttribute('aria-pressed',String(key===id));
- const group=inventoryRows().find(row=>row.ids.includes(id));
+ const group=inventoryRows(storageScope()).find(row=>row.ids.includes(id));
  for(const card of $('inventory-results').querySelectorAll('button[data-inventory-id]'))card.setAttribute('aria-pressed',String(card.dataset.inventoryId===group?.item.ID));
  const purposes=Object.values(houseRecipes).filter(r=>r.Stages.some(s=>item.Kind in s.Materials)).map(r=>tr(r.Name));
- const source=item.PixelSource||(item.Discovered?'World discovery':item.CraftedBy?'Workshop':'Placed in the world');
  const description=item.Structure?'Virtual structure':item.PixelSize?'Decorative image fragment':item.Material?'Virtual crafting material':['cookie','biscuit','fruit','treat','moonberry'].includes(item.Kind)?'Virtual food':'Virtual possession';
  const container=itemsInside().find(t=>t.ID===item.Interior?.Container);
- const rows=[['Display name',tr(item.Name)],['Description',tr(description)],['Object type',tr(item.Kind)],['Owner',item.OwnerLabel||tr('Unoccupied')],['State',tr(item.ReservedFor||item.Actor?'reserved':item.State)+(item.Hidden?' · '+tr('Hidden'):'')],['Location',tr(roomNames[fallbackRoom(item)])+(container?' · '+tr(container.Name):'')],['Discovery source',tr(source)],['Locked',tr(item.Locked?'Yes':'No')],['Favourite',tr(item.Favourite?'Yes':'No')]];
+ const box=isStorageFurniture(item)?item:container;
+ if(box){
+  const button=node('button',tr('Open contents')+' · '+tr(box.Name));
+  button.type='button';button.onclick=()=>openStorage(box.ID);locationLinks.append(button);
+ }
+ if(onFloor(item)||autoStored(item)){
+  const button=node('button','Show on floor plan');
+  button.type='button';button.onclick=()=>{
+   if(autoStored(item)){$('interior-show-stored').checked=true;paintRoomStorage();}
+   (itemNodes.get(id)||roomNodes.get(fallbackRoom(item)).stored).scrollIntoView({block:'center'});
+  };
+  locationLinks.append(button);
+ }
+ const rows=[['Display name',tr(item.Name)],['Owner',ownerOf(item)],['Location',itemPlace(item)+(container?' · '+tr(container.Name):'')],
+  ['State',tr(item.State)+(item.Hidden?' · '+tr('Hidden'):'')],['Reservation',reservationOf(item)],
+  ['Condition',conditionOf(item)+'%'],
+  ['Floor plan',tr(onFloor(item)?'Visible on floor plan':autoStored(item)?'Shown when automatically stored items are enabled':container?'Inside a container':'Hidden or in use')]];
+ if(isStorageFurniture(item)){
+  const space=currentHouse.Containers[item.ID];
+  rows.push(['Contents',space.Items],['Container slots',space.Stored+' / '+space.Capacity]);
+ }
+ if(currentHouse.StackRestrictions?.[id])rows.push(['Stacking',tr(currentHouse.StackRestrictions[id])]);
+ const properties=[['Description',tr(description)],['Object type',tr(item.Kind)],['Rarity',tr(item.ResourceRarity||'common')],
+  ['Sharing',tr(item.Shared?'Shared':'Private')],['Discovery source',sourceOf(item)],
+  ['Gift',tr(item.Gift?'Yes':'No')],['Locked',tr(item.Locked?'Yes':'No')],['Favourite',tr(item.Favourite?'Yes':'No')],['Item ID',id]];
+ if(item.Owner)properties.push(['Owner ID',item.Owner]);
  const furniture=currentHouse.Furniture?.[item.Kind];
- if(furniture){rows.push(['Purpose',tr(furniture.Purpose)],['Benefit',tr(furniture.Benefit)+(furniture.Storage?' +'+furniture.Storage:'')],['Furniture space',furniture.Footprint],['Build materials',materialsSummary(furniture.Materials)]);const upgrade=(currentHouse.Plans||[]).find(p=>p.Name==='upgrade/'+item.ID);if(upgrade)rows.push(['Upgrade materials',materialsSummary(upgrade.Materials)]);}
- if(item.PixelSize)rows.push(['Dimensions',item.PixelSize+' × '+item.PixelSize]);
- if(item.FoundBy)rows.push(['Discovered by',item.FoundBy]);
- if(item.CraftedBy)rows.push(['Crafted by',item.CraftedBy]);
- if(item.Discovered)rows.push(['Discovered',new Date(item.Discovered*1000).toLocaleString()]);
- if(item.Created>0)rows.push(['Created',new Date(item.Created*1000).toLocaleString()]);
- if(item.Improvement){const m=item.Improvement;rows.push(['Condition',conditionBar('Condition',m.Condition)],['Improvement level',m.Level],['Build quality',m.Quality+'%'],['Durability',m.Durability+'%']);if(m.LastMaintenance)rows.push(['Last maintenance',new Date(m.LastMaintenance*1000).toLocaleString()]);}else if(item.Durability>0&&item.Durability<100)rows.push(['Condition',item.Durability+'%']);
- if(purposes.length)rows.push(['Crafting uses',purposes.join(', ')]);
- $('item-inspection').replaceChildren(...rows.flatMap(([k,v])=>{const value=node('dd');if(v instanceof Node)value.append(v);else value.textContent=v;return [node('dt',k),value]}));
+ if(furniture){properties.push(['Purpose',tr(furniture.Purpose)],['Benefit',tr(furniture.Benefit)+(furniture.Storage?' +'+furniture.Storage:'')],['Furniture space',furniture.Footprint],['Build materials',materialsSummary(furniture.Materials)]);const upgrade=(currentHouse.Plans||[]).find(p=>p.Name==='upgrade/'+item.ID);if(upgrade)properties.push(['Upgrade materials',materialsSummary(upgrade.Materials)]);}
+ if(item.PixelSize)properties.push(['Dimensions',item.PixelSize+' × '+item.PixelSize]);
+ if(item.FoundBy)properties.push(['Discovered by',item.FoundBy]);
+ if(item.CraftedBy)properties.push(['Crafted by',item.CraftedBy]);
+ if(item.Discovered)properties.push(['Discovered',new Date(item.Discovered*1000).toLocaleString()]);
+ if(item.Created>0)properties.push(['Created',new Date(item.Created*1000).toLocaleString()]);
+ if(item.Improvement){const m=item.Improvement;properties.push(['Improvement level',m.Level],['Build quality',m.Quality+'%'],['Durability',m.Durability+'%']);if(m.LastMaintenance)properties.push(['Last maintenance',new Date(m.LastMaintenance*1000).toLocaleString()]);}
+ if(purposes.length)properties.push(['Crafting uses',purposes.join(', ')]);
+ const definition=([k,v])=>{const value=node('dd');if(v instanceof Node)value.append(v);else value.textContent=v;return [node('dt',k),value]};
+ $('item-inspection').replaceChildren(...rows.flatMap(definition));
+ $('item-properties-list').replaceChildren(...properties.flatMap(definition));
 }
 function inspectHover(item){
  const hint=$('item-hover');
@@ -172,7 +236,9 @@ $('interior').addEventListener('pointerover',e=>{const t=itemAt(e);if(t&&!draggi
 $('interior').addEventListener('focusin',e=>{const t=itemAt(e);if(t){inspectHover(t);showHouseItem(t.ID)}});
 $('interior').addEventListener('click',e=>{
  const t=itemAt(e);
- if(t&&!e.defaultPrevented)showHouseItem(t.ID);
+ if(!t||e.defaultPrevented)return;
+ showHouseItem(t.ID);
+ if(isStorageFurniture(t)&&!$('interior-edit').checked){openStorage(t.ID);return}
  if(t&&e.pointerType==='touch'&&matchMedia('(max-width:680px)').matches)$('inspection-title').scrollIntoView({block:'nearest'});
 });
 $('interior').addEventListener('contextmenu',e=>{
@@ -213,6 +279,7 @@ $('interior').onpointercancel=endInteriorDrag;
 $('interior').onlostpointercapture=endInteriorDrag;
 $('interior-edit').onchange=()=>{$('interior').dataset.edit=String($('interior-edit').checked)};
 $('interior-zoom').onchange=()=>{$('interior').dataset.zoom=$('interior-zoom').value;paintInterior(currentHouse)};
+$('interior-show-stored').onchange=()=>{if(currentHouse)paintRoomStorage()};
 function openItemMenu(){
  const t=selectedItem();if(!t)return;
  $('item-menu-title').textContent=tr(t.Name);
@@ -293,6 +360,7 @@ async function loadHouse(fill=false){
  $('workshop-access').hidden=!h.Workshop;
  chooseOptions($('bench-recipe'),Object.entries(houseRecipes).filter(([,r])=>r.Workshop).map(([id,r])=>[id,r.Name]));
  if(!lastInspection||!itemsInside().some(t=>t.ID===lastInspection))lastInspection=$('house-items').value;
+ setupStorageScope();
  paintInventory();
  if($('house-gallery').open)paintGallery();
  showHouseItem(lastInspection);
@@ -490,12 +558,16 @@ async function updateCommunity(fill=false){
  }
  const cards=(view.Buildings||[]).map(b=>{
   const entry=node('article',undefined,'building-card'),name=node('h3',buildingName(b));
-  if(b.Finished){const link=node('a','Open house','open-building');link.href=houseLink(b.ID);entry.ondblclick=()=>location.assign(link.href);name.append(link);}
-  entry.append(name,node('small',b.Public?tr('Community'):b.Owner||tr('Owner away')));
+  const link=node('a',b.Finished?'Open house':'Inspect construction','open-building');
+  link.href=b.Finished?houseLink(b.ID):'/?world=1&object='+encodeURIComponent(b.ID)+'#key='+encodeURIComponent(key);
+  link.setAttribute('aria-label',link.textContent+' · '+name.textContent);
+  const owner=b.Public?tr('Community'):b.Owner||tr('Owner away');
+  entry.append(name,node('small',owner+(b.Owner&&b.OwnerAway&&!b.Public?' · '+tr('Owner away'):'')));
   if(b.Finished){
    entry.append(node('small',tr(b.Occupants?'Current occupants':'Vacant')+(b.Occupants?' '+b.Occupants:'')+' · '+tr('Storage')+' '+b.Stored+'/'+b.Capacity),conditionBar('Condition',b.Overall),maintenanceSummary(b.Maintenance));
    for(const e of (b.History||[]).slice(-3).reverse())entry.append(node('small',[e.Name,tr(houseLabels[e.Action]||e.Action),tr(e.Object)].filter(Boolean).join(' · ')));
   }else entry.append(node('small','Under construction'));
+  entry.append(link);
   return entry;
  });
  $('community-buildings').replaceChildren(...(cards.length?cards:[node('p','No community or residential buildings found.')]));
@@ -508,8 +580,15 @@ wire('community-save',async()=>{
  await updateCommunity(true);
 });
 setInterval(()=>{
- if($('community-panel').open&&!document.hidden&&!$('community-panel').contains(document.activeElement))updateCommunity().catch(()=>{});
+ const section=$('buildings');
+ if(!houseID&&!document.hidden&&!section.contains(document.activeElement)&&section.getBoundingClientRect().top<innerHeight)updateCommunity().catch(()=>{});
 },6500);
+if(!houseID){
+ const refreshBuildings=()=>updateCommunity().catch(e=>$('community-error').textContent=tr(e.message));
+ refreshBuildings();
+ addEventListener('familiar-language',refreshBuildings);
+ if(locationArgs.has('buildings'))document.getElementById('buildings').scrollIntoView();
+}
 
 $('house-gallery').ontoggle=()=>{if($('house-gallery').open)paintGallery()};
 

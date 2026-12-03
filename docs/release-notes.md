@@ -1,12 +1,12 @@
-# Digital Familiar v0.4.10 · A Place for Everything
+# Digital Familiar v0.4.10.1 · Everything in Its Place
 
-- Building storage now follows each building’s capacity. Shelves and chests add storage while using separate floor space. Compatible materials occupy bounded stacks of up to twelve items and keep their original IDs. Active projects receive the specific materials they need, and familiars sort belongings into eligible containers.
-- The inventory offers touch-friendly building access, filters, and grid and list views. Every pixel fragment retains its complete original image. Familiars can assemble reversible mosaics, and households can exhibit them in communal buildings.
-- On Windows, **Open Digital Familiar** in the tray opens the dashboard. Linux upgrades can restart a verified custom systemd user unit and restore the previous executable if activation fails.
-- Existing households, nine species, graphics modes, appearance settings, English and German localization, and Travel Hub custody are compatible with this update. Android retains both package IDs and the permanent signing certificate.
+- Inventory groups combine visually compatible materials, including ordinary crystals, across owners and containers. Open a group to inspect individual items and their owners, condition, origin, sharing, reservations and locations. Physical stacks still hold up to twelve compatible items in the same storage location. Gift and pixel-fragment records stay individual.
+- Click or tap installed shelves and chests to see what they hold and how much space remains. The floor plan can show automatically stored items in grouped room trays alongside the original layout.
+- Open **Buildings** from the dashboard or embedded habitat to inspect houses and communal buildings, including vacant houses whose owners are travelling.
+- Refined wolf and cat tails and improved illustrated poses, responsive inventory layout, and caption placement. All nine species, three graphics modes, English and German, and full pixel-fragment artwork are retained.
 
-Thank you to **Kira (KiraVelvetpaw)** for the storage, furnishing, artwork, touch interface and updater work in [PR #12](https://github.com/DakotaWolfi/Digital-Familiar/pull/12).
+Existing familiar state and travel custody carry forward. Android retains both package IDs and uses the existing permanent signer. [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#upgrading-from-v0410-to-v04101) · [Verification and before/after screenshots](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/inventory-polish/README.md)
 
-The first update from v0.4.9 on PT35 may require manual installation because the installed v0.4.9 executable starts the handoff. [Upgrade instructions](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/upgrade.md#upgrading-from-v049-to-v0410) · [Verification and physical-device checklist](https://github.com/DakotaWolfi/Digital-Familiar/blob/main/docs/inventory-verification/README.md)
+Thank you to **Kira (KiraVelvetpaw)** for the v0.4.10 building storage and artwork foundation in [PR #12](https://github.com/DakotaWolfi/Digital-Familiar/pull/12).
 
-Released under the MIT license. The packages include the third-party notices.
+Released under the MIT license. The packages include third-party notices.

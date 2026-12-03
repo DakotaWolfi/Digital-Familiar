@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#182f2c"><title>Digital Familiar</title><script src="/theme.js"></script><link rel="stylesheet" href="/desk.css"><script defer src="/locale.js"></script><script defer src="/graphics.js"></script><script defer src="/desk.js"></script><script defer src="/living.js"></script><script defer src="/custom.js"></script><script defer src="/about.js"></script><script defer src="/world.js"></script><script defer src="/minds.js"></script><script defer src="/habits.js"></script><script defer src="/house.js"></script><script defer src="/inventory.js"></script><script defer src="/global-travel.js"></script></head><body>
-<header><img src="/wolf.png" alt=""><div><strong>Digital Familiar</strong><span id="host">Connecting…</span></div><button id="updateavailable" hidden></button><button id="refresh">Refresh</button><label for="theme-choice" class="theme-picker"><span>Theme</span><select id="theme-choice"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>
+<header><img src="/wolf.png" alt=""><div><strong>Digital Familiar</strong><span id="host">Connecting…</span></div><button id="updateavailable" hidden></button><a class="header-link" href="/?buildings=1">Buildings</a><button id="refresh">Refresh</button><label for="theme-choice" class="theme-picker"><span>Theme</span><select id="theme-choice"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>
 <main><section id="house-page" hidden>
 <div class="heading"><div><h1 id="house-title">House interior</h1><p id="house-owner"></p></div><a href="/">Dashboard</a></div>
 <div class="house-overview" aria-label="House overview">
@@ -12,13 +12,21 @@
 <label>Category<select id="inventory-category"><option value="">All categories</option><option value="materials">Materials</option><option value="electronics">Electronics</option><option value="food">Food</option><option value="toys">Toys</option><option value="furniture">Installed furniture</option><option value="artwork">Pixel fragments</option><option value="possessions">Other possessions</option></select></label>
 <label>Sort by<select id="inventory-sort"><option value="name">Name</option><option value="quantity">Quantity</option><option value="recent">Most recent</option><option value="condition">Condition</option></select></label>
 <label>View<select id="inventory-view"><option value="grid">Grid</option><option value="list">List</option></select></label></div>
+<label class="container-filter">Storage location<select id="inventory-container"></select></label>
+<p id="inventory-breakdown" aria-live="polite"></p>
+<details class="storage-help"><summary>How storage counts work</summary><p>An inventory group can span several physical stacks or containers. Each physical stack holds up to twelve compatible materials. Every item keeps its own owner, location and permissions.</p></details>
 <div id="inventory-results" class="inventory-grid"></div>
-<aside class="item-panel" aria-labelledby="inspection-title"><p id="item-hover" class="item-hover" role="tooltip" hidden></p><h3 id="inspection-title">Inspect possession</h3><label>Individual item<select id="house-items"></select></label><dl id="item-inspection" aria-live="polite"></dl>
+<aside class="item-panel" aria-labelledby="inspection-title"><p id="item-hover" class="item-hover" role="tooltip" hidden></p>
+<h3 id="inspection-title" tabindex="-1">Inspect possession</h3><label>Individual item<select id="house-items"></select></label>
+<div id="inspection-location" class="actions"></div>
 <div class="actions"><button id="item-menu-open" type="button">Item actions</button><button id="item-pixel" type="button" hidden>Show pixel fragment</button></div>
-<div id="stack-controls" hidden><label>Stack member<select id="stack-member"></select></label><div class="actions"><label>Split quantity<input id="stack-quantity" type="number" value="1" min="1" max="11"></label><button id="stack-split">Split stack</button><label>Merge with<select id="stack-target"></select></label><button id="stack-merge">Merge stacks</button></div></div></aside></section>
+<details id="inventory-members" hidden><summary id="member-summary">Stack members</summary><ul id="member-list"></ul></details>
+<dl id="item-inspection" aria-live="polite"></dl>
+<details id="item-properties" hidden><summary>Item details</summary><dl id="item-properties-list"></dl></details>
+<div id="stack-controls" hidden><p id="stack-info"></p><label>Stack member<select id="stack-member"></select></label><div class="actions"><label>Split quantity<input id="stack-quantity" type="number" value="1" min="1" max="11"></label><button id="stack-split">Split stack</button><label>Merge with<select id="stack-target"></select></label><button id="stack-merge">Merge stacks</button></div></div></aside></section>
 <section class="interior-section" aria-labelledby="interior-title"><div class="heading"><h2 id="interior-title">Interior layout</h2><div class="layout-options">
-<label><input id="interior-edit" type="checkbox"> Rearrange interior</label><label><input id="snap-interior" type="checkbox"> Snap to grid</label><label>Layout size<select id="interior-zoom"><option value="normal">Standard</option><option value="large">Large</option></select></label></div></div>
-<div id="interior" class="interior-grid" aria-label="House interior"></div><p id="house-feedback" role="status"></p></section>
+<label><input id="interior-show-stored" type="checkbox"> Show automatically stored items</label><label><input id="interior-edit" type="checkbox"> Rearrange interior</label><label><input id="snap-interior" type="checkbox"> Snap to grid</label><label>Layout size<select id="interior-zoom"><option value="normal">Standard</option><option value="large">Large</option></select></label></div></div>
+<p id="interior-storage-summary"></p><div id="interior" class="interior-grid" aria-label="House interior"></div><p id="house-feedback" role="status"></p></section>
 <details id="house-gallery"><summary>Artwork gallery</summary>
 <div id="artwork-gallery" class="inventory-grid"></div><h3>Pixel fragments</h3><div id="fragment-gallery" class="inventory-grid"></div>
 <div class="actions"><label>Artwork name<input id="artwork-name" maxlength="60"></label><button id="artwork-create">Assemble mosaic</button><p id="artwork-selection"></p></div><p id="artwork-feedback" role="status"></p></details>
@@ -49,6 +57,14 @@
 <label>When removing the house<select id="house-removal"><option value="">Keep possessions safe</option><option value="transfer">Transfer possessions to another house</option><option value="personal">Move possessions to personal inventory</option><option value="delete">Delete stored contents</option></select></label><label>Destination house<select id="house-transfer"></select></label><button class="danger" id="house-delete">Remove house</button></details>
 </section><section id="overview"><div class="heading"><h1>Familiars</h1><button id="new">New familiar</button></div><label>Species<select id="newspecies"><option value="wolf">Wolf</option><option value="cat">Cat</option><option value="fox">Fox</option><option value="dragon">Small dragon</option></select></label><img id="create-preview" class="portrait" width="104" height="104" alt="Familiar appearance preview"><div id="cards"></div><p id="no-residents" hidden>No residents on the connected hosts.</p>
 <div class="actions"><button class="primary" id="home">Return Home</button><button id="leave">Prepare to Leave</button></div></section>
+<section id="buildings" aria-labelledby="buildings-title">
+<div class="heading"><h2 id="buildings-title">Buildings</h2></div>
+<p id="community-error" role="status"></p><div id="community-buildings"></div>
+<details id="community-panel"><summary>Household buildings</summary>
+<label><input type="checkbox" id="community-autonomous"> Start shared construction autonomously</label>
+<label>Shared building limit<input type="number" id="community-limit" min="0" max="5"></label>
+<button id="community-save">Save community settings</button></details>
+</section>
 <section id="individual" hidden><div class="heading"><h1 id="petname"></h1><button id="back">All familiars</button></div><div id="petinfo"></div>
 <div class="habitat"><canvas id="habitat" width="640" height="202" tabindex="0" role="button" aria-label="Pet or play with the familiar. Use arrow keys in placement mode."></canvas><span id="activitycaption"></span></div>
 <div id="care" class="actions"></div><output id="response" aria-live="polite"></output>
@@ -127,11 +143,7 @@
 <button id="pixel-save">Save collection settings</button><button id="patch-source">Allow sampling from the image chosen above</button><output id="patch-status"></output><div class="actions"><button id="pixel-request">Request pixel collection</button><button id="pixel-diagnostics">Refresh collection diagnostics</button></div><dl id="pixel-status" aria-live="polite"></dl></details>
 <details><summary>Simulation settings</summary><div class="worldcoords"><label>Structures and loose object ceiling<input id="maxobjects" type="number" min="1" max="128"></label><label>Carried objects<input id="maxcarry" type="number" min="0" max="1"></label><label>Personal storage limit<input id="maxinventory" type="number" min="1" max="48"></label><label>Discovery chance (%)<input id="discoveryrate" type="number" min="0" max="100"></label></div><label><input id="autonomous" type="checkbox"> Choose autonomous goals</label><label>Simulation pace<select id="world-rhythm"><option value="balanced">Balanced</option><option value="relaxed">Relaxed</option><option value="lively">Lively</option></select></label><button id="worldsave">Save world settings</button></details></details>
 <details id="desktop-habitat"><summary>Desktop monitor habitat</summary><label>Host monitor mode<select id="desktop-mode"><option value="primary">Primary monitor</option><option value="selected">One selected monitor</option><option value="multiple">Selected monitors</option><option value="all">All monitors</option><option value="pen">Confined pen</option></select></label><label>Host monitors<select id="desktop-monitors" multiple size="4"></select></label><label>Local familiar (optional)<select id="desktop-resident"></select></label><label>Limit this familiar to these monitors<select id="desktop-limits" multiple size="4"></select></label><div class="actions"><button id="desktop-save">Save monitor habitat</button><button id="desktop-refresh">Refresh displays</button><button id="desktop-identify">Identify monitors</button></div><p id="desktop-topology"></p></details>
-<details id="community-panel"><summary>Household buildings</summary>
-<label><input type="checkbox" id="community-autonomous"> Start shared construction autonomously</label>
-<label>Shared building limit<input type="number" id="community-limit" min="0" max="5"></label>
-<button id="community-save">Save community settings</button><p id="community-error" role="status"></p><div id="community-buildings"></div>
-</details>
+
 <details id="travel-panel"><summary>Household travel and habitats</summary>
 <div class="actions"><button id="travel-pause-all">Pause autonomous travel</button><button id="travel-resume-all">Resume autonomous travel</button></div>
 <p id="travel-error" role="status"></p><h3>Residents and expeditions</h3><ul id="travel-residents"></ul>

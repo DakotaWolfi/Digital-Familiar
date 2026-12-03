@@ -26,7 +26,35 @@ marks={'sleeping':['111','..1','.1.','111'], 'thinking':['1.1.1'],
 aliases={'resting':'lying down','sleep':'sleeping','play':'playing','explore':'exploring','following':'walking',
          'settling':'walking','saying goodbye':'greeting','socialising':'greeting','observing':'looking around',
          'organising':'thinking','receiving gift':'tail wag','building':'thinking','observing hardware':'looking around','seeking attention':'curious','recalling a discovery':'recalling a memory'}
-def frame(state,n):
+def pixel_tail(put, root, species, state, n, facing=1):
+    """Draw the original wolf brush or cat hook behind the body."""
+    x,y=root
+    wag=(0,1,0,-1)[n]
+    if state in ('sleeping','lying down'):
+        path=[(0,0),(3,2),(6,2),(8,1)]
+    elif species=='cat':
+        lift=5 if state in profiles else 8
+        path=[(0,0),(4,-1),(7,-4),(8,-lift-wag),(6,-lift-2-wag)]
+    else:
+        lift=3 if state in ('greeting','tail wag','being petted','happy','play bow') else 0
+        path=[(0,0),(3,-1),(6,-lift-wag),(9,2-lift-wag)]
+    centers=[]
+    for (a,b),(c,d) in zip(path,path[1:]):
+        steps=max(abs(c-a),abs(d-b),1)
+        centers.extend((round(a+i*(c-a)/steps),round(b+i*(d-b)/steps)) for i in range(steps))
+    centers.append(path[-1])
+    for outline in (True,False):
+        for i,(dx,dy) in enumerate(centers):
+            width=1 if species=='cat' else (2 if 1<dx<8 else 1)
+            if outline:
+                width+=1
+            color=0 if outline else 6 if i>=len(centers)-3 else 1
+            for u in range(-width,width+1):
+                for v in range(-width,width+1):
+                    if abs(u)+abs(v)<=width+1:
+                        put(x+(dx+u)*facing,y+dy+v,color)
+
+def frame(state,n,tail_species=None):
     pixels=[[(0,0,0,0) for _ in range(32)] for _ in range(32)]
     mask=[[(0,0,0,255) for _ in range(32)] for _ in range(32)]
     def put(x,y,c,region=0):
@@ -35,9 +63,10 @@ def frame(state,n):
     sit=state in ('sitting','thinking','recalling a memory','being petted')
     active=state in ('walking','running','playing','exploring','excited','happy')
     beat=(0,1,0,-1)[n]
+    attach=(22,24)
     for y,line in enumerate(rows):
         for x,ch in enumerate(line.replace(' ','h')):
-            if ch=='.':continue
+            if ch=='.' or tail_species and x>=19 and y>=14:continue
             xx,yy=x+4,y+8
             if state=='play bow':
                 yy=13+int(y*.66)+(2 if x<18 else 0)+n%2
@@ -90,6 +119,7 @@ def frame(state,n):
             if y>=18 and x<19 and ch in 'gd':region=5
             if x>=19 and y>=14 and ch in 'gd':region=6
             if y==10 and ch=='k' and x in (7,12):region=7
+            if x==18 and y==16:attach=(xx,yy)
             put(xx,yy,colors[ch],region)
     if low and state!='play bow':
         for dx in range(4):put(10+dx,21,ink);put(18+dx,21,ink)
@@ -110,6 +140,15 @@ def frame(state,n):
     if state=='eating':
         for x,y in ((6,19),(7,18),(8,19)):
             put(x,y,(182,126,72,255))
+    if tail_species:
+        def colored_tail(x,y,region):
+            tone=profile_colors[tail_species][region-1] if region else ink[:3]
+            tail_pixels[x,y]=(*tone,255),region
+        tail_pixels={}
+        pixel_tail(colored_tail,attach,tail_species,state,n)
+        for (x,y),(tone,region) in tail_pixels.items():
+            if 0<=x<32 and 0<=y<32 and pixels[y][x][-1]==0:
+                put(x,y,tone,region)
     return pixels, mask
 profiles={'walking','slow walking','running','trotting','exploring','carrying object','starting','stopping','turning','pouncing','digging'}
 profile_colors={
@@ -150,10 +189,8 @@ def profile(species,state,n):
     z=stride_height(state,n)
     # Canonical side art faces right. Keep the standing silhouette and muzzle colours.
     tail=(0,1,0,-1)[n]
-    tip=(2,12+tail) if species=='cat' else (2,17+tail)
-    if species=='cat':
-        line((10,20+z),(4,18+tail),0,3);line((4,18+tail),tip,0,3)
-        line((10,20+z),(4,18+tail),1,2);line((4,18+tail),tip,6,2)
+    if species in ('wolf','cat'):
+        pixel_tail(put,(11,19+z),species,state,n,-1)
     else:
         shape([(10,18+z),(6,17+tail),(3,tail+14),(1,15+tail),(3,22+tail),(8,23),(11,21)],1)
         border=5 if species=='fox' else 4
@@ -188,7 +225,7 @@ def profile(species,state,n):
 
 def species_frame(species,state,n):
     if state in profiles:return profile(species,state,n)
-    original,regions=frame(state,n)
+    original,regions=frame(state,n,species if species in ('wolf','cat') else None)
     if species=='wolf':return original,regions
     image=[[(0,0,0,0) for _ in range(32)] for _ in range(32)]
     mask=[[(0,0,0,255) for _ in range(32)] for _ in range(32)]
@@ -204,7 +241,6 @@ def species_frame(species,state,n):
         for x,t in enumerate(row):
             if not t[-1]:continue
             reg=regions[y][x][0]
-            if species=='cat' and x>=21 and y>12:continue
             if species=='dragon' and x>=24 and y>13:continue
             if species in ('cat','fox') and reg in (1,2,4) and x<=15 and y<10:
                 dy=2 if species=='fox' else 1
@@ -216,11 +252,6 @@ def species_frame(species,state,n):
         alpha=[x for x in range(18,26) if row[x][-1]]
         if not alpha:continue
         bx=max(alpha)
-        if species=='cat' and y in (14,15,16,17):
-            for i in range(8):
-                px=bx+i
-                py=y-(i*i)//14+(n%2)
-                if i<5 or y in (15,16):put(px,py,(*tones[0 if i<6 else 5],255),1 if i<6 else 6)
         if species=='dragon' and y in (13,14,15,16):
             for i in range(4):put(bx+i,y+(i//2),(*tones[5 if i==3 else 1],255),6 if i==3 else 2)
     if species=='dragon' and state not in ('sleeping','lying down','held sleepy'):

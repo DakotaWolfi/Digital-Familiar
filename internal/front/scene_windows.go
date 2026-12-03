@@ -5,6 +5,7 @@ package front
 import (
 	"collar.pet/familiar/internal/familiar"
 	"fmt"
+	"image"
 	"sort"
 	"strings"
 	"syscall"
@@ -394,14 +395,14 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	if y < int(work.T) {
 		y = min(int(work.B)-p.bh, p.y+p.size)
 	}
-	candidate := rect{int32(x), int32(y), int32(x + p.bw), int32(y + p.bh)}
-	for _, existing := range d.bubbleBoxes {
-		if candidate.L < existing.R && candidate.R > existing.L && candidate.T < existing.B && candidate.B > existing.T {
-			y = max(int(work.T), int(existing.T)-p.bh-3)
-			candidate.T, candidate.B = int32(y), int32(y+p.bh)
-		}
+	candidate, visible := placeCaption(image.Rect(int(work.L), int(work.T), int(work.R), int(work.B)),
+		image.Rect(x, y, x+p.bw, y+p.bh), d.bubbleBoxes)
+	if !visible {
+		api(user, "ShowWindow", p.bubble, 0)
+		return
 	}
 	d.bubbleBoxes = append(d.bubbleBoxes, candidate)
+	x, y = candidate.Min.X, candidate.Min.Y
 	alpha := uintptr(245)
 	if speech != "" && p.f.Scene.SpokenAt > 0 {
 		elapsed := now.UnixMilli() - p.f.Scene.SpokenAt*1000
@@ -431,11 +432,12 @@ func (d *desk) paintBubble(hwnd uintptr, p *companion) {
 	var ps paint
 	dc := api(user, "BeginPaint", hwnd, ptr(&ps))
 	defer api(user, "EndPaint", hwnd, ptr(&ps))
-	background, ink := uintptr(0xdef0e8), uintptr(0x3d3924)
+	background, ink, rim := uintptr(0xeef8f3), uintptr(0x333e26), uintptr(0x7b8b6d)
 	if d.useDarkTheme() {
-		background, ink = 0x2b321e, 0xe9f0e4
+		background, ink, rim = 0x2b321e, 0xedf6ec, 0xaeb99c
 	}
-	fill(dc, rect{0, 0, int32(p.bw), int32(p.bh)}, background)
+	fill(dc, rect{0, 0, int32(p.bw), int32(p.bh)}, rim)
+	fill(dc, rect{1, 1, int32(p.bw - 1), int32(p.bh - 1)}, background)
 	old := api(gdi, "SelectObject", dc, p.font)
 	defer api(gdi, "SelectObject", dc, old)
 	api(gdi, "SetBkMode", dc, 1)

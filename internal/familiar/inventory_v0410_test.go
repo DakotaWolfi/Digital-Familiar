@@ -170,14 +170,14 @@ func TestMaterialStacksAndFurnitureKeepStableIDs(t *testing.T) {
 	gift := put("wood")
 	gift.Gift = true
 	d.Objects[gift.ID] = gift
-	if len(materialStacks(houseItems(&d, p.ID, ""))) != 4 || storageSlots(houseItems(&d, p.ID, "")) != 5 {
-		t.Fatal("gift or different custody folded into a stack")
+	if len(materialStacks(houseItems(&d, p.ID, ""))) != 2 || storageSlots(houseItems(&d, p.ID, "")) != 3 {
+		t.Fatal("expected a bounded second stack and a separate gift")
 	}
 	m := installedState(shelf)
 	m.Condition = 20
 	shelf.Improvement = &m
 	d.Objects[shelf.ID] = shelf
-	if s = houseSpace(&d, p, ""); s.Storage != 2 || s.Stored != 5 || len(d.Objects) != 17 {
+	if s = houseSpace(&d, p, ""); s.Storage != 2 || s.Stored != 3 || len(d.Objects) != 17 {
 		t.Fatalf("wear changed possessions: %+v, %d", s, len(d.Objects))
 	}
 	if canStore(&d, p.ID, Toy{ID: id(), Kind: "cloth", Owner: p.Owner}) {

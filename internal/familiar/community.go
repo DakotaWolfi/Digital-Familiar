@@ -15,7 +15,7 @@ type CommunityBuilding struct {
 	Appearance *BuildingAppearance `json:",omitempty"`
 
 	ID, Name, Kind, Owner       string
-	Public, Finished            bool
+	Public, Finished, OwnerAway bool
 	Occupants, Stored, Capacity int
 	Level, Overall              int
 	Maintenance                 MaintenanceStatus
@@ -59,10 +59,14 @@ func (h *Host) communityView() CommunityView {
 	h.DB.view(func(d *Durable) {
 		v.Settings = communitySettings(d)
 		for _, p := range d.Projects {
-			if !isHouse(p) && !communal(p) {
+			if !houseKind(p) {
 				continue
 			}
 			b := CommunityBuilding{Appearance: buildingAppearance(d, p), ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: d.Residents[p.Owner].Name, Public: communal(p), Finished: p.Finished != 0}
+			b.OwnerAway = p.Owner != "" && b.Owner == ""
+			if b.OwnerAway {
+				b.Owner = p.OwnerName
+			}
 			if b.Finished {
 				b.Level, b.Overall = condition(p).Level, conditionPercent(condition(p))
 				space := houseSpace(d, p, "")

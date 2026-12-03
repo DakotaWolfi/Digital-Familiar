@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reopen a populated synthetic v0.4.9 household using the release candidate."""
+"""Reopen a populated synthetic published household using the release candidate."""
 import json
 from pathlib import Path
 import sys
@@ -10,11 +10,11 @@ from uuid import uuid4
 from demo import Device
 
 
-def run(old, new):
+def run(old, new, previous="0.4.9"):
     with tempfile.TemporaryDirectory() as work:
         host = Device(Path(work), "Populated household", "desktop", [str(Path(old).resolve())])
         try:
-            assert host.api("status")["Version"] == "0.4.9"
+            assert host.api("status")["Version"] == previous
             host.api("world", Value="settings", Text=json.dumps({
                 "Limit": 48, "Discovery": 0, "Carry": 1, "Storage": 16, "Paused": True,
             }))
@@ -49,6 +49,10 @@ def run(old, new):
                     if i == 0 and n == 1:
                         toy.update(Kind="pixel", Name="Original fragment", PixelSize=8, PixelSource="fixture",
                                    Pixels="".join(f"{v:02x}805a" for v in range(64)))
+                    if previous == "0.4.10" and i == 0 and n in (3, 6, 9):
+                        toy.update(Kind="crystal", Owner=residents[n//3-1], ResourceOrigin=f"museum-{n}")
+                        if n == 9:
+                            toy["Gift"] = True
                     originals[oid] = toy
             loose = {"ID": uuid4().hex, "Kind": "ball", "Owner": residents[0], "Host": original_host,
                      "State": "available", "X": 250, "Y": 720, "Created": now, "Durability": 100}
@@ -70,17 +74,20 @@ def run(old, new):
             assert {p["ID"] for p in world["Projects"]} == set(buildings)
             objects = {o["ID"]: o for o in world["Objects"]}
             for oid in originals:
-                retained = ("Owner", "Host", "House", "Kind", "Pixels", "PixelSource", "Improvement")
+                retained = ("Owner", "Host", "House", "Kind", "Pixels", "PixelSource", "Improvement", "ResourceOrigin", "Gift", "Stack")
                 assert {k: objects[oid].get(k) for k in retained} == {k: baseline[oid].get(k) for k in retained}, oid
             view = host.api("world", Value="house", Other=buildings[0])
             assert view["Space"]["Storage"] == 72 and view["Space"]["Furniture"] == 1, view["Space"]
+            if previous == "0.4.10":
+                assert any(group["Kind"] == "crystal" and len(group["IDs"]) == 2 for group in view["InventoryGroups"])
+                assert any(reason == "Gift kept individually" for reason in view["StackRestrictions"].values())
             host.api("world", Value="house-store", ID=residents[0], Other=buildings[0], Target=loose["ID"])
             host.stop()
             host.start()
             saved = host.api("world", Value="inspect", Other=loose["ID"])
             assert saved["House"] == buildings[0] and saved["Owner"] == residents[0]
             assert host.api("world", Value="list")["Accounting"]["Stored"] == 204
-            print("Published v0.4.9 upgraded with four residents, six buildings and 203 original possessions. Storage accepted the next item and retained it after restart.")
+            print(f"Published v{previous} upgraded with four residents, six buildings and 203 original possessions. Storage accepted the next item and retained it after restart.")
         finally:
             host.close()
 

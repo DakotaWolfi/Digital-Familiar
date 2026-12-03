@@ -287,7 +287,7 @@ func renderAnimal(k artKey) artFrame {
 		hip -= 4
 		belly += 5
 	}
-	d.animalTail(a, body, floor, osc, k.action, base, detail, tip, ink)
+	d.animalTail(a, hip, body, floor, osc, k.action, base, detail, tip, ink)
 
 	flex := osc * stride
 	if !resting && !sleeping {
@@ -370,59 +370,66 @@ func (d *drawing) animalLeg(root artPoint, floor, offset, rise, width float32, h
 	d.line(pt(foot.x+width*.4, foot.y-1.7), pt(foot.x+width*.4, foot.y-.2), .75, tone(paw, ink, 42))
 }
 
-func (d *drawing) animalTail(a animalDesign, body, floor, wave float32, action string, base, dark, tip, ink color.NRGBA) {
-	root := pt(38, body-2)
-	end := pt(max(a.tailWidth*.9+4, 41-a.tailLength), body-9+wave*4)
-	bend := pt(22, body+10)
+func (d *drawing) animalTail(a animalDesign, hip, body, floor, wave float32, action string, base, dark, tip, ink color.NRGBA) {
+	root := pt(hip-4, body-a.bodyHeight*.21)
+	lift, curve, wag := float32(0), float32(11), float32(3)
 	switch a.markings {
 	case "ruff":
-		end.y = body + 23 + wave*4
-		bend = pt(21, body+12)
+		lift, curve, wag = 17, 7, 5
 	case "bibs":
-		end.y = body + 7 + wave*4
-		bend = pt(17, body+14)
+		lift, curve, wag = 3, 10, 4
 	case "tabby", "shadow":
-		end.y = body - 31 + wave*5
-		bend = pt(10, body-10)
+		lift, curve, wag = -30, -5, 6
 	case "rosettes":
-		end.y = body + 1 + wave*4
-		bend = pt(11, body+22)
+		lift, curve = 4, 17
 	case "spots":
-		end.y = body - 11 + wave*5
-		bend = pt(13, body+12)
+		lift, curve = -6, 12
 	case "patches":
-		end.y = body - 24 + wave*6
-		end.x += 4
-		bend = pt(17, body-7)
+		lift, curve, wag = -20, -6, 8
 	case "saber":
-		end.y = body + 9 + wave*3
-		bend = pt(26, body+1)
+		lift, curve, wag = 5, 1, 2
 	case "scales":
-		end.y = body + 8 + wave*8
-		bend = pt(13, body+21)
+		lift, curve, wag = 9, 15, 5
 	}
-	if action == "sleep" || action == "rest" {
-		end.y = floor - 8
-		bend.y = floor - 2
+	length := a.tailLength
+	switch action {
+	case "walk", "carry":
+		lift, wag = lift*.58, wag*.6
+	case "run":
+		lift, curve, wag = lift*.28-5, curve*.55, wag*.5
+		length += 4
+	case "rest", "sleep":
+		lift, curve, wag = floor-root.y-8, floor-root.y-6, .7
+		length *= .75
+	case "greet", "gift", "happy", "play":
+		lift, wag = lift-7, wag*1.65
+	case "held":
+		lift, curve = max(lift, 9), curve*.5
 	}
-	if action == "happy" || action == "play" {
-		end.y -= wave * 6
-	}
+	end := pt(max(a.tailWidth+4, root.x-length), min(floor-4, root.y+lift+wave*wag))
+	bend := pt(root.x-(root.x-end.x)*.58, min(floor-4, root.y+curve+wave*wag*.45))
 	w := a.tailWidth
-	draw := func(pad float32, shade color.NRGBA) {
-		d.path(root.add(pt(1, -w*.45-pad)), shade,
-			pt(28, body+1-w*.5-pad), pt(bend.x+w*.35, bend.y-w-pad), end.add(pt(2, -w*.34-pad)),
-			end.add(pt(-2, -w*.76-pad)), end.add(pt(-w*.8-pad, -w*.12)), end.add(pt(-w*.59-pad, w*.45+pad)),
-			pt(bend.x-w*.67-pad, bend.y+w*.66+pad), pt(28, body+10+w*.6+pad), root.add(pt(3, w*.55+pad)))
+	shaft, tipWidth := w*.82, w*.32
+	if a.markings == "tabby" || a.markings == "shadow" {
+		shaft, tipWidth = w*.74, w*.68
 	}
-	draw(1.55, ink)
+	if a.markings == "saber" {
+		tipWidth = w * .54
+	}
+	draw := func(border float32, shade color.NRGBA) {
+		d.path(root.add(pt(1, -w*.49-border)), shade,
+			pt(root.x-8, root.y-w*.52-border), pt(bend.x+4, bend.y-shaft-border), end.add(pt(2, -tipWidth-border)),
+			end.add(pt(-tipWidth*.7, -tipWidth-border)), end.add(pt(-tipWidth-border, -tipWidth*.08)), end.add(pt(-tipWidth*.4, tipWidth+border)),
+			pt(bend.x-5, bend.y+shaft+border), pt(root.x-7, root.y+w*.69+border), root.add(pt(2, w*.48+border)))
+	}
+	draw(1.2, ink)
 	draw(0, base)
-	d.path(end.add(pt(1, -w*.32)), tip,
-		end.add(pt(-2, -w*.62)), end.add(pt(-w*.68, -w*.12)), end.add(pt(-w*.54, w*.32)),
-		end.add(pt(-w*.25, w*.43)), end.add(pt(w*.35, w*.32)), end.add(pt(w*.84, w*.1)),
-		end.add(pt(w*.68, .03)), end.add(pt(w*.40, -w*.22)), end.add(pt(1, -w*.32)))
+	d.path(end.add(pt(2, -tipWidth)), tip,
+		end.add(pt(-tipWidth*.7, -tipWidth)), end.add(pt(-tipWidth, -tipWidth*.08)), end.add(pt(-tipWidth*.4, tipWidth)),
+		end.add(pt(1, tipWidth)), end.add(pt(3, tipWidth*.8)), end.add(pt(5, tipWidth*.65)),
+		end.add(pt(3, tipWidth*.25)), end.add(pt(4, -tipWidth*.6)), end.add(pt(2, -tipWidth)))
 	if a.markings == "rosettes" || a.markings == "spots" || a.markings == "tabby" {
-		d.line(end.add(pt(.5, -w*.23)), end.add(pt(w*.1, w*.26)), 1.6, dark)
+		d.line(end.add(pt(3, -tipWidth*.55)), end.add(pt(3, tipWidth*.56)), 1.15, dark)
 	}
 	if a.markings == "scales" {
 		d.poly(dark, end.add(pt(-2, 1)), end.add(pt(-7, -3)), end.add(pt(-4, 5)), end.add(pt(2, 5)))

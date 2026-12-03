@@ -22,6 +22,9 @@ type HouseEvent struct {
 type HouseView struct {
 	Space                  HouseSpace
 	Stacks                 []MaterialStack
+	InventoryGroups        []MaterialStack
+	StackRestrictions      map[string]string
+	Containers             map[string]ContainerSpace
 	Artwork                []Artwork
 	Furniture              map[string]FurnitureInfo
 	Benefits, NextBenefits HomeBenefits
@@ -47,7 +50,10 @@ type HouseView struct {
 }
 
 func isHouse(p Project) bool {
-	return p.Finished != 0 && (communal(p) || contains([]string{"den", "shelter", "nest", "workbench", "corner"}, p.Kind))
+	return p.Finished != 0 && houseKind(p)
+}
+func houseKind(p Project) bool {
+	return communal(p) || contains([]string{"den", "shelter", "nest", "workbench", "corner"}, p.Kind)
 }
 func houseSettings(p Project) HomeInterior {
 	if p.House != nil {
@@ -151,6 +157,9 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 			return
 		}
 		p.OwnerLabel = ownershipLabel(d, p.Owner, p.Helpers, p.Shared || p.Kind == "shelter")
+		if p.OwnerLabel == "" {
+			p.OwnerLabel = p.OwnerName
+		}
 		if communal(p) {
 			p.OwnerLabel = "Community"
 		}
@@ -178,17 +187,24 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 			v.Recipes[k] = copyState(recipe(d, k))
 		}
 		v.Space, v.Artwork, v.Furniture = houseSpace(d, p, ""), houseArt(d, p.ID), furnitureInfo
-		v.Stacks = materialStacks(houseItems(d, p.ID, ""))
+		v.Stacks, v.Containers = inspectStorage(d, houseItems(d, p.ID, ""), p.ID)
+		v.StackRestrictions = map[string]string{}
 		v.Structure, v.Interior = copyState(p), copyState(houseSettings(p))
 		for _, t := range d.Objects {
-			if t.House == pid || t.Actor != "" && t.State != "carried" && d.Work[t.Actor].ReturnHouse == pid {
+			if t.House == pid || loanedFrom(d, t, pid) {
 				t.OwnerLabel = ownershipLabel(d, t.Owner, nil, t.Shared)
+				if t.OwnerLabel == "" && t.Owner != "" && t.Owner == p.Owner {
+					t.OwnerLabel = p.OwnerName
+				}
 				t.Interior = copyState(placementFor(t))
 				if maintainable(t) {
 					item := installedState(t)
 					t.Improvement = &item
 				}
 				v.Items = append(v.Items, t.normal(h.ID))
+				if why := stackingRestriction(t); why != "" {
+					v.StackRestrictions[t.ID] = why
+				}
 				if t.Kind == "cushion" || t.Kind == "pillow" || t.Kind == "blanket" {
 					v.Comfort += 4 * installedState(t).Condition * installedState(t).Quality / 7500
 				}
@@ -199,6 +215,7 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 				v.Depot = append(v.Depot, t.normal(h.ID))
 			}
 		}
+		v.InventoryGroups = inventoryGroups(v.Items)
 		for fid, f := range d.Residents {
 			v.Residents = append(v.Residents, Resident{ID: fid, Name: f.Name})
 			if d.HouseOccupants[fid] != pid {
