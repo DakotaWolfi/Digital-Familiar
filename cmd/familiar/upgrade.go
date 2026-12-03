@@ -235,8 +235,12 @@ func handoff(path string) error {
 		return fail(errors.New("verified executable changed before activation"))
 	}
 	if runtime.GOOS == "windows" && p.GUIHash != "" {
-		if guiSHA, err := update.FileSHA(filepath.Join(filepath.Dir(p.Next), "Familiar.exe")); err != nil || guiSHA != p.GUIHash {
+		stage := filepath.Dir(p.Next)
+		if guiSHA, err := update.FileSHA(filepath.Join(stage, "Familiar.exe")); err != nil || guiSHA != p.GUIHash {
 			return fail(errors.New("verified Windows desktop launcher changed before activation"))
+		}
+		if err := update.VerifyWindowsPair(stage, p.Expected); err != nil {
+			return fail(err)
 		}
 	}
 	if runtime.GOOS == "linux" {
@@ -286,8 +290,11 @@ func handoff(path string) error {
 		}
 		if runtime.GOOS == "windows" {
 			gui := filepath.Join(filepath.Dir(candidate), "Familiar.exe")
-			if c, err := update.StartProcess(gui, "--dir", p.Directory, "gui"); err == nil {
+			if c, err := update.StartProcess(gui, "--dir", p.Directory, "gui", "--after-update"); err == nil {
 				_ = c.Process.Release()
+			} else if p.GUIHash != "" {
+				installResult(p.Directory, "Update "+p.Expected+" verified the backend, but the desktop could not start. Open Digital Familiar from the Start menu or the new Windows package. "+err.Error())
+				return nil
 			}
 		}
 		installResult(p.Directory, "Update "+p.Expected+" completed. Host identity and resident UUIDs and epochs were verified.")

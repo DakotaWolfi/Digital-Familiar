@@ -65,7 +65,7 @@ func Ensure(dir, exe string) (familiar.LocalEndpoint, error) {
 		}
 		return ep, nil
 	}
-	cmd := exec.Command(exe, "--dir", dir, "serve")
+	cmd := exec.Command(backendExecutable(exe), "--dir", dir, "serve")
 	detach(cmd)
 	if e := cmd.Start(); e != nil {
 		return familiar.LocalEndpoint{}, e
@@ -74,7 +74,7 @@ func Ensure(dir, exe string) (familiar.LocalEndpoint, error) {
 	for i := 0; i < 60; i++ {
 		time.Sleep(100 * time.Millisecond)
 		if ep, ok := check(); ok {
-			return ep, nil
+			return ep, checkEdition(dir, exe, ep)
 		}
 	}
 	return familiar.LocalEndpoint{}, fmt.Errorf("runtime did not start in %s; run serve in a terminal for diagnostics", dir)

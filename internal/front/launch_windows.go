@@ -18,7 +18,9 @@ func quiet(c *exec.Cmd) {
 func detach(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000200}
 }
-func Companion(dir, exe string, ep familiar.LocalEndpoint) error { return Launch(dir, exe, ep) }
+func Companion(dir, exe string, ep familiar.LocalEndpoint) error { return Launch(dir, exe, ep, false) }
+
+var ErrUpgradeStarted = errors.New("state-preserving upgrade helper started")
 
 func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error {
 	ctx, stop := shortContext()
@@ -63,7 +65,7 @@ func checkEdition(dir, exe string, ep familiar.LocalEndpoint) error {
 		return e
 	}
 	_ = cmd.Process.Release()
-	return errors.New("the state-preserving upgrade helper is running")
+	return ErrUpgradeStarted
 }
 
 func StartCompanion(dir, exe string, args []string) error {
@@ -71,8 +73,23 @@ func StartCompanion(dir, exe string, args []string) error {
 		return fmt.Errorf("use Windows companion preferences in the tray")
 	}
 	ep, e := Ensure(dir, exe)
+	if errors.Is(e, ErrUpgradeStarted) {
+		return nil
+	}
 	if e != nil {
 		return e
 	}
 	return Companion(dir, exe, ep)
+}
+
+func backendExecutable(exe string) string {
+	cli := filepath.Join(filepath.Dir(exe), "familiar-cli.exe")
+	if fi, err := os.Stat(cli); err == nil && fi.Mode().IsRegular() {
+		return cli
+	}
+	return exe
+}
+
+func ShowLaunchError(err error) {
+	api(user, "MessageBoxW", 0, ptr(u(err.Error())), ptr(u("Digital Familiar")), 0x10)
 }

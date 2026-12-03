@@ -307,6 +307,22 @@ func (d *desk) action(id int) {
 	case 245:
 		d.webPage("", "page=diagnostics")
 		return
+	case 246, 247:
+		message := "Install a stable launcher and Start menu shortcut? Existing executables and familiar data will be kept."
+		if id == 247 {
+			message = "Install a stable launcher with Start menu and desktop shortcuts? Existing executables and familiar data will be kept."
+		}
+		if api(user, "MessageBoxW", d.main, ptr(u(d.tr(message))), ptr(u("Digital Familiar")), 0x124) != 6 {
+			return
+		}
+		go func(desktop bool) {
+			message := "Windows shortcuts are ready."
+			if err := InstallShortcut(d.dir, d.exe, desktop); err != nil {
+				message = err.Error()
+			}
+			d.post(result{message: message})
+		}(id == 247)
+		return
 	case 107:
 		d.popup(false)
 		return
@@ -373,7 +389,14 @@ func (d *desk) action(id int) {
 	case 206, 207, 208, 213:
 		d.settings.FPS = map[int]int{206: 6, 207: 18, 208: 30, 213: 0}[id]
 	case 209, 210:
-		args := []string{"add", `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, "/v", "DigitalFamiliar", "/t", "REG_SZ", "/d", fmt.Sprintf(`"%s" --dir "%s" gui`, d.exe, d.dir), "/f"}
+		launcher := update.WindowsLauncher(d.dir)
+		if id == 209 {
+			if _, err := os.Stat(launcher); err != nil {
+				setText(d.status, d.tr("Install the Start menu shortcut before enabling automatic startup."))
+				return
+			}
+		}
+		args := []string{"add", `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, "/v", "DigitalFamiliar", "/t", "REG_SZ", "/d", fmt.Sprintf(`"%s" --dir "%s" gui`, launcher, d.dir), "/f"}
 		if id == 210 {
 			args = []string{"delete", args[1], "/v", "DigitalFamiliar", "/f"}
 		}
@@ -498,6 +521,8 @@ func (d *desk) popup(tray bool) {
 	add(206, "6 frames per second", p.FPS == 6)
 	add(207, "18 frames per second", p.FPS == 18)
 	add(208, "30 frames per second", p.FPS == 30)
+	add(246, "Install Start menu shortcut…", false)
+	add(247, "Install Start menu and desktop shortcuts…", false)
 	add(209, "Start with Windows", false)
 	add(210, "Disable automatic startup", false)
 	if tray {
@@ -1009,24 +1034,37 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 	return api(user, "DefWindowProcW", hwnd, m, w, l)
 })
 
-func Launch(dir, exe string, ep familiar.LocalEndpoint) error {
+func Launch(dir, exe string, ep familiar.LocalEndpoint, afterUpdate bool) error {
 	identity, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		identity = dir
 	}
 	name := fmt.Sprintf("Local\\DigitalFamiliarDesktop-%x", sha256.Sum256([]byte(strings.ToLower(identity))))
-	lock, _, err := kernel.NewProc("CreateMutexW").Call(0, 0, ptr(u(name)))
-	if lock == 0 {
-		return fmt.Errorf("reserve desktop interface: %w", err)
+	var lock uintptr
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		var err error
+		lock, _, err = kernel.NewProc("CreateMutexW").Call(0, 0, ptr(u(name)))
+		if lock == 0 {
+			return fmt.Errorf("reserve desktop interface: %w", err)
+		}
+		if err != syscall.ERROR_ALREADY_EXISTS {
+			break
+		}
+		api(kernel, "CloseHandle", lock)
+		if !afterUpdate {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the previous desktop interface is still closing; reopen Digital Familiar")
+		}
+		time.Sleep(180 * time.Millisecond)
 	}
 	defer func() {
 		if lock != 0 {
 			api(kernel, "CloseHandle", lock)
 		}
 	}()
-	if err == syscall.ERROR_ALREADY_EXISTS {
-		return nil
-	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	d := &desk{placements: make(chan familiar.Command, 24), pendingToys: map[string]familiar.Toy{}, toys: map[uintptr]familiar.Toy{}, dir: dir, exe: exe, ep: ep, pets: map[uintptr]*companion{}, ch: make(chan result, 16), done: make(chan struct{}), bubbles: map[uintptr]*companion{}, pelts: map[string][]byte{}, settings: prefs{Companions: true, ClickThrough: false, Top: true, TextMode: "changes", Movement: 1}}
