@@ -7,9 +7,12 @@ import struct
 import sys
 from zipfile import ZipFile
 
+from release_metadata import PACKAGED_NOTES, load_release
+
 root=Path(__file__).resolve().parents[1]
 folder=Path(sys.argv[1])
-version=(root/"VERSION").read_text().strip()
+release=load_release(root)
+version=release.version
 prefix="Digital-Familiar-"+version+"-"
 win,linux,apk,side=[prefix+suffix for suffix in ("Windows-x64.zip","Linux.zip","Android-arm64.apk","Android-Side-by-Side-arm64.apk")]
 sums={}
@@ -21,7 +24,7 @@ assert set(sums)=={win,linux,apk,side},"unexpected manifest contents"
 for name,digest in sums.items():
     assert hashlib.sha256((folder/name).read_bytes()).hexdigest()==digest,name
 
-docs={"README.md","LICENSE","THIRD_PARTY_NOTICES.txt",*["docs/"+s+".md" for s in ("architecture","hardware","licensing","verification","verification-v020","verification-v021","verification-v030","verification-v031","little-engineers","android-signing","upgrade","troubleshooting","release-notes","minds","verification-v040","verification-v041","living-world","neighbours","verification-v042","verification-v043","home-improvement","companionship","verification-v044","little-architects","verification-v045","embedded-habitats","verification-v046","global-travel","verification-v0471","verification-v0472","verification-v048","verification-v0481","verification-v0482","verification-v049")] }
+docs={"README.md","LICENSE","THIRD_PARTY_NOTICES.txt",PACKAGED_NOTES,*["docs/"+s+".md" for s in ("architecture","hardware","licensing","verification","verification-v020","verification-v021","verification-v030","verification-v031","little-engineers","android-signing","upgrade","troubleshooting","minds","verification-v040","verification-v041","living-world","neighbours","verification-v042","verification-v043","home-improvement","companionship","verification-v044","little-architects","verification-v045","embedded-habitats","verification-v046","global-travel","verification-v0471","verification-v0472","verification-v048","verification-v0481","verification-v0482","verification-v049")] }
 docs.update("docs/artwork/"+name+".webp" for name in ("classic","full","species","species-enlarged"))
 docs.update(["docs/inventory-verification/README.md", "docs/inventory-verification/gallery-phone.png", "docs/inventory-verification/inventory-640.png"])
 docs.update("docs/inventory-polish/"+name for name in (
@@ -34,7 +37,9 @@ for name,expected in [(win,docs|native),(linux,docs|linuxfiles)]:
     with ZipFile(folder/name) as z:
         assert len(z.namelist())==len(expected) and set(z.namelist())==expected
         assert z.testzip() is None
-        for n in docs:assert z.read(n)==(root/n).read_bytes(),n
+        for n in docs:
+            source = release.notes if n == PACKAGED_NOTES else root / n
+            assert z.read(n) == source.read_bytes(), n
         if name==win:
             assert z.read("Upgrade-Familiar.ps1")== (root/"packaging/Upgrade-Familiar.ps1").read_bytes()
             for n,subsystem in [("Familiar.exe",2),("familiar-cli.exe",3)]:
