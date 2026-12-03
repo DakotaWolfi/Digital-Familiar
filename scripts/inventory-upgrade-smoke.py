@@ -32,6 +32,7 @@ def run(old, new, previous="0.4.9"):
             state = json.loads(statefile.read_bytes())
             now = int(time.time())
             originals = {}
+            crystal_ids = []
             for i, (pid, count) in enumerate(zip(buildings, [39, 45, 41, 38, 19, 21], strict=True)):
                 house = state["Projects"][pid]
                 house.update(Finished=now, Stage=2, House={"Storage": 70 if i == 0 else 64 if i < 4 else 24,
@@ -53,6 +54,7 @@ def run(old, new, previous="0.4.9"):
                         toy.update(Kind="crystal", Owner=residents[n//3-1], ResourceOrigin=f"museum-{n}")
                         if n == 9:
                             toy["Gift"] = True
+                        crystal_ids.append(oid)
                     originals[oid] = toy
             loose = {"ID": uuid4().hex, "Kind": "ball", "Owner": residents[0], "Host": original_host,
                      "State": "available", "X": 250, "Y": 720, "Created": now, "Durability": 100}
@@ -73,20 +75,38 @@ def run(old, new, previous="0.4.9"):
             world = host.api("world", Value="list")
             assert {p["ID"] for p in world["Projects"]} == set(buildings)
             objects = {o["ID"]: o for o in world["Objects"]}
+            assert set(objects) == set(baseline)
             for oid in originals:
                 retained = ("Owner", "Host", "House", "Kind", "Pixels", "PixelSource", "Improvement", "ResourceOrigin", "Gift", "Stack")
                 assert {k: objects[oid].get(k) for k in retained} == {k: baseline[oid].get(k) for k in retained}, oid
             view = host.api("world", Value="house", Other=buildings[0])
-            assert view["Space"]["Storage"] == 72 and view["Space"]["Furniture"] == 1, view["Space"]
+            space = view["Space"]
+            assert (space["Storage"], space["Furniture"], space["Stored"]) == (72, 1, 38), space
+            accounting = world["Accounting"]
+            assert (accounting["Stored"], accounting["Furniture"], accounting["StoredSlots"]) == (203, 1, 202), accounting
             if previous == "0.4.10":
-                assert any(group["Kind"] == "crystal" and len(group["IDs"]) == 2 for group in view["InventoryGroups"])
-                assert any(reason == "Gift kept individually" for reason in view["StackRestrictions"].values())
+                crystals = {item["ID"]: item for item in view["Items"] if item["Kind"] == "crystal"}
+                assert set(crystals) == set(crystal_ids), crystals
+                for oid in crystal_ids:
+                    item, original = crystals[oid], originals[oid]
+                    assert (item["Owner"], item["Host"], item["House"], item["State"], item["Shared"]) == (
+                        original["Owner"], original_host, buildings[0], "stored", False), item
+                    assert bool(item.get("Gift")) == original.get("Gift", False), item
+                    assert item["ResourceOrigin"] == original["ResourceOrigin"], item
+                groups = [group for group in view["InventoryGroups"] if group["Kind"] == "crystal"]
+                assert [group["IDs"] for group in groups] == [sorted(crystal_ids)], groups
+                ordinary = [oid for oid in crystal_ids if not originals[oid].get("Gift")]
+                gift = next(oid for oid in crystal_ids if originals[oid].get("Gift"))
+                batches = [batch for batch in view["Stacks"] if batch["Kind"] == "crystal"]
+                assert [(batch["IDs"], batch.get("Editable")) for batch in batches] == [(sorted(ordinary), True)], batches
+                assert view["StackRestrictions"].get(gift) == "Gift excluded from batch editing"
             host.api("world", Value="house-store", ID=residents[0], Other=buildings[0], Target=loose["ID"])
             host.stop()
             host.start()
             saved = host.api("world", Value="inspect", Other=loose["ID"])
             assert saved["House"] == buildings[0] and saved["Owner"] == residents[0]
-            assert host.api("world", Value="list")["Accounting"]["Stored"] == 204
+            accounting = host.api("world", Value="list")["Accounting"]
+            assert (accounting["Stored"], accounting["StoredSlots"]) == (204, 203), accounting
             print(f"Published v{previous} upgraded with four residents, six buildings and 203 original possessions. Storage accepted the next item and retained it after restart.")
         finally:
             host.close()
