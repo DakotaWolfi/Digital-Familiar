@@ -250,7 +250,13 @@ def main():
         expect(roaming).to_have_css("background-color","rgb(21, 42, 35)")
         page.evaluate(update_roaming,"active")
         expect(roaming).to_have_accessible_name("Pocket companions · Roaming active")
+        page.set_viewport_size({"width":592,"height":296})  # API 35 landscape after system insets.
+        header_link=page.get_by_role("link",name="Pocket companions · Roaming active",exact=True)
+        expect(header_link).to_be_in_viewport(ratio=1)
+        expect(header_link).to_have_attribute("href","/local-roaming?lang=en")
         page.evaluate(update_roaming,"hidden")
+        expect(page.get_by_role("link",name="Pocket companions · Roaming hidden",exact=True)).to_be_in_viewport(ratio=1)
+        page.set_viewport_size({"width":390,"height":810})
         expect(roaming).to_have_accessible_name("Pocket companions · Roaming hidden")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator("#mindpanel > summary").click()

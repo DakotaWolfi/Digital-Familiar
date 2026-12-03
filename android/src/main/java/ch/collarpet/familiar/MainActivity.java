@@ -7,6 +7,7 @@ import android.content.ClipData;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.provider.Settings;
 import android.widget.Toast;
@@ -89,6 +90,13 @@ public final class MainActivity extends Activity {
         if (RoamingService.stateObserver==roamingObserver) RoamingService.stateObserver=null;
         super.onPause();
     }
+    @Override public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        // Let the existing dashboard resize with its scroll, focus and accessibility state.
+        getWindow().getDecorView().requestApplyInsets();
+        if (web!=null) web.invalidate();
+    }
+
     private void connect() {
         if (closed) return;
         probe.execute(() -> {
@@ -152,6 +160,11 @@ public final class MainActivity extends Activity {
                 if (!closed && r.isForMainFrame() && view == web) {
                     setContentView(status); web=null; view.destroy(); retry();
                 }
+            }
+        });
+        web.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+            if (view==web && (right-left!=oldRight-oldLeft || bottom-top!=oldBottom-oldTop)) {
+                refreshRoamingStatus();
             }
         });
         FrameLayout dashboard=new FrameLayout(this);

@@ -30,6 +30,14 @@ def point(node):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
+def has_extent(node):
+    bounds = re.findall(r"\d+", node.get("bounds", ""))
+    if len(bounds) != 4:
+        return False
+    x1, y1, x2, y2 = map(int, bounds)
+    return x2 > x1 and y2 > y1
+
+
 def focused_window():
     return next((line.strip() for line in adb("shell", "dumpsys", "window", "displays").splitlines()
                  if "mCurrentFocus=Window{" in line), "")
@@ -90,7 +98,8 @@ def capture_failure(output):
         activity = adb("shell", "dumpsys", "activity", "activities")
         resumed = [line.strip() for line in activity.splitlines()
                    if "topResumedActivity" in line or "mResumedActivity" in line]
-        return "\n".join([focused_window(), *resumed, adb("shell", "appops", "get", APP, OP)])
+        overlay = f"roaming service={roaming_service()}, overlay windows={len(windows())}, sprite bounds={sprite_rect()}"
+        return "\n".join([focused_window(), *resumed, adb("shell", "appops", "get", APP, OP), overlay])
 
     if output:
         try:
@@ -116,7 +125,7 @@ def header_control(status="Roaming stopped", label="Pocket companions"):
             if web.get("class") != "android.webkit.WebView":
                 continue
             for node in web.iter("node"):
-                if node is web or node.get("enabled") != "true":
+                if node is web or node.get("enabled") != "true" or not has_extent(node):
                     continue
                 names = {node.get("text", ""), node.get("content-desc", "")}
                 if any(label in name and status in name for name in names):
@@ -263,9 +272,14 @@ def run(apk, output):
         adb("shell", "wm", "user-rotation", "lock", "1")
         until("landscape configuration", lambda: "-land-" in adb("shell", "am", "get-config"), 20)
         until("bounded landscape overlay", lambda: len(windows()) == 1 and bounds_on_screen(height, width), 20)
-        header_control("Roaming active")
+        landscape_control = header_control("Roaming active")
         save(output, "android-roaming-landscape.png")
+        tap_at(landscape_control)
+        visible_action("Hide companions")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
         adb("shell", "wm", "user-rotation", "lock", "0")
+        until("portrait configuration", lambda: "-port-" in adb("shell", "am", "get-config"), 20)
+        header_control("Roaming active")
 
         adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
         until("screen-off suspension", lambda: not windows(), 12)
