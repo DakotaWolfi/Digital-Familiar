@@ -1,6 +1,9 @@
 package familiar
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestSpecializedStoragePreservesLegacyOverflowAndRepairRoom(t *testing.T) {
 	p := Project{ID: "den", Kind: "den", Finished: 1, Owner: "resident", House: &HomeInterior{Storage: 16}}
@@ -23,5 +26,29 @@ func TestSpecializedStoragePreservesLegacyOverflowAndRepairRoom(t *testing.T) {
 	}
 	if !canStore(&d, p.ID, loan) || len(d.Objects) != 12 || !d.Objects["b"].Pinned {
 		t.Fatal("reorganization, identity or protection changed")
+	}
+}
+
+func TestSpecializedStorageSeparatesOverfullHomeFromLegacyDepot(t *testing.T) {
+	p := Project{ID: "jenna-home", Kind: "den", Finished: 1, Owner: "jenna", House: &HomeInterior{Storage: 78}}
+	d := Durable{Projects: map[string]Project{p.ID: p}, Objects: map[string]Toy{}}
+	for i := range 100 {
+		tile := Toy{ID: fmt.Sprintf("stored-%d", i), Kind: "pixel", State: "stored", House: p.ID, Owner: p.Owner, Pinned: true}
+		d.Objects[tile.ID] = tile
+	}
+	for i := range 12 {
+		tile := Toy{ID: fmt.Sprintf("loose-%d", i), Kind: "pixel", State: "available"}
+		d.Objects[tile.ID] = tile
+	}
+	a := objectAccounting(&d)
+	if a.DepotStored != 0 || a.DepotLimit != 120 || a.StoredSlots != 100 || a.StoredLimit != 198 ||
+		a.Loose != 12 || a.LooseLimit != 25 || a.CategoryLimits["pixels"] != 12 || a.LooseByCategory["pixels"] != 12 {
+		t.Fatalf("reported household accounting changed: %+v", a)
+	}
+	wood := Toy{ID: "repair", Kind: "wood"}
+	if a.BuildingStorageCategories["general"].OverCapacity == 0 || a.DepotStorageCategories["general"].OverCapacity != 0 ||
+		canStore(&d, p.ID, wood) || !canStore(&d, "", wood) || !canStore(&d, p.ID, d.Objects["stored-99"]) ||
+		looseCapacity(&d, "pixel", "") == nil || len(d.Objects) != 112 || !d.Objects["stored-99"].Pinned {
+		t.Fatal("overfull storage admitted new items, borrowed depot space, or changed protected possessions")
 	}
 }

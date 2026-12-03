@@ -81,6 +81,49 @@ def run(args):
         assert not errors, errors
         print("Phone gallery, rectangular previews, reversible exhibition, protected gift, explicit recycle and exact pigment balance passed.")
 
+        host.stop()
+        state["Artworks"] = {}
+        state["Projects"] = {
+            name: dict(ID=name, Name=title, Kind="den", Finished=int(time.time()), Stage=2,
+                       Owner=resident, OwnerName=label, House={"Storage": capacity})
+            for name, title, resident, label, capacity in [
+                ("assigned", "Iris home", owner, "Iris", 78),
+                ("away", "Hazel home", "away-owner", "Hazel", 0),
+                ("unused", "Spare home", "", "", 0),
+            ]
+        }
+        state["Objects"] = {
+            f"fragment-{i}": dict(ID=f"fragment-{i}", Kind="pixel", PixelSize=8, Pixels="604020"*64,
+                                  State="stored" if i < 100 else "available", House="assigned" if i < 100 else "",
+                                  Owner=owner if i < 100 else "", Pinned=i < 100)
+            for i in range(112)
+        }
+        store.write_text(json.dumps(state), encoding="utf-8")
+        host.start()
+        dashboard = host.ep["URL"] + "/#key=" + host.ep["Token"]
+        page.goto(dashboard)
+        cards = page.locator(".building-card")
+        home = cards.filter(has_text="Iris home")
+        expect(home).to_contain_text("Assigned home · Iris")
+        expect(home).to_contain_text("Currently empty · Building storage 100 / 78 · Slots over capacity 22")
+        expect(cards.filter(has_text="Hazel home")).to_contain_text("Assigned home · Hazel · Owner away")
+        expect(cards.filter(has_text="Spare home")).to_contain_text("Unassigned home")
+        page.locator("#worldview > summary").tap()
+        page.locator("#world-accounting > summary").tap()
+        counts = page.locator("#world-counts")
+        figures = {"Building storage": "100 / 78 · Slots over capacity 22", "Legacy depot storage": "0 / 120",
+                   "Combined storage total": "100 / 198", "Loose slots · pixels": "12 / 12"}
+        for label, amount in figures.items():
+            expect(counts.get_by_text(label, exact=True).locator("xpath=following-sibling::dd[1]")).to_have_text(amount)
+        page.get_by_text("Building storage by category", exact=True).tap()
+        expect(page.locator("#world-building-pools")).to_contain_text("Assigned to flexible storage")
+        host.api("interface-language", Value="de")
+        page.goto(dashboard)
+        expect(home).to_contain_text("Derzeit leer · Gebäudelager 100 / 78")
+        expect(cards.filter(has_text="Spare home")).to_contain_text("Nicht zugewiesenes Zuhause")
+        assert not errors, errors
+        print("Phone verified the isolated legacy depot, 100/78 home overflow, 12 loose fragments and localized home assignment.")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

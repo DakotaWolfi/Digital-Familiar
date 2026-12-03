@@ -161,9 +161,15 @@ func TestVisitorHospitalityDoesNotGrantPropertyAccess(t *testing.T) {
 	if h.Summary().Guests[0].Scene.Inside != p.ID {
 		t.Fatal("invited visitor did not enter")
 	}
+	if b := h.communityView().Buildings[0]; b.Occupants != 1 || !b.Assigned || b.OwnerAway {
+		t.Fatalf("the assigned home's count omitted an authorized visitor: %+v", b)
+	}
 	require(t, action("revoke", p.ID))
 	if h.Summary().Guests[0].Scene.Inside != "" {
 		t.Fatal("revoked visitor remained inside")
+	}
+	if b := h.communityView().Buildings[0]; b.Occupants != 0 || !b.Assigned {
+		t.Fatalf("revocation must leave an assigned, currently empty home: %+v", b)
 	}
 	if action("collect", item) == nil {
 		t.Fatal("private item was collected")

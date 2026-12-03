@@ -16,6 +16,7 @@ type CommunityBuilding struct {
 
 	ID, Name, Kind, Owner       string
 	Public, Finished, OwnerAway bool
+	Assigned                    bool
 	Occupants, Stored, Capacity int
 	Level, Overall              int
 	Maintenance                 MaintenanceStatus
@@ -56,6 +57,8 @@ func communalAvailable(d *Durable, kind string) bool {
 
 func (h *Host) communityView() CommunityView {
 	var v CommunityView
+	h.globalViewMu.RLock()
+	defer h.globalViewMu.RUnlock()
 	h.DB.view(func(d *Durable) {
 		v.Settings = communitySettings(d)
 		for _, p := range d.Projects {
@@ -63,6 +66,7 @@ func (h *Host) communityView() CommunityView {
 				continue
 			}
 			b := CommunityBuilding{Appearance: buildingAppearance(d, p), ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: d.Residents[p.Owner].Name, Public: communal(p), Finished: p.Finished != 0}
+			b.Assigned = !b.Public && (p.Owner != "" || len(p.Helpers) != 0 && (p.Shared || p.Kind == "shelter"))
 			b.OwnerAway = p.Owner != "" && b.Owner == ""
 			if b.OwnerAway {
 				b.Owner = p.OwnerName
@@ -74,8 +78,13 @@ func (h *Host) communityView() CommunityView {
 				b.Maintenance = maintenanceStatus(d, p)
 				cfg := houseSettings(p)
 				b.History = copyState(cfg.History[max(0, len(cfg.History)-6):])
-				for _, house := range d.HouseOccupants {
-					if house == p.ID {
+				for fid, house := range d.HouseOccupants {
+					if house == p.ID && d.Residents[fid].ID != "" {
+						b.Occupants++
+					}
+				}
+				for _, guest := range h.globalActivities {
+					if guest.Scene.Inside == p.ID && guest.active() && !guest.Trip.Recall && guestHouseAccess(d, guest, p) == nil {
 						b.Occupants++
 					}
 				}

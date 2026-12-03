@@ -22,7 +22,7 @@ type ContainerSpace struct {
 }
 
 type StoragePool struct {
-	Used, Capacity, Available, Overflow int
+	Used, Capacity, Available, Overflow, OverCapacity int
 }
 
 var storageKinds = []string{"materials", "electronics", "food", "artwork", "treasures", "toys"}
@@ -56,22 +56,26 @@ func storagePools(kind string, base, total int, items []Toy) map[string]StorageP
 		weights = [6]int{18, 8, 35, 8, 5, 8}
 	}
 	counts := map[string]int{}
+	stored := 0
 	for _, t := range items {
 		if t.State != "installed" {
 			counts[storageKind(t)]++
+			stored++
 		}
 	}
+	room := max(0, total-stored)
 	pools := make(map[string]StoragePool, len(storageKinds)+1)
 	flex := StoragePool{Used: counts["general"], Capacity: total}
 	for i, k := range storageKinds {
 		limit := base * weights[i] / 100
 		used := min(counts[k], limit)
 		overflow := counts[k] - used
-		pools[k] = StoragePool{Used: used, Capacity: limit, Available: limit - used, Overflow: overflow}
+		pools[k] = StoragePool{Used: used, Capacity: limit, Available: min(room, limit-used), Overflow: overflow}
 		flex.Used += overflow
 		flex.Capacity -= limit
 	}
 	flex.Available = max(0, flex.Capacity-flex.Used)
+	flex.OverCapacity = max(0, flex.Used-flex.Capacity)
 	pools["general"] = flex
 	return pools
 }

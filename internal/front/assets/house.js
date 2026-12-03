@@ -345,7 +345,7 @@ async function loadHouse(fill=false){
  $('house-improve').disabled=!!plan;$('house-help').disabled=!plan;$('house-cancel-improvement').disabled=!plan;
  chooseOptions($('house-plan'),(h.Plans||[]).map(p=>[p.Name,(p.Name.startsWith('upgrade/')?tr('Upgrade furniture')+' · '+tr(itemsInside().find(t=>t.ID===p.Name.slice(8))?.Name||p.Name):tr(p.Name.startsWith('object/')?itemsInside().find(t=>t.ID===p.Name.slice(7))?.Name||p.Name:p.Name))+' · '+Object.entries(p.Materials).map(([k,n])=>n+' × '+tr(k)).join(', ')]));
  $('house-usage').textContent=h.Space.Stored+'/'+h.Space.Storage;
- $('inventory-capacity').textContent=tr('Storage slots')+' '+h.Space.Stored+' / '+h.Space.Storage+' · '+tr('Furniture space')+' '+h.Space.Footprint+' / '+h.Space.RoomSpace+(h.Space.Reserved?' · '+tr('Reserved slots')+' '+h.Space.Reserved:'')+(h.Space.Stored>h.Space.Storage?' · '+tr('Over capacity'):'');
+ $('inventory-capacity').textContent=tr('Building storage')+' '+storageSlotUsage(h.Space.Stored,h.Space.Storage,h.Space.Reserved)+' · '+tr('Furniture space')+' '+h.Space.Footprint+' / '+h.Space.RoomSpace;
  $('storage-pools').replaceChildren(...storagePoolRows(h.Space.Categories).flatMap(([label,value])=>[node('dt',label),node('dd',value)]));
  const view={Recipes:h.Recipes,Objects:h.Depot,Projects:h.DestinationHouses};
  currentWorld=view;
@@ -571,10 +571,11 @@ async function updateCommunity(fill=false){
   const link=node('a',b.Finished?'Open house':'Inspect construction','open-building');
   link.href=b.Finished?houseLink(b.ID):'/?world=1&object='+encodeURIComponent(b.ID)+'#key='+encodeURIComponent(key);
   link.setAttribute('aria-label',link.textContent+' · '+name.textContent);
-  const owner=b.Public?tr('Community'):b.Owner||tr('Owner away');
-  entry.append(name,node('small',owner+(b.Owner&&b.OwnerAway&&!b.Public?' · '+tr('Owner away'):'')));
+  const owner=b.Public?tr('Community'):b.Assigned?tr('Assigned home'):tr('Unassigned home');
+  entry.append(name,node('small',[owner,b.Public?'':b.Owner,b.OwnerAway&&!b.Public?tr('Owner away'):''].filter(Boolean).join(' · ')));
   if(b.Finished){
-   entry.append(node('small',tr(b.Occupants?'Current occupants':'Vacant')+(b.Occupants?' '+b.Occupants:'')+' · '+tr('Storage')+' '+b.Stored+'/'+b.Capacity),conditionBar('Condition',b.Overall),maintenanceSummary(b.Maintenance));
+   const presence=b.Occupants?tr('Current occupants')+' '+b.Occupants:tr('Currently empty');
+   entry.append(node('small',presence+' · '+tr('Building storage')+' '+storageSlotUsage(b.Stored,b.Capacity)),conditionBar('Condition',b.Overall),maintenanceSummary(b.Maintenance));
    for(const e of (b.History||[]).slice(-3).reverse())entry.append(node('small',[e.Name,tr(houseLabels[e.Action]||e.Action),tr(e.Object)].filter(Boolean).join(' · ')));
   }else entry.append(node('small','Under construction'));
   entry.append(link);
