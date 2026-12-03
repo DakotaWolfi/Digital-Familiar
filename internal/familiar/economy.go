@@ -18,7 +18,10 @@ func householdReserve(d *Durable) map[string]materialReserve {
 		if !ok || t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "" || t.Hidden || t.Locked || t.Pinned || t.Gift || t.Favourite || (t.State != "stored" && t.State != "available" && t.State != "") {
 			continue
 		}
-		if t.Owner != "" && d.Residents[t.Owner].ID == "" {
+		if t.Owner != "" && (d.Residents[t.Owner].ID == "" || t.House != "" && !houseAccess(d.Projects[t.House], t.Owner)) {
+			continue
+		}
+		if t.Owner == "" && t.House != "" && !communal(d.Projects[t.House]) && d.Residents[d.Projects[t.House].Owner].ID == "" {
 			continue
 		}
 		r.Stock++
@@ -26,7 +29,7 @@ func householdReserve(d *Durable) map[string]materialReserve {
 	}
 	for _, f := range d.Residents {
 		for _, t := range inventory(f) {
-			if r, ok := reserves[t.Kind]; ok && !t.Locked && !t.Favourite {
+			if r, ok := reserves[t.Kind]; ok && !t.Locked && !t.Favourite && !t.Pinned && !t.Gift && looseRoom(d, t.Kind, "") {
 				r.Stock++
 				reserves[t.Kind] = r
 			}
@@ -44,7 +47,9 @@ func discoveryKind(d *Durable, kind string, seed uint32) string {
 				n++
 			}
 		}
-		if n >= max(2, min(len(d.Residents), 4)) {
+		// Leave room for essentials when nonessential loose finds approach the limit.
+		loose, _ := looseUsage(d, "")
+		if n >= max(2, min(len(d.Residents), 4)) || loose >= max(0, looseLimit(d)-3) {
 			return ""
 		}
 		return kind

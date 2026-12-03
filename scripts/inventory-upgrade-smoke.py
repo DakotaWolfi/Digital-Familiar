@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reopen a populated synthetic published household using the release candidate."""
+"""Reopen a populated household from a published or merged runtime."""
 import json
 from pathlib import Path
 import sys
@@ -13,6 +13,7 @@ from demo import Device
 def run(old, new, previous="0.4.9"):
     with tempfile.TemporaryDirectory() as work:
         host = Device(Path(work), "Populated household", "desktop", [str(Path(old).resolve())])
+        peer = None
         try:
             assert host.api("status")["Version"] == previous
             host.api("world", Value="settings", Text=json.dumps({
@@ -25,6 +26,17 @@ def run(old, new, previous="0.4.9"):
             for i, kind in enumerate(["den"] * 4 + ["community warehouse", "community workshop"]):
                 buildings.append(host.api("world", ID=residents[i % 4], Value="build", Name=kind,
                                           X=235 + i * 95, Y=715)["ID"])
+            if previous == "0.4.11":
+                peer = Device(Path(work), "Portable fixture", "portable", [str(Path(old).resolve())])
+                peer.api("join", Invitation=host.api("invite"))
+                config = host.api("config")
+                config["MaxResidents"] = 5
+                host.api("configure", Settings=config)
+                traveller = host.api("create", Name="Traveller")["ID"]
+                host.api("reserve", ID=traveller)
+                assert host.api("migrate", ID=traveller, Target=peer.id)["Ready"]
+                original_traveller = peer.api("get", ID=traveller)
+                assert traveller in host.api("status")["Reserved"]
             before = {fid: host.api("get", ID=fid) for fid in residents}
             original_host = host.id
             host.stop()
@@ -33,6 +45,7 @@ def run(old, new, previous="0.4.9"):
             now = int(time.time())
             originals = {}
             crystal_ids = []
+            mosaic_ids = []
             for i, (pid, count) in enumerate(zip(buildings, [39, 45, 41, 38, 19, 21], strict=True)):
                 house = state["Projects"][pid]
                 house.update(Finished=now, Stage=2, House={"Storage": 70 if i == 0 else 64 if i < 4 else 24,
@@ -50,6 +63,13 @@ def run(old, new, previous="0.4.9"):
                     if i == 0 and n == 1:
                         toy.update(Kind="pixel", Name="Original fragment", PixelSize=8, PixelSource="fixture",
                                    Pixels="".join(f"{v:02x}805a" for v in range(64)))
+                    if previous == "0.4.11" and i == 0:
+                        if n in (1, 2):
+                            toy.update(Kind="pixel", Name=f"Original fragment {n}", PixelSize=8, PixelSource="fixture",
+                                       Pixels="".join(f"{v:02x}805{n}" for v in range(64)))
+                            mosaic_ids.append(oid)
+                        if n == 4:
+                            toy.update(Pinned=True, Gift=True, ResourceOrigin="pre-upgrade gift")
                     if previous == "0.4.10" and i == 0 and n in (3, 6, 9):
                         toy.update(Kind="crystal", Owner=residents[n//3-1], ResourceOrigin=f"museum-{n}")
                         if n == 9:
@@ -59,6 +79,11 @@ def run(old, new, previous="0.4.9"):
             loose = {"ID": uuid4().hex, "Kind": "ball", "Owner": residents[0], "Host": original_host,
                      "State": "available", "X": 250, "Y": 720, "Created": now, "Durability": 100}
             state["Objects"] = {**originals, loose["ID"]: loose}
+            if mosaic_ids:
+                state["Artworks"] = {"original-artwork": {
+                    "ID": "original-artwork", "House": buildings[0], "Owner": residents[0],
+                    "Name": "Original mosaic", "Fragments": mosaic_ids,
+                }}
             assert len(originals) == 203
             statefile.write_text(json.dumps(state), encoding="utf-8")
 
@@ -71,17 +96,24 @@ def run(old, new, previous="0.4.9"):
             host.command = [str(Path(new).resolve())]
             host.start()
             assert host.id == original_host and host.api("status")["Current"] == 4
+            if peer:
+                assert traveller in host.api("status")["Reserved"]
+                assert peer.api("get", ID=traveller) == original_traveller
             assert all(host.api("get", ID=fid) == before[fid] for fid in residents)
             world = host.api("world", Value="list")
             assert {p["ID"] for p in world["Projects"]} == set(buildings)
             objects = {o["ID"]: o for o in world["Objects"]}
             assert set(objects) == set(baseline)
             for oid in originals:
-                retained = ("Owner", "Host", "House", "Kind", "Pixels", "PixelSource", "Improvement", "ResourceOrigin", "Gift", "Stack")
+                retained = ("Owner", "Host", "House", "Kind", "Pixels", "PixelSource", "Improvement", "ResourceOrigin", "Gift", "Pinned", "Stack")
                 assert {k: objects[oid].get(k) for k in retained} == {k: baseline[oid].get(k) for k in retained}, oid
             view = host.api("world", Value="house", Other=buildings[0])
             space = view["Space"]
             assert (space["Storage"], space["Furniture"], space["Stored"]) == (72, 1, 38), space
+            if mosaic_ids:
+                assert len(view["Artwork"]) == 1
+                saved = view["Artwork"][0]
+                assert saved["ID"] == "original-artwork" and saved["Fragments"] == mosaic_ids and saved["Owner"] == residents[0]
             accounting = world["Accounting"]
             assert (accounting["Stored"], accounting["Furniture"], accounting["StoredSlots"]) == (203, 1, 202), accounting
             if previous == "0.4.10":
@@ -107,8 +139,18 @@ def run(old, new, previous="0.4.9"):
             assert saved["House"] == buildings[0] and saved["Owner"] == residents[0]
             accounting = host.api("world", Value="list")["Accounting"]
             assert (accounting["Stored"], accounting["StoredSlots"]) == (204, 203), accounting
-            print(f"Published v{previous} upgraded with four residents, six buildings and 203 original possessions. Storage accepted the next item and retained it after restart.")
+            if peer:
+                assert traveller in host.api("status")["Reserved"]
+                assert peer.api("return-home", ID=traveller)["Ready"]
+                returned = host.api("get", ID=traveller)
+                assert returned["Home"] == original_host and returned["Epoch"] == original_traveller["Epoch"] + 1
+                assert peer.api("status")["Current"] == 0
+            print(f"v{previous} upgraded with four residents, six buildings and 203 original possessions. Storage accepted the next item and retained it after restart.")
+            if peer:
+                print("The original mosaic, pinned gift and active home reservation survived the upgrade. The traveller returned with its custody epoch advanced.")
         finally:
+            if peer:
+                peer.close()
             host.close()
 
 

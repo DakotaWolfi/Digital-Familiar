@@ -137,20 +137,14 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 			}
 		}
 	}
-	if !(kind == "pixel" || kind == "unknown") {
+	if kind == "pixel" {
+		return false // Fragments enter the world through the collection workflow.
+	}
+	if kind != "unknown" {
 		kind = discoveryKind(d, kind, n)
 	}
 	if kind == "" || expeditionResource(kind) || !canCreateObject(d, kind) {
 		return false
-	}
-	if kind == "pixel" {
-		t, e := placePixel(d, Command{Value: "pixel-generate", Name: "8", X: 130 + int(n%715), Y: 310 + int(n/17%545)}, host)
-		if e != nil {
-			return false
-		}
-		d.LastDiscovery = now()
-		f.remember("discovery", "Found a pixel fragment.", t.ID, "private")
-		return true
 	}
 	t := Toy{ID: id(), Kind: kind, X: 130 + int(n%715), Y: 310 + int(n/17%545), Created: now(), Discovered: now(), FoundBy: f.Name}.normal(host)
 	f.remember("discovery", "Found "+t.Name+" while exploring.", t.ID, "private")
@@ -202,7 +196,9 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 	}
 	p, has := d.Projects[w.Project]
-	if w.Project != "" && (!has || !((w.Kind == "tidy" || w.Kind == "organise" || w.Kind == "artwork") && houseAccess(p, f.ID) || w.Kind == "donate" && communal(p) && isHouse(p) && !p.Hidden || canWork(d, f.ID, p))) {
+	publicArtWork := w.Kind == mosaicDelivery && mosaicWorkAllowed(d, p, t) ||
+		(w.Kind == paintingDelivery || w.Kind == pigmentDelivery) && gallery(p)
+	if w.Project != "" && (!has || !((w.Kind == "tidy" || w.Kind == "organise" || w.Kind == "artwork") && houseAccess(p, f.ID) || publicArtWork || w.Kind == "donate" && communal(p) && isHouse(p) && !p.Hidden || canWork(d, f.ID, p))) {
 		interruptWork(d, f.ID)
 		return
 	}
@@ -247,6 +243,18 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			taskActivity(f, l, "building", "work on "+p.Name, "The stage materials are in place.")
 			return
 		}
+		if w.Kind == mosaicDelivery {
+			deliverMosaicTile(d, p, f, l, t)
+			return
+		}
+		if w.Kind == paintingDelivery {
+			deliverGalleryPainting(d, p, f, l, t)
+			return
+		}
+		if w.Kind == pigmentDelivery {
+			deliverGalleryPigment(d, p, f, l, t)
+			return
+		}
 		if w.Kind == "donate" {
 			t.Actor, t.State = "", "available"
 			if err := donateCommunity(d, p, t, f.ID); err != nil {
@@ -264,7 +272,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			return
 		}
 		if w.Kind == "tidy" {
-			if !canStore(d, p.ID, storageOwner(p, t, f.ID)) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+			if !canStore(d, p.ID, storageOwner(p, t, f.ID)) {
 				interruptWork(d, f.ID)
 				return
 			}
@@ -368,7 +376,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			delete(d.Work, f.ID)
 			return
 		}
-		hasStorage := p.Workshop != "" && storedRoom(d, p.Workshop)
+		hasStorage := p.Workshop != "" && storedRoom(d, p.Workshop, p.Kind)
 		if r.Workshop && p.Stage+1 == len(r.Stages) && !hasStorage && !looseRoom(d, p.Kind, "") {
 			f.Schedule.Next = now() + 30
 			return
@@ -567,7 +575,7 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if socialInitiative(d, f, l, host) {
 		return true
 	}
-	if startPixelWork(d, f, l) {
+	if planGalleryMosaic(d, f, l, host) || planGalleryPainting(d, f, l, host) || startPixelWork(d, f, l) {
 		return true
 	}
 	if startTidy(d, f, l, host) {

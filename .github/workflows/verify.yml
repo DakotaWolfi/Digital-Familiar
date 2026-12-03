@@ -21,6 +21,8 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -v -race -count=1 ./...
+      - name: Repeat storage and gallery simulations under the race detector
+        run: go test -v -race -count=4 -run 'Test(SpecializedStorage|CommunalMosaic|MosaicCancellation|MosaicShapes|PigmentRecycling|AutonomousPainting|LightingFinishesWithFullPhysicalStorage)' ./internal/familiar
       - run: go build -tags familiar_demo -o familiar-demo.exe ./cmd/familiar
       - if: runner.os == 'Linux'
         name: Verify bidirectional DNS-SD on an isolated kernel LAN
@@ -57,6 +59,15 @@ jobs:
       - run: python scripts/legacy-fixture.py inventory-base.exe 0.4.10
       - run: python scripts/upgrade-smoke.py ./inventory-base.exe ./familiar-demo.exe same
       - run: python scripts/inventory-upgrade-smoke.py ./inventory-base.exe ./familiar-demo.exe 0.4.10
+      - name: Upgrade a populated merged v0.4.11 household
+        shell: bash
+        run: |
+          previous=$(mktemp -d ./familiar-v0411-source.XXXXXX)
+          trap 'rm -rf "$previous" familiar-v0411-fixture.exe' EXIT
+          git fetch --depth 1 origin f5dcf8b29d7c2646d296f20b71657833ffc23555
+          git archive f5dcf8b29d7c2646d296f20b71657833ffc23555 | tar -x -C "$previous"
+          (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0411-fixture.exe ./cmd/familiar)
+          python scripts/inventory-upgrade-smoke.py ./familiar-v0411-fixture.exe ./familiar-demo.exe 0.4.11
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery
@@ -87,6 +98,7 @@ jobs:
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/graphics-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/inventory-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
+            python scripts/art-of-living-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/inventory-polish-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
@@ -95,6 +107,7 @@ jobs:
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe
             python scripts/graphics-smoke.py --binary ./familiar-demo.exe
             python scripts/inventory-smoke.py --binary ./familiar-demo.exe
+            python scripts/art-of-living-smoke.py --binary ./familiar-demo.exe
             python scripts/inventory-polish-smoke.py --binary ./familiar-demo.exe
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe
@@ -215,7 +228,7 @@ jobs:
             apk=dist/Familiar-android.apk
             if [ "$variant" = living.hotfix ]; then apk=dist/Familiar-android-side-by-side.apk; fi
             badging=$("$bt/aapt2" dump badging "$apk")
-            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='22' versionName='$(cat VERSION)'" <<< "$badging"
+            grep -F "package: name='ch.collarpet.familiar.$variant' versionCode='23' versionName='$(cat VERSION)'" <<< "$badging"
             actual=$("$bt/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/{print $NF; exit}')
             test "$actual" = "$expected"
           done
@@ -284,13 +297,13 @@ jobs:
             keytool -genkeypair -keystore "$FAMILIAR_KEYSTORE" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable in-place test"
             export FAMILIAR_KEYPASS=android FAMILIAR_KEY_ALIAS=androiddebugkey
           fi
-          previous="$RUNNER_TEMP/android-v04101-source"
+          previous="$RUNNER_TEMP/android-v0411-source"
           mkdir -p "$previous"
-          git fetch --depth 1 origin tag v0.4.10.1
-          git archive v0.4.10.1 | tar -x -C "$previous"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-21" "$previous/scripts/build-android.sh"
-          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-22" scripts/build-android.sh
-          for code in 21 22; do
+          git fetch --depth 1 origin f5dcf8b29d7c2646d296f20b71657833ffc23555
+          git archive f5dcf8b29d7c2646d296f20b71657833ffc23555 | tar -x -C "$previous"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-22" "$previous/scripts/build-android.sh"
+          FAMILIAR_TEST_X86=1 OUT="$RUNNER_TEMP/in-place-23" scripts/build-android.sh
+          for code in 22 23; do
             manifest=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/in-place-$code/Familiar-android.apk")
             grep -F "package: name='ch.collarpet.familiar.living' versionCode='$code'" <<< "$manifest"
           done
@@ -314,7 +327,7 @@ jobs:
           api-level: 35
           arch: x86_64
           script: |
-            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-21/Familiar-android.apk" "$RUNNER_TEMP/in-place-22/Familiar-android.apk"
+            bash scripts/android-in-place-smoke.sh "$RUNNER_TEMP/in-place-22/Familiar-android.apk" "$RUNNER_TEMP/in-place-23/Familiar-android.apk"
             adb uninstall ch.collarpet.familiar.living
             python3 scripts/android-roaming-smoke.py dist/debug/Familiar-android.apk --output dist/roaming-screenshots
             xvfb-run -a python3 scripts/android-smoke.py dist/debug/Familiar-android.apk dist/familiar dist/familiar-cli.exe wine dist/legacy/Familiar-android.apk

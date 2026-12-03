@@ -393,7 +393,7 @@ func habitatConfig(d *Durable, s string) (HabitatSettings, error) {
 		return v, errors.New("invalid habitat limits")
 	}
 	for k, n := range v.Weights {
-		if (k != "empty" && k != "stash" && (materials[k] == "" || k == "pixel")) || n < 0 || n > 1000 {
+		if (k != "empty" && k != "stash" && (materials[k] == "" || k == "pixel" || k == "painting")) || n < 0 || n > 1000 {
 			return v, errors.New("invalid treasure entry")
 		}
 	}

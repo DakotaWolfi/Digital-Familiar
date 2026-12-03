@@ -105,7 +105,7 @@ function paint(move){
  for(const t of state.Objects||[]){
   if(t.Hidden||['stored','carried','buried'].includes(t.State))continue;
   const x=28+t.X*584/1000,y=44+t.Y*218/1000;
-  if(t.Kind==='pixel'){pixelArt(ctx,t,x,y,24);continue;}
+  if(t.Kind==='pixel'||t.Kind==='painting'){pixelArt(ctx,t,x,y,24);continue;}
   if(t.Building){
    const img=asset('/building.png?'+new URLSearchParams({kind:t.Kind,variant:t.Building.Variant,tier:t.Building.Tier}));
    if(!drawIllustratedWorld(ctx,t,x,y,()=>paint(false))&&img)ctx.drawImage(img,x-27,y-47,54,54);

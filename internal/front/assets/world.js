@@ -35,9 +35,25 @@ function renderHelpers(field,choices,invited,project){
 function selectedHelpers(field){
  return [...field.querySelectorAll('input:checked:not(:disabled)')].map(input=>input.value);
 }
+const storagePoolLabels={materials:'Building materials',electronics:'Electronics',food:'Food',artwork:'Artwork and fragments',treasures:'Treasures',toys:'Toys',general:'Flexible storage'};
+function storageSlotUsage(used,capacity,reserved=0,over=Math.max(0,used+reserved-capacity)){
+ return used+' / '+capacity+(reserved?' · '+tr('Reserved slots')+' '+reserved:'')+(over?' · '+tr('Slots over capacity')+' '+over:'');
+}
+function storagePoolRows(pools){
+ return Object.entries(storagePoolLabels).flatMap(([kind,label])=>{
+  const pool=pools?.[kind];
+  if(!pool)return [];
+  const space=storageSlotUsage(pool.Used,pool.Capacity,0,pool.OverCapacity)+' · '+tr('Available slots')+' '+pool.Available;
+  const details=pool.Overflow?' · '+tr('Assigned to flexible storage')+' '+pool.Overflow:'';
+  return [[label,space+details]];
+ });
+}
 function renderWorldAccounting(a){
  if(!a)return;
- const rows=[['Loose slots',a.Loose+' / '+a.LooseLimit],['Visible loose objects',a.Visible],['World objects',a.Total],['Stored or installed',a.Stored],['Storage slots',a.StoredSlots+' / '+a.StoredLimit],['Installed furniture',a.Furniture],['Unassigned storage slots',a.DepotStored+' / '+a.DepotLimit],['Buried',a.Buried+' / '+a.BuriedLimit],['Structures',a.Structures+' / '+a.StructureLimit],['Carried',a.Carried],['Reserved',a.Reserved],['Staged for projects',a.Staged],['Project supply slots',a.ProjectSupplySlots],['Hidden',a.Hidden],['Owned',a.Owned],['Unowned',a.Unowned],['Portable inventory',a.PersonalInventory],['Visitor cargo',a.VisitorCargo],['Pending custody transfers',a.Escrow],['Orphaned references',a.Orphaned]];
+ const rows=[['Loose slots',a.Loose+' / '+a.LooseLimit],['Visible loose objects',a.Visible],['World objects',a.Total],['Stored or installed',a.Stored],
+  ['Building storage',storageSlotUsage(a.StoredSlots-a.DepotStored,a.StoredLimit-a.DepotLimit,a.BuildingStorageReserved)],
+  ['Legacy depot storage',storageSlotUsage(a.DepotStored,a.DepotLimit)],
+  ['Combined storage total',a.StoredSlots+' / '+a.StoredLimit],['Installed furniture',a.Furniture],['Buried',a.Buried+' / '+a.BuriedLimit],['Structures',a.Structures+' / '+a.StructureLimit],['Carried',a.Carried],['Reserved',a.Reserved],['Staged for projects',a.Staged],['Project supply slots',a.ProjectSupplySlots],['Hidden',a.Hidden],['Owned',a.Owned],['Unowned',a.Unowned],['Portable inventory',a.PersonalInventory],['Visitor cargo',a.VisitorCargo],['Pending custody transfers',a.Escrow],['Orphaned references',a.Orphaned]];
  for(const [kind,max] of Object.entries(a.CategoryLimits||{}))rows.push([tr('Loose slots')+' · '+tr(kind),(a.LooseByCategory?.[kind]||0)+' / '+max]);
  for(const [section,counts] of [['By location',a.ByLocation],['By type',a.ByKind],['By owner',a.ByOwner]]){
   const value=Object.entries(counts||{}).sort(([a],[b])=>a.localeCompare(b)).map(([key,n])=>(section==='By owner'?petName(key):tr(key))+' '+n).join(' · ');
@@ -46,6 +62,8 @@ function renderWorldAccounting(a){
  for(const [kind,reserve] of Object.entries(a.Reserves||{}))rows.push([tr('Stock reserve')+' · '+tr(kind),reserve.Stock+' / '+reserve.Target]);
  if(a.OrphanIDs?.length)rows.push(['Orphaned objects',a.OrphanIDs.join(', ')]);
  $('world-counts').replaceChildren(...rows.flatMap(([label,value])=>[node('dt',label),node('dd',String(value))]));
+ $('world-building-pools').replaceChildren(...storagePoolRows(a.BuildingStorageCategories).flatMap(([label,value])=>[node('dt',label),node('dd',value)]));
+ $('world-depot-pools').replaceChildren(...storagePoolRows(a.DepotStorageCategories).flatMap(([label,value])=>[node('dt',label),node('dd',value)]));
 }
 async function workspace(fill=false){
  const key=++worldRevision,ID=focus||'';
@@ -71,7 +89,8 @@ async function workspace(fill=false){
  chooseOptions($('helper'),residents.filter(r=>r.ID!==focus).map(r=>[r.ID,r.Name]));
  $('personalworld').hidden=!focus;
  const accounting=worldData.Accounting;
- $('worldsummary').textContent=Settings.Paused?tr('Simulation paused'):accounting?accounting.Loose+'/'+accounting.LooseLimit+' '+tr('Loose slots')+' · '+accounting.StoredSlots+'/'+accounting.StoredLimit+' '+tr('Storage slots')+' · '+accounting.Structures+' '+tr('Structures'):(Objects?.length||0)+' objects · '+(Projects?.length||0)+' structures';
+ const paused=Settings.Paused?tr('Simulation paused')+' · ':'';
+ $('worldsummary').textContent=paused+(accounting?accounting.Loose+'/'+accounting.LooseLimit+' '+tr('Loose slots')+' · '+(accounting.StoredSlots-accounting.DepotStored)+'/'+(accounting.StoredLimit-accounting.DepotLimit)+' '+tr('Building storage')+' · '+accounting.Structures+' '+tr('Structures'):(Objects?.length||0)+' '+tr('World objects'));
  renderWorldAccounting(accounting);
  $('workspacepause').textContent=Settings.Paused?'Resume simulation':'Pause simulation';
  setBuildInfo();renderWorldMap();
@@ -202,7 +221,7 @@ setInterval(()=>{
 },3300);
 window.drawWorldObject=function(c,t,x,y,ticks){
  if(t.Hidden||t.State==='stored'||t.State==='carried'||t.State==='buried')return;
- if(t.Kind==='pixel'){pixelArt(c,t,x,y,24);return;}
+ if(t.Kind==='pixel'||t.Kind==='painting'){pixelArt(c,t,x,y,24);return;}
  if(drawIllustratedWorld(c,t,x,y,()=>{if($('worldview').open)renderWorldMap()}))return;
  const building=buildingSprite(t);
  if(building){

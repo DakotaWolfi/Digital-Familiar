@@ -209,7 +209,7 @@ func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 	}
 	leaveHouse(d, f.ID)
 	start := d.Positions[f.ID]
-	d.Work[f.ID] = Work{Kind: "pixel-collect", Phase: "pixel-approach", Object: ref, Source: cfg.Source, X: start[0], Y: start[1], ToX: x, ToY: y}
+	d.Work[f.ID] = Work{Kind: "pixel-collect", Phase: "pixel-approach", Object: ref, Source: cfg.Source, CommunityArt: !manual && cfg.Source == "procedural" && communityArtAcceptsLoose(d), X: start[0], Y: start[1], ToX: x, ToY: y}
 	chooseActivity(f, l, "exploring", "notice an interesting texture", "I spotted a patch of colour.", 3)
 	d.LastPixel = now()
 	d.PixelStatus.Reason = "Approaching the selected patch."
@@ -287,19 +287,30 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	chooseActivity(f, l, "happy", "collect the coloured fragment", "I found an interesting pattern.", 7)
 	sayEvent(f, l, "That colour would look nice in my house.", "Diese Farbe würde gut in mein Haus passen.", true)
 	p, ok := nearbyHouse(d, Toy{Owner: f.ID, X: t.X, Y: t.Y})
-	if cfg.Stored > 0 && ok && storedRoom(d, p.ID) && housePixelRoom(d, p.ID) {
+	if cfg.Stored > 0 && ok && !(w.CommunityArt && looseGalleryTile(t)) && storedRoom(d, p.ID, "pixel") {
 		if beginWork(d, f, l, t, p.ID, "tidy") == nil {
 			d.PixelStatus.Reason = "Carrying the fragment home."
 		}
 	}
 }
 func housePixelRoom(d *Durable, pid string) bool {
-	count := 0
-	for _, t := range d.Objects {
-		if t.House == pid && t.Kind == "pixel" {
+	return pixelSlotsAvailable(d, pid) > 0
+}
+
+func pixelSlotsAvailable(d *Durable, pid string) int {
+	count := len(mosaicReservations(d, pid, ""))
+	for _, t := range houseItems(d, pid, "") {
+		if t.Kind == "pixel" {
 			count++
 		}
 	}
 	base := pixelCollection(d).Stored
-	return base > 0 && count < min(32, base+benefitsFor(d.Projects[pid], condition(d.Projects[pid]).Level).DecorSlots)
+	if base == 0 {
+		return 0
+	}
+	p := d.Projects[pid]
+	if gallery(p) {
+		base = max(base, 12)
+	}
+	return max(0, min(32, base+benefitsFor(p, condition(p).Level).DecorSlots)-count)
 }

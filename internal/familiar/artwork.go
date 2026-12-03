@@ -12,12 +12,19 @@ type Artwork struct {
 	ID, House, Owner, Name string
 	Fragments              []string
 	Exhibition             bool
+	Painting               string   `json:",omitempty"`
+	Pigment                Pigment  `json:",omitzero"`
+	Columns, Rows          int      `json:",omitempty"`
+	Artists                []string `json:",omitempty"`
+	Created                int64    `json:",omitempty"`
+	DisplayCondition       int      `json:",omitempty"`
 }
 
 func houseArt(d *Durable, pid string) []Artwork {
 	var out []Artwork
 	for _, a := range d.Artworks {
 		if a.House == pid {
+			a.DisplayCondition = condition(d.Projects[pid]).Parts["walls"]
 			out = append(out, a)
 		}
 	}
@@ -27,7 +34,7 @@ func houseArt(d *Durable, pid string) []Artwork {
 
 func fragmentDisplayed(d *Durable, id string) bool {
 	for _, a := range d.Artworks {
-		if contains(a.Fragments, id) {
+		if id != "" && (a.Painting == id || contains(a.Fragments, id)) {
 			return true
 		}
 	}
@@ -44,6 +51,21 @@ func artworkCommand(d *Durable, p Project, c Command) (any, error) {
 	if c.Value == "house-art-create" {
 		return makeArtwork(d, p, c.ID, c.Name, strings.Fields(c.Text))
 	}
+	if c.Value == "house-art-display" {
+		t := d.Objects[c.Target]
+		if !gallery(p) || !artworkRoom(d, p) || t.Kind != "painting" || t.House != p.ID || t.Owner == "" || t.Owner != c.ID ||
+			protectedArtMaterial(t) || fragmentDisplayed(d, t.ID) {
+			return nil, errors.New("choose an available painting and a gallery with display space")
+		}
+		raw, err := hex.DecodeString(t.Pixels)
+		if err != nil || t.PixelSize != paintSize || len(raw) != 3*paintSize*paintSize {
+			return nil, errors.New("invalid painting image")
+		}
+		a := Artwork{ID: id(), House: p.ID, Owner: t.Owner, Name: t.Name, Painting: t.ID,
+			Artists: []string{t.Owner}, Created: t.Created, Exhibition: true, Pigment: imagePigment(raw)}
+		saveArtwork(d, a)
+		return a, nil
+	}
 	a, ok := d.Artworks[c.Target]
 	if !ok || a.House != p.ID {
 		return nil, errors.New("choose an artwork in this building")
@@ -55,12 +77,25 @@ func artworkCommand(d *Durable, p Project, c Command) (any, error) {
 			return nil, e
 		}
 		a.Name = name
+		if t := d.Objects[a.Painting]; t.ID != "" {
+			t.Name = name
+			d.Objects[t.ID] = t
+		}
 	case "house-art-exhibit":
 		if c.Reserve && !communal(p) {
 			return nil, errors.New("choose a community building for an exhibition")
 		}
 		a.Exhibition = c.Reserve
+	case "house-art-put-away":
+		if a.Painting == "" {
+			return nil, errors.New("choose a displayed painting")
+		}
+		delete(d.Artworks, a.ID)
+		return nil, nil
 	case "house-art-disassemble":
+		if a.Painting != "" {
+			return nil, errors.New("put the painting away to remove it from display")
+		}
 		delete(d.Artworks, a.ID)
 		logHouse(d, p.ID, c.ID, "disassembled artwork", a.Name)
 		return nil, nil
@@ -74,7 +109,7 @@ func makeArtwork(d *Durable, p Project, actor, name string, ids []string) (Artwo
 	if actor == "" || d.Residents[actor].ID == "" || !houseAccess(p, actor) || len(ids) < 2 || len(ids) > 4 {
 		return a, errors.New("choose two to four fragments owned by one resident")
 	}
-	if len(houseArt(d, p.ID)) >= 1+condition(p).Level {
+	if !artworkRoom(d, p) {
 		return a, errors.New("this gallery has no display space")
 	}
 	var err error
@@ -89,12 +124,16 @@ func makeArtwork(d *Durable, p Project, actor, name string, ids []string) (Artwo
 		seen[id] = true
 	}
 	a = Artwork{ID: id(), House: p.ID, Owner: actor, Name: name, Fragments: append([]string(nil), ids...)}
+	saveArtwork(d, a)
+	logHouse(d, p.ID, actor, "assembled artwork", name)
+	return a, nil
+}
+
+func saveArtwork(d *Durable, a Artwork) {
 	if d.Artworks == nil {
 		d.Artworks = map[string]Artwork{}
 	}
 	d.Artworks[a.ID] = a
-	logHouse(d, p.ID, actor, "assembled artwork", name)
-	return a, nil
 }
 
 func fragmentTone(t Toy) (int, int) {
@@ -119,7 +158,7 @@ func fragmentTone(t Toy) (int, int) {
 }
 
 func chooseArtwork(d *Durable, p Project, f Familiar) []string {
-	if len(houseArt(d, p.ID)) >= 1+condition(p).Level {
+	if !artworkRoom(d, p) {
 		return nil
 	}
 	type candidate struct {
@@ -128,7 +167,7 @@ func chooseArtwork(d *Durable, p Project, f Familiar) []string {
 	}
 	var options []candidate
 	for _, t := range d.Objects {
-		if !t.Pinned && !t.Gift && usableFragment(d, p, t, f.ID) {
+		if !t.Pinned && !t.Gift && !t.Favourite && usableFragment(d, p, t, f.ID) {
 			tone, pattern := fragmentTone(t)
 			options = append(options, candidate{t.ID, tone, pattern})
 		}

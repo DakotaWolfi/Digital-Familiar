@@ -26,6 +26,10 @@ type HouseView struct {
 	StackRestrictions      map[string]string
 	Containers             map[string]ContainerSpace
 	Artwork                []Artwork
+	Mosaic                 *MosaicDraft `json:",omitempty"`
+	DisplaySlots           int
+	Pigments               Pigment
+	PaintingPending        bool
 	Furniture              map[string]FurnitureInfo
 	Benefits, NextBenefits HomeBenefits
 	NextMaterials          map[string]int `json:",omitempty"`
@@ -187,6 +191,11 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 			v.Recipes[k] = copyState(recipe(d, k))
 		}
 		v.Space, v.Artwork, v.Furniture = houseSpace(d, p, ""), houseArt(d, p.ID), furnitureInfo
+		v.DisplaySlots = displayLimit(p)
+		v.Pigments, v.PaintingPending = d.Pigments, paintReservations(d, pid)
+		if draft, ok := d.MosaicDrafts[p.ID]; ok {
+			v.Mosaic = &draft
+		}
 		v.Stacks, v.Containers = inspectStorage(d, houseItems(d, p.ID, ""), p.ID)
 		v.StackRestrictions = map[string]string{}
 		v.Structure, v.Interior = copyState(p), copyState(houseSettings(p))
@@ -288,7 +297,9 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		return improvementCommand(d, p, c)
 	case "house-stack-split", "house-stack-merge":
 		return nil, changeMaterialStack(d, p, t.ID, c)
-	case "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble":
+	case "house-mosaic-cancel":
+		return nil, cancelMosaicCommand(d, p, c)
+	case "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble", "house-art-put-away", "house-art-display":
 		return artworkCommand(d, p, c)
 	case "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item":
 		return interiorItem(d, p, t, c)
@@ -358,7 +369,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			return nil, errors.New("choose the resident who will own the fragment")
 		}
 		t = storageOwner(p, t, c.ID)
-		if !canStore(d, p.ID, t) || t.Kind == "pixel" && !housePixelRoom(d, p.ID) {
+		if !canStore(d, p.ID, t) {
 			return nil, errors.New("object unavailable or house storage is full")
 		}
 		t.X, t.Y, t.Touched = p.X, p.Y, now()
@@ -419,7 +430,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 			}
 		}
 	case "house-remove":
-		if len(houseArt(d, p.ID)) > 0 {
+		if len(houseArt(d, p.ID)) > 0 || d.MosaicDrafts[p.ID].Name != "" || paintReservations(d, p.ID) {
 			return nil, errors.New("disassemble the artwork before removing this house")
 		}
 		if p.Improvement != nil || p.Deferred != nil {
@@ -447,7 +458,7 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 				if target.ID == p.ID || !houseAccess(target, p.Owner) || !houseAccess(target, o.Owner) && o.Owner != "" {
 					return nil, errors.New("choose a compatible destination house")
 				}
-				if !canStore(d, target.ID, o) || o.Kind == "pixel" && !housePixelRoom(d, target.ID) {
+				if !canStore(d, target.ID, o) {
 					return nil, errors.New("destination house storage is full")
 				}
 				o = storedAt(o, target.ID)
@@ -530,7 +541,7 @@ func startTidy(d *Durable, f *Familiar, l *Life, host string) bool {
 		if !ok {
 			continue
 		}
-		if residentReserve(d, t) {
+		if residentReserve(d, t) || looseGalleryTile(t) && communityArtAcceptsLoose(d) {
 			continue
 		}
 		if best.ID == "" || t.Discovered > best.Discovered || t.Discovered == best.Discovered && t.ID < best.ID {

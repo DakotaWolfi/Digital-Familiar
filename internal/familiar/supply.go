@@ -10,6 +10,8 @@ type ObjectAccounting struct {
 	Owned, Unowned, PersonalInventory, VisitorCargo, Escrow, Orphaned, ProjectSupplySlots                           int
 	Reserves                                                                                                        map[string]materialReserve
 	ByLocation, ByKind, ByOwner, LooseByCategory, CategoryLimits                                                    map[string]int
+	StorageCategories, BuildingStorageCategories, DepotStorageCategories                                            map[string]StoragePool
+	BuildingStorageReserved                                                                                         int
 	OrphanIDs                                                                                                       []string
 }
 
@@ -21,16 +23,26 @@ func objectAccounting(d *Durable) ObjectAccounting {
 		ByLocation: map[string]int{}, ByKind: map[string]int{}, ByOwner: map[string]int{}, CategoryLimits: map[string]int{},
 	}
 	v.Reserves = householdReserve(d)
-	v.DepotStored = storageSlots(houseItems(d, "", ""))
+	depot := houseItems(d, "", "")
+	v.DepotStored = storageSlots(depot)
+	v.DepotStorageCategories = storagePools("", v.DepotLimit, v.DepotLimit, depot)
+	v.StorageCategories = make(map[string]StoragePool, len(v.DepotStorageCategories))
+	v.BuildingStorageCategories = make(map[string]StoragePool, len(v.DepotStorageCategories))
+	addStoragePools(v.StorageCategories, v.DepotStorageCategories)
+	v.BuildingStorageCategories = map[string]StoragePool{}
 	v.StoredSlots, v.StoredLimit = v.DepotStored, v.DepotLimit
 	for _, p := range d.Projects {
 		if isHouse(p) {
 			space := houseSpace(d, p, "")
 			v.StoredSlots += space.Stored
 			v.StoredLimit += space.Storage
+			v.BuildingStorageReserved += space.Reserved
+			v.BuildingStorageReserved += space.Reserved
 			v.Furniture += space.Furniture
+			addStoragePools(v.BuildingStorageCategories, space.Categories)
 		}
 	}
+	addStoragePools(v.StorageCategories, v.BuildingStorageCategories)
 	v.Loose, v.LooseByCategory = looseUsage(d, "")
 	for _, group := range []string{"materials", "electronics", "food", "toys", "decorations", "pixels"} {
 		v.CategoryLimits[group] = cfg.cap(group)
@@ -64,7 +76,7 @@ func objectAccounting(d *Durable) ObjectAccounting {
 		case t.State == "carried":
 			location = "carried"
 			v.Carried++
-		case t.ReservedFor != "" && d.Projects[t.ReservedFor].ID != "":
+		case t.ReservedFor != "" && d.Projects[t.ReservedFor].ID != "" && !contains(d.MosaicDrafts[t.ReservedFor].Tiles, t.ID):
 			location = "staged"
 			v.Staged++
 		case t.State == "stored" || t.State == "installed":
@@ -98,6 +110,18 @@ func objectAccounting(d *Durable) ObjectAccounting {
 		}
 	}
 	return v
+}
+
+func addStoragePools(total, pools map[string]StoragePool) {
+	for kind, pool := range pools {
+		sum := total[kind]
+		sum.Used += pool.Used
+		sum.Capacity += pool.Capacity
+		sum.Available += pool.Available
+		sum.Overflow += pool.Overflow
+		sum.OverCapacity += pool.OverCapacity
+		total[kind] = sum
+	}
 }
 
 type ConstructionStatus struct {
@@ -203,7 +227,7 @@ func constructionStatus(d *Durable, p Project) ConstructionStatus {
 		v.Blocked = "Carrying is disabled"
 	case len(v.Missing) > 0:
 		v.Blocked = supplyBlock(d, v.Missing)
-	case r.Workshop && p.Stage+1 == len(r.Stages) && len(wantedMaterials(p, r)) == 0 && !storedRoom(d, p.Workshop):
+	case r.Workshop && p.Stage+1 == len(r.Stages) && len(wantedMaterials(p, r)) == 0 && !storedRoom(d, p.Workshop, p.Kind):
 		if err := looseCapacity(d, p.Kind, ""); err != nil {
 			v.Blocked = err.Error()
 		}

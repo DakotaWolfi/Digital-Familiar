@@ -27,7 +27,7 @@ func roomFor(t Toy) string {
 		return "workshop"
 	case "ball", "puzzle":
 		return "playroom"
-	case "pixel", "decoration", "sign", "mosaic", "carpet":
+	case "pixel", "painting", "decoration", "sign", "mosaic", "carpet":
 		return "gallery"
 	case "crystal", "rare collectible":
 		return "treasures"

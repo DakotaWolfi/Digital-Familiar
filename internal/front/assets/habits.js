@@ -10,6 +10,13 @@ wire('fetchgame',()=>worldAction('fetch',{Name:$('gametype').value,Other:workspa
 wire('sharerest',()=>worldAction('share-rest',{Other:workspaceChoice('projects'),Reserve:$('sharerestopt').checked}));
 wire('makepixel',()=>worldAction('pixel-generate',{Name:$('fragment').value,...pos()},false));
 wire('portablepixel',()=>worldAction('pixel-transfer',{Other:workspaceChoice('worlditems'),Reserve:$('allowpixel').checked},false));
+// Imported RGBA is flattened onto opaque black, the neutral pigment base.
+function sampleOpaqueFragment(canvas,bitmap,x,y,w,h){
+ const c=canvas.getContext('2d'),n=canvas.width;
+ c.fillStyle='#000';c.fillRect(0,0,n,n);
+ c.drawImage(bitmap,x,y,w,h,0,0,n,n);
+ return [...c.getImageData(0,0,n,n).data].filter((_,i)=>i%4!==3).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
 wire('importpixel',async()=>{
  const image=$('fragmentimage').files[0],size=Number($('fragment').value);
  if(!image||!image.type.startsWith('image/')||image.size>20*1024*1024)throw Error(tr('Choose an image file under 20 MiB.'));
@@ -17,9 +24,9 @@ wire('importpixel',async()=>{
  const bitmap=await createImageBitmap(image);
  if(bitmap.width>12000||bitmap.height>12000){bitmap.close();throw Error('Choose a smaller image.');}
  const cv=node('canvas');cv.width=cv.height=size;
- const c=cv.getContext('2d');const w=Math.min(bitmap.width,size),h=Math.min(bitmap.height,size);
- c.drawImage(bitmap,Math.floor((bitmap.width-w)/2),Math.floor((bitmap.height-h)/2),w,h,0,0,size,size);bitmap.close();
- const rgb=[...c.getImageData(0,0,size,size).data].filter((_,i)=>i%4!==3).map(v=>v.toString(16).padStart(2,'0')).join('');
+ const w=Math.min(bitmap.width,size),h=Math.min(bitmap.height,size);
+ const rgb=sampleOpaqueFragment(cv,bitmap,Math.floor((bitmap.width-w)/2),Math.floor((bitmap.height-h)/2),w,h);
+ bitmap.close();
  await worldAction('pixel-import',{Reserve:true,Name:String(size),Text:rgb,...pos()},false);
 });
 $('ownerlabels').value=localStorage.getItem('owner-labels')||'selected';

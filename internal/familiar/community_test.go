@@ -28,6 +28,7 @@ func TestLittleArchitectsAndExplorersDemonstration(t *testing.T) {
 	require(t, h.move(ctx, away.ID, p.ID, "simulated visit"))
 	bench := supply(t, h, "bench", homes[1].X, 720)
 	perform(t, h, Command{Value: "house-store", Other: homes[1].ID, Target: bench.ID})
+	perform(t, h, Command{Value: "house-install", Other: homes[1].ID, Target: bench.ID, X: 500, Y: 500})
 	perform(t, h, Command{Value: "resource-profile", Name: "computing"})
 	perform(t, p, Command{Value: "resource-profile", Name: "electronics"})
 	perform(t, h, Command{Value: "community-settings", Text: `{"Autonomous":true,"Limit":1}`})

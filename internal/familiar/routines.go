@@ -137,7 +137,7 @@ func planPersonal(d *Durable, f *Familiar, l *Life, host string) bool {
 				return true
 			}
 		}
-		if bench.ID != "" && storedRoom(d, bench.ID) {
+		if bench.ID != "" && storedRoom(d, bench.ID, "led") {
 			kind = "led"
 			goalHouse = bench
 		}
