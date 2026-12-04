@@ -29,6 +29,9 @@ type HouseView struct {
 	Mosaic                 *MosaicDraft `json:",omitempty"`
 	DisplaySlots           int
 	Pigments               Pigment
+	PigmentRemainder       Pigment
+	Recycling              map[string]RecyclingEligibility
+	Painting               *PaintingProgress `json:",omitempty"`
 	PaintingPending        bool
 	Furniture              map[string]FurnitureInfo
 	Benefits, NextBenefits HomeBenefits
@@ -192,7 +195,14 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 		}
 		v.Space, v.Artwork, v.Furniture = houseSpace(d, p, ""), houseArt(d, p.ID), furnitureInfo
 		v.DisplaySlots = displayLimit(p)
-		v.Pigments, v.PaintingPending = d.Pigments, paintReservations(d, pid)
+		v.Pigments, v.PigmentRemainder, v.PaintingPending = d.Pigments, d.PigmentRemainder, paintReservations(d, pid)
+		for fid, draft := range d.PaintingDrafts {
+			if draft.House == pid {
+				v.Painting = &PaintingProgress{Artist: fid, Width: draft.Width, Height: draft.Height, Completed: draft.Passes, Required: draft.Required, Planning: draft.PlanUntil > now()}
+				break
+			}
+		}
+		v.Recycling = map[string]RecyclingEligibility{}
 		if draft, ok := d.MosaicDrafts[p.ID]; ok {
 			v.Mosaic = &draft
 		}
@@ -211,6 +221,9 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 					t.Improvement = &item
 				}
 				v.Items = append(v.Items, t.normal(h.ID))
+				if t.Kind == "pixel" || t.Kind == "painting" {
+					v.Recycling[t.ID] = recyclingEligibility(d, t, t.Owner)
+				}
 				if why := stackingRestriction(t); why != "" {
 					v.StackRestrictions[t.ID] = why
 				}
@@ -297,6 +310,13 @@ func houseCommand(d *Durable, c Command, host string) (any, error) {
 		return improvementCommand(d, p, c)
 	case "house-stack-split", "house-stack-merge":
 		return nil, changeMaterialStack(d, p, t.ID, c)
+	case "house-painting-cancel":
+		if !c.Reserve || d.PaintingDrafts[c.ID].House != p.ID || d.Residents[c.ID].ID == "" {
+			return nil, errors.New("choose the local artist and confirm cancelling the painting")
+		}
+		endPainting(d, c.ID, Pigment{})
+		logHouse(d, p.ID, c.ID, "cancelled painting", p.Name)
+		return nil, nil
 	case "house-mosaic-cancel":
 		return nil, cancelMosaicCommand(d, p, c)
 	case "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble", "house-art-put-away", "house-art-display":

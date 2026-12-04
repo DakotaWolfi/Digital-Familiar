@@ -36,34 +36,36 @@ func fragmentPigment(t Toy) (Pigment, error) {
 	return imagePigment(raw), nil
 }
 
-func pigmentEligible(d *Durable, t Toy, actor string) bool {
-	return t.ID != "" && !protectedArtMaterial(t) && !fragmentDisplayed(d, t.ID) &&
-		(t.State == "available" || t.State == "stored") &&
-		(t.Owner == "" || actor != "" && t.Owner == actor && d.Residents[actor].ID != "") &&
-		(t.House == "" || houseAccess(d.Projects[t.House], actor))
-}
-
 func addPigment(d *Durable, t Toy) error {
 	credit, err := fragmentPigment(t)
+	if t.Kind == "painting" {
+		credit, err = paintingInvestment(t)
+	} else {
+		for i := range credit {
+			credit[i] *= pigmentCoverage
+		}
+	}
 	if err != nil {
 		return err
 	}
-	balance := d.Pigments
-	for i, value := range credit {
-		if balance[i] < 0 || balance[i] > pigmentLimit-value {
-			return errors.New("the pigment ledger is full")
-		}
-		balance[i] += value
+	if !creditPaint(d, credit) {
+		return errors.New("the pigment ledger is full")
 	}
-	d.Pigments = balance
 	delete(d.Objects, t.ID)
 	return nil
 }
 
 func recyclePigment(d *Durable, c Command) (Pigment, error) {
 	t := d.Objects[c.Target]
-	if !c.Reserve || c.Text != "recycle fragment into pigments" || !pigmentEligible(d, t, c.ID) {
-		return d.Pigments, errors.New("confirm recycling an available, unprotected fragment")
+	confirmation := "recycle fragment into pigments"
+	if t.Kind == "painting" {
+		confirmation = "recycle painting into pigments"
+	}
+	if !c.Reserve || c.Text != confirmation {
+		return d.Pigments, errors.New("confirm permanent pigment recycling")
+	}
+	if status := recyclingEligibility(d, t, c.ID); status.Reason != "" {
+		return d.Pigments, errors.New(status.Reason)
 	}
 	if err := addPigment(d, t); err != nil {
 		return d.Pigments, err
@@ -75,6 +77,11 @@ func recyclePigment(d *Durable, c Command) (Pigment, error) {
 }
 
 func paintReservations(d *Durable, house string) bool {
+	for _, draft := range d.PaintingDrafts {
+		if draft.House == house {
+			return true
+		}
+	}
 	for _, w := range d.Work {
 		if w.Project == house && w.Kind == paintingDelivery {
 			return true
@@ -93,7 +100,7 @@ func duplicateLooseFragment(d *Durable, t Toy) bool {
 }
 
 func planGalleryPainting(d *Durable, f *Familiar, l *Life, host string) bool {
-	if !communityArtEnabled(d) || l.Energy < 48 || l.Session != "" ||
+	if !communityArtEnabled(d) || d.PaintingDrafts[f.ID].Canvas != "" || l.Energy < 48 || l.Session != "" ||
 		l.Cooldown[paintingDelivery] > now() || contains([]string{"eating", "resting", "sleeping"}, f.Schedule.Activity) {
 		return false
 	}
@@ -139,38 +146,6 @@ func planGalleryPainting(d *Durable, f *Familiar, l *Life, host string) bool {
 	return false
 }
 
-// Compose a small landscape from a deterministic palette, horizon and texture.
-// Scale each channel independently into its budget and charge the actual raster.
-func composePainting(seed uint32, balance Pigment) ([]byte, Pigment) {
-	raw := make([]byte, paintSize*paintSize*3)
-	sunX, sunY := 3+int(seed%10), 3+int(seed/10%4)
-	horizon := 9 + int(seed/40%3)
-	for y := range paintSize {
-		for x := range paintSize {
-			i := 3 * (y*paintSize + x)
-			dx, dy := x-sunX, y-sunY
-			ridge := horizon - absInt((x+int(seed%7))%9-4)
-			switch {
-			case dx*dx+dy*dy <= 5:
-				raw[i], raw[i+1], raw[i+2] = 245, 180, 95
-			case y < ridge:
-				raw[i], raw[i+1], raw[i+2] = byte(44+y*11), byte(58+y*5), byte(130+y*4)
-			case y < horizon:
-				raw[i], raw[i+1], raw[i+2] = 23, byte(35+x*3), 72
-			default:
-				ripple := byte((x*7 + y*13 + int(seed%41)) % 38)
-				raw[i], raw[i+1], raw[i+2] = 32+ripple, 67+ripple, 91+ripple
-			}
-		}
-	}
-	demand := imagePigment(raw)
-	for i, value := range raw {
-		channel := i % 3
-		raw[i] = byte(int64(value) * min(demand[channel], max(0, balance[channel])) / demand[channel])
-	}
-	return raw, imagePigment(raw)
-}
-
 func deliverGalleryPigment(d *Durable, p Project, f *Familiar, l *Life, t Toy) {
 	// This task owns the temporary lock; the underlying fragment must still
 	// satisfy the same protection rules and have a separate surviving copy.
@@ -190,24 +165,5 @@ func deliverGalleryPainting(d *Durable, p Project, f *Familiar, l *Life, canvas 
 		interruptWork(d, f.ID)
 		return
 	}
-	seed := seedOf(f.ID+p.ID, now()+f.Schedule.Steps)
-	image, pigment := composePainting(seed, d.Pigments)
-	for channel, cost := range pigment {
-		d.Pigments[channel] -= cost
-	}
-	title := []string{"Evening shoreline", "Copper hills", "A quiet horizon"}[seed%3]
-	if f.mind().Language == "de" {
-		title = []string{"Abend am Ufer", "Kupferhügel", "Ein stiller Horizont"}[seed%3]
-	}
-	t := Toy{ID: id(), Kind: "painting", Name: title, House: p.ID, State: "stored", Owner: f.ID,
-		Pixels: hex.EncodeToString(image), PixelSize: paintSize, PixelSource: "original painting",
-		ResourceOrigin: p.Host, CraftedBy: f.Name, Created: now(), X: p.X, Y: p.Y, Display: p.Display}.normal(p.Host)
-	delete(d.Objects, canvas.ID)
-	delete(d.Work, f.ID)
-	d.Objects[t.ID] = t
-	saveArtwork(d, Artwork{ID: id(), House: p.ID, Owner: f.ID, Name: title, Painting: t.ID, Exhibition: true,
-		Artists: []string{f.ID}, Created: now(), Pigment: pigment})
-	logHouse(d, p.ID, f.ID, "finished a painting", title)
-	taskActivity(f, l, "building", "paint a gallery canvas", "I made a painting with colours we recovered.")
-	f.remember("achievement", "Painted "+title+".", t.ID, "private")
+	startPainting(d, p, f, l, canvas)
 }

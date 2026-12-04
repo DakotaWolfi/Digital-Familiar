@@ -102,7 +102,7 @@ function paintInterior(h){
   putInterior(b,t.Interior||auto);
   if(b.parentNode!==floor)floor.append(b);
   const cv=b.firstChild,c=cv.getContext('2d');
-  c.clearRect(0,0,40,40);if(t.Kind==='pixel'&&pixelArt(c,t,20,20,40))continue;c.save();c.translate(20,20);c.scale(1.3,1.3);window.drawWorldObject(c,{...t,Hidden:false,State:'available'},0,0,performance.now());c.restore();
+  c.clearRect(0,0,40,40);if((t.Kind==='pixel'||t.Kind==='painting')&&pixelArt(c,t,20,20,40,true))continue;c.save();c.translate(20,20);c.scale(1.3,1.3);window.drawWorldObject(c,{...t,Hidden:false,State:'available'},0,0,performance.now());c.restore();
  }
  for(const [name,r] of roomNodes){
   r.floor.style.height=(Math.max($('interior').dataset.zoom==='large'?208:128,Math.ceil((counts[name]||0)/3)*43))+'px';
@@ -215,7 +215,10 @@ function showHouseItem(id){
  if(item.Owner)properties.push(['Owner ID',item.Owner]);
  const furniture=currentHouse.Furniture?.[item.Kind];
  if(furniture){properties.push(['Purpose',tr(furniture.Purpose)],['Benefit',tr(furniture.Benefit)+(furniture.Storage?' +'+furniture.Storage:'')],['Furniture space',furniture.Footprint],['Build materials',materialsSummary(furniture.Materials)]);const upgrade=(currentHouse.Plans||[]).find(p=>p.Name==='upgrade/'+item.ID);if(upgrade)properties.push(['Upgrade materials',materialsSummary(upgrade.Materials)]);}
- if(item.PixelSize)properties.push(['Dimensions',item.PixelSize+' × '+item.PixelSize]);
+ if(item.PixelSize)properties.push(['Dimensions',item.PixelSize+' × '+(item.PixelHeight||item.PixelSize)]);
+ if(item.ArtDescription)properties.push(['Artist’s description',item.ArtDescription]);
+ if(item.Kind==='pixel')rows.push(['Transfer permission',fragmentTransferControl(item,loadHouse)]);
+ if(item.Kind==='pixel'||item.Kind==='painting')rows.push(['Pigment recycling',recyclingControls(item,currentHouse.Recycling?.[item.ID])]);
  if(item.FoundBy)properties.push(['Discovered by',item.FoundBy]);
  if(item.CraftedBy)properties.push(['Crafted by',item.CraftedBy]);
  if(item.Discovered)properties.push(['Discovered',new Date(item.Discovered*1000).toLocaleString()]);
@@ -463,7 +466,8 @@ wire('cleanup-apply',async()=>{
 if(cleanupOpen){$('worldview').open=true;$('cleanup-panel').open=true;}
 wire('world-recycle-fragment',async()=>{
  const item=worldData?.Objects?.find(t=>t.ID===workspaceChoice('worlditems'));
- if(!canRecycleFragment(item))throw Error(tr('Confirm recycling an available, unprotected fragment'));
+ const state=worldData?.Recycling?.[item?.ID];
+ if(!state||state.Reason)throw Error(tr(state?.Reason||'Insufficient permissions'));
  if(!confirm(tr('Permanently recycle this fragment into pigments?')))return;
  await worldAction('pigment-recycle',{ID:item.Owner||'',Target:item.ID,Reserve:true,Text:'recycle fragment into pigments'},false);
 });
@@ -496,7 +500,7 @@ $('pixel-panel').ontoggle=async()=>{
  $('patch-status').textContent=tr('Eligible saved patches')+' · '+(v.Sources.image||0)+' / '+(v.Sources.wallpaper||0);
  await refreshPixelStatus();
 };
-wire('pixel-save',()=>hostWorld('pixel-config',{Text:JSON.stringify(Object.fromEntries(Object.entries(patchConfig).map(([k,id])=>[k,$(id).type==='checkbox'?$(id).checked:k==='Source'||k==='Colour'?$(id).value:num(id)])))}));
+wire('pixel-save',async()=>{await hostWorld('pixel-config',{Text:JSON.stringify(Object.fromEntries(Object.entries(patchConfig).map(([k,id])=>[k,$(id).type==='checkbox'?$(id).checked:k==='Source'||k==='Colour'?$(id).value:num(id)])))});await refreshPixelStatus();});
 wire('patch-source',async()=>{
  const f=$('fragmentimage').files[0],n=num('pixel-size'),Name=$('pixel-source').value;
  if(!f||!f.type.startsWith('image/')||f.size>20*1024*1024||!['image','wallpaper'].includes(Name))throw Error(tr('Select an image and choose image or wallpaper.'));
@@ -524,6 +528,7 @@ function showPixelStatus(v){
  const screen=$('pixel-source').querySelector('[value=screen]');
  screen.disabled=!v.ScreenSupported;
  $('pixel-consent-row').hidden=!v.ScreenSupported;
+ $('android-screen-permission').hidden=!(v.ScreenPermission&&v.Source==='screen');
  const time=at=>at?new Date(at*1000).toLocaleString():tr('None');
  const rows=[['Autonomous pixel collection',tr(v.Enabled?'Enabled':'Disabled')],['Eligible source',tr(v.Source)],['Source available',tr(v.Available?'Yes':'No')],['Eligible saved patches',v.Eligible],['Fragment count',v.Count],['Last collection attempt',time(v.LastAttempt)],['Last successful collection',time(v.LastSuccess)],['Collection status',tr(v.Reason||'Waiting for a collection attempt.')]];
  $('pixel-status').replaceChildren(...rows.flatMap(([k,v])=>[node('dt',k),node('dd',String(v))]));

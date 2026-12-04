@@ -120,18 +120,19 @@ type choice struct {
 	host familiar.Peer
 }
 type result struct {
-	screenSample *familiar.ScreenSampleRequest
-	scene        *familiar.Summary
-	newUpdate    string
-	placed       string
-	pet, speech  string
-	fleet        *familiar.Fleet
-	local        *familiar.Summary
-	report       *familiar.Report
-	message      string
-	refresh      bool
-	fleetDone    bool
-	stopRuntime  bool
+	screenSample      *familiar.ScreenSampleRequest
+	applicationAction string
+	scene             *familiar.Summary
+	newUpdate         string
+	placed            string
+	pet, speech       string
+	fleet             *familiar.Fleet
+	local             *familiar.Summary
+	report            *familiar.Report
+	message           string
+	refresh           bool
+	fleetDone         bool
+	stopRuntime       bool
 }
 type desk struct {
 	bubbleBoxes                   []image.Rectangle
@@ -239,6 +240,13 @@ func (d *desk) poll() {
 			return
 		}
 		d.post(result{local: &state, refresh: true})
+		var lifecycle familiar.LocalLifecycle
+		if d.request(familiar.Command{Action: "local-lifecycle"}, &lifecycle) == nil && lifecycle.ApplicationAction != "" {
+			if lifecycle.ApplicationAction != "restart-frontend" || d.request(familiar.Command{Action: "local-application", Value: "frontend-ack"}, nil) == nil {
+				d.post(result{applicationAction: lifecycle.ApplicationAction})
+			}
+			return
+		}
 		var request familiar.ScreenSampleRequest
 		if d.request(familiar.Command{Action: "local-screen-sample", Value: "request"}, &request) == nil && request.Token != "" {
 			d.post(result{screenSample: &request})
@@ -578,6 +586,11 @@ func (d *desk) update(r result) {
 	}
 	if r.screenSample != nil {
 		d.sampleScreen(*r.screenSample)
+	}
+	if r.applicationAction != "" {
+		d.restart = r.applicationAction == "restart-frontend"
+		api(user, "DestroyWindow", d.main)
+		return
 	}
 	if r.stopRuntime {
 		api(user, "DestroyWindow", d.main)

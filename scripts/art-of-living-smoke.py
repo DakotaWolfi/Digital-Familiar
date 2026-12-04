@@ -24,10 +24,11 @@ def run(args):
         state["Projects"][gallery].update(Finished=int(time.time()), Stage=2)
         objects = state.setdefault("Objects", {})
         tiles = []
+        reference = "".join(f"{4*i:02x}{255-i:02x}{i:02x}" for i in range(64))
         for i in range(12):
             oid = f"show-tile-{i:02}"
             objects[oid] = dict(ID=oid, Kind="pixel", State="stored", House=gallery, Host=host.id,
-                                Pixels=f"{i*16:02x}80b0" * 64, PixelSize=8)
+                                Pixels=reference if i == 0 else f"{i*16:02x}80b0" * 64, PixelSize=8)
             tiles.append(oid)
         for oid, gift in (("normal", False), ("protected", True)):
             objects[oid] = dict(ID=oid, Kind="pixel", Name=oid.title(), State="stored", House=gallery, Owner=owner,
@@ -58,6 +59,16 @@ def run(args):
         mosaic.get_by_role("button", name="Inspect artwork").tap()
         expect(page.locator("#artwork-preview canvas")).to_have_count(12)
         assert page.locator("#artwork-preview").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 4
+        rendered = page.locator("#artwork-preview canvas").first.evaluate("""canvas => {
+            const scale = canvas.width / 8;
+            if (!Number.isInteger(scale) || canvas.height !== canvas.width) return [];
+            const rgb = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+            return Array.from({length:64}, (_,i) => {
+                const k = 4 * ((Math.floor(i/8)*scale)*canvas.width + (i%8)*scale);
+                return Array.from(rgb.slice(k,k+4));
+            });
+        }""")
+        assert rendered == [[4*i,255-i,i,255] for i in range(64)], rendered
         page.locator("#artwork-close").tap()
         works.filter(has_text="Morning light").get_by_role("button", name="Put painting away").tap()
         tucked = works.filter(has_text="Morning light")
@@ -66,7 +77,9 @@ def run(args):
         expect(works.filter(has_text="Morning light").get_by_role("button", name="Inspect artwork")).to_be_visible()
 
         fragments = page.locator("#fragment-gallery .gallery-card")
-        assert fragments.filter(has_text="Protected").get_by_role("button", name="Recycle fragment into pigments").count() == 0
+        protected = fragments.filter(has_text="Protected possession")
+        expect(protected.get_by_role("button", name="Recycle fragment into pigments")).to_be_disabled()
+        expect(fragments.filter(has_text="Part of an existing artwork").first.get_by_role("button", name="Inspect artwork")).to_be_visible()
         trash = fragments.filter(has_text="Normal").get_by_role("button", name="Recycle fragment into pigments")
         page.once("dialog", lambda dialog: dialog.dismiss())
         trash.tap()

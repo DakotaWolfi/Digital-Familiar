@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -105,6 +106,7 @@ type PixelStatus struct {
 	Source, Reason           string
 	Enabled, Available       bool
 	ScreenSupported          bool
+	ScreenPermission         bool
 	Eligible, Count          int
 	LastAttempt, LastSuccess int64
 }
@@ -142,6 +144,7 @@ func pixelStatus(d *Durable) PixelStatus {
 		break
 	}
 	v.ScreenSupported = screenSamplingPlatform()
+	v.ScreenPermission = runtime.GOOS == "android" && v.ScreenSupported
 	v.Available = cfg.Source == "procedural" || v.Eligible > 0
 	return v
 }
@@ -318,7 +321,8 @@ func finishPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string, c Co
 	}
 }
 func screenSamplingPlatform() bool {
-	return runtime.GOOS == "windows" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64")
+	return runtime.GOOS == "windows" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") ||
+		runtime.GOOS == "android" && os.Getenv("FAMILIAR_ANDROID_SCREEN_CAPTURE") == "1"
 }
 
 func fragmentPreference(cfg PixelCollection, f Familiar, l Life) string {
@@ -338,6 +342,7 @@ func fragmentPreference(cfg PixelCollection, f Familiar, l Life) string {
 
 type ScreenSampleRequest struct {
 	Resident, Token string
+	Allowed         bool
 }
 
 func (h *Host) screenSample(c Command) (any, error) {
@@ -348,12 +353,16 @@ func (h *Host) screenSample(c Command) (any, error) {
 		var request ScreenSampleRequest
 		h.DB.view(func(d *Durable) {
 			cfg := pixelCollection(d)
-			if !cfg.ScreenConsent || cfg.Source != "screen" || worldSettings(d).Paused {
+			if !cfg.ScreenConsent || cfg.Source != "screen" {
+				return
+			}
+			request.Allowed = true
+			if worldSettings(d).Paused {
 				return
 			}
 			for fid, w := range d.Work {
 				if w.Phase == "pixel-screen" && w.Expires > now() {
-					request = ScreenSampleRequest{Resident: fid, Token: w.Object}
+					request = ScreenSampleRequest{Resident: fid, Token: w.Object, Allowed: true}
 					break
 				}
 			}

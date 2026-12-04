@@ -20,7 +20,7 @@ func (d *desk) penOwner() uintptr {
 }
 func (d *desk) toySize(win uintptr, t familiar.Toy) int {
 	n := max(18, scalePet(win)*3/10)
-	if t.Kind == "pixel" && t.PixelSize > 0 {
+	if (t.Kind == "pixel" || t.Kind == "painting") && t.PixelSize > 0 {
 		n = t.PixelSize * max(1, n/t.PixelSize)
 	}
 	if t.Structure {
@@ -57,7 +57,7 @@ func (d *desk) syncToys() {
 			continue
 		}
 		d.toys[win] = t
-		if t.Kind == "pixel" && fragmentImage(t) != nil {
+		if (t.Kind == "pixel" || t.Kind == "painting") && fragmentImage(t) != nil {
 			api(user, "SetLayeredWindowAttributes", win, 0, 255, 2)
 		} else {
 			api(user, "SetLayeredWindowAttributes", win, 0xff00ff, 255, 1)
@@ -126,7 +126,7 @@ func (d *desk) toyMessage(win, m, l uintptr, t familiar.Toy) (uintptr, bool) {
 		fill(dc, box, 0xff00ff)
 		sprite := buildingSpriteBox(box, t, d.raiseNameplate(t))
 		switch {
-		case t.Kind == "pixel" && paintPixels(dc, sprite, t, false):
+		case (t.Kind == "pixel" || t.Kind == "painting") && paintPixels(dc, sprite, t, false):
 		case d.illustratesToy(t):
 			paintWorldArt(dc, sprite, t)
 		default:
@@ -406,10 +406,10 @@ func paintPixels(dc uintptr, box rect, t familiar.Toy, colorKey bool) bool {
 		return false
 	}
 	area := image.Rect(int(box.L), int(box.T), int(box.R), int(box.B))
-	if t.Kind != "pixel" {
+	if t.Kind != "pixel" && t.Kind != "painting" {
 		area = area.Inset(area.Dx() / 8)
 	}
-	fragmentCells(src, area, func(r image.Rectangle, c color.NRGBA) {
+	fragmentCells(src, fitFragmentBox(src, area), func(r image.Rectangle, c color.NRGBA) {
 		if colorKey && c.R == 255 && c.G == 0 && c.B == 255 {
 			c.B = 254
 		}

@@ -73,7 +73,7 @@ func proceduralPixels(size int, seed uint32) []byte {
 
 func permitPixel(d *Durable, c Command) (Toy, error) {
 	t := d.Objects[c.Other]
-	if fragmentDisplayed(d, t.ID) || t.Kind != "pixel" || t.Actor != "" || t.State == "buried" {
+	if t.Kind != "pixel" || t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "" || t.State == "buried" {
 		return Toy{}, errors.New("select an available image fragment")
 	}
 	t.PixelPortable = c.Reserve
@@ -107,7 +107,13 @@ func tileTexture(p Project) string {
 	if count == 0 {
 		return ""
 	}
-	const size = 16
+	columns, rows := min(2, count), (count+1)/2
+	size := 16
+	for _, tile := range p.Decoration[:count] {
+		if tile.Size >= 4 && tile.Size <= 32 {
+			size = max(size, columns*tile.Size, rows*tile.Size)
+		}
+	}
 	pixels := make([]byte, size*size*3)
 	for i, t := range p.Decoration[:count] {
 		n := t.Size
@@ -115,7 +121,6 @@ func tileTexture(p Project) string {
 		if e != nil || n < 4 || n > 32 || len(raw) != n*n*3 {
 			continue
 		}
-		columns, rows := min(2, count), (count+1)/2
 		w, h := size/columns, size/rows
 		for y := 0; y < h; y++ {
 			for x := 0; x < w; x++ {
@@ -160,6 +165,7 @@ func peerResult(v any) any {
 		}
 		return x
 	case WorldView:
+		x.Recycling = nil
 		for i := range x.Inventory {
 			stripPixel(&x.Inventory[i])
 		}

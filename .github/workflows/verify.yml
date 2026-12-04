@@ -73,6 +73,17 @@ jobs:
           git archive f5dcf8b29d7c2646d296f20b71657833ffc23555 | tar -x -C "$previous"
           (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0411-fixture.exe ./cmd/familiar)
           python scripts/inventory-upgrade-smoke.py ./familiar-v0411-fixture.exe ./familiar-demo.exe 0.4.11
+      - name: Upgrade the populated v0.4.13 artwork and pigment fixture
+        shell: bash
+        run: |
+          previous=$(mktemp -d ./familiar-v0413-source.XXXXXX)
+          trap 'rm -rf "$previous" familiar-v0413-fixture.exe' EXIT
+          git fetch --depth 1 origin 2e9423690af42e47cd0fcdf2c4a658f27cfe2fec
+          git archive 2e9423690af42e47cd0fcdf2c4a658f27cfe2fec | tar -x -C "$previous"
+          (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0413-fixture.exe ./cmd/familiar)
+          python scripts/inventory-upgrade-smoke.py ./familiar-v0413-fixture.exe ./familiar-demo.exe 0.4.13
+      - if: runner.os == 'Linux'
+        run: python scripts/application-restart-smoke.py ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery

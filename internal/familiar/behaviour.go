@@ -116,6 +116,7 @@ func (h *Host) tick() {
 
 		return nil
 	})
+	h.queuePaintingPlans()
 	for _, f := range observations {
 		h.backgroundObservation(f.ID)
 	}
@@ -124,6 +125,7 @@ func (h *Host) advanceResidents(d *Durable, hw Hardware) []Familiar {
 	var observations []Familiar
 	perf := resources(d.Config, hw)
 	pruneMosaics(d)
+	prunePaintings(d)
 	replenishProjects(d, h.ID)
 	ids := make([]string, 0, len(d.Residents))
 	for k := range d.Residents {

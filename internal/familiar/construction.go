@@ -566,7 +566,7 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		return true
 	}
 	// Reserve a meal before anyone can tidy or offer the food as a gift.
-	if planMeal(d, f, l, host) || organiseHouse(d, f, l) {
+	if planMeal(d, f, l, host) || reconsiderArtwork(d, f, l) || organiseHouse(d, f, l) {
 		return true
 	}
 	if pid := d.HouseOccupants[f.ID]; pid != "" && now()-l.Since >= 12 && !contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) {
@@ -575,7 +575,7 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if socialInitiative(d, f, l, host) {
 		return true
 	}
-	if planGalleryMosaic(d, f, l, host) || planGalleryPainting(d, f, l, host) || startPixelWork(d, f, l) {
+	if advancePainting(d, f, l, host) || planGalleryMosaic(d, f, l, host) || planGalleryPainting(d, f, l, host) || startPixelWork(d, f, l) {
 		return true
 	}
 	if startTidy(d, f, l, host) {

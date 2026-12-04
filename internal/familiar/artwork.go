@@ -58,7 +58,8 @@ func artworkCommand(d *Durable, p Project, c Command) (any, error) {
 			return nil, errors.New("choose an available painting and a gallery with display space")
 		}
 		raw, err := hex.DecodeString(t.Pixels)
-		if err != nil || t.PixelSize != paintSize || len(raw) != 3*paintSize*paintSize {
+		w, h := paintingDimensions(t)
+		if err != nil || !validCanvas(w, h) || len(raw) != 3*w*h {
 			return nil, errors.New("invalid painting image")
 		}
 		a := Artwork{ID: id(), House: p.ID, Owner: t.Owner, Name: t.Name, Painting: t.ID,
@@ -123,7 +124,7 @@ func makeArtwork(d *Durable, p Project, actor, name string, ids []string) (Artwo
 		}
 		seen[id] = true
 	}
-	a = Artwork{ID: id(), House: p.ID, Owner: actor, Name: name, Fragments: append([]string(nil), ids...)}
+	a = Artwork{ID: id(), House: p.ID, Owner: actor, Name: name, Fragments: append([]string(nil), ids...), Created: now()}
 	saveArtwork(d, a)
 	logHouse(d, p.ID, actor, "assembled artwork", name)
 	return a, nil

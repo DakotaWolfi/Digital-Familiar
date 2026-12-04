@@ -26,7 +26,7 @@ def run(old, new, previous="0.4.9"):
             for i, kind in enumerate(["den"] * 4 + ["community warehouse", "community workshop"]):
                 buildings.append(host.api("world", ID=residents[i % 4], Value="build", Name=kind,
                                           X=235 + i * 95, Y=715)["ID"])
-            if previous in {"0.4.11", "0.4.12"}:
+            if previous in {"0.4.11", "0.4.12", "0.4.13"}:
                 peer = Device(Path(work), "Portable fixture", "portable", [str(Path(old).resolve())])
                 peer.api("join", Invitation=host.api("invite"))
                 config = host.api("config")
@@ -46,6 +46,7 @@ def run(old, new, previous="0.4.9"):
             originals = {}
             crystal_ids = []
             mosaic_ids = []
+            legacy_painting = None
             for i, (pid, count) in enumerate(zip(buildings, [39, 45, 41, 38, 19, 21], strict=True)):
                 house = state["Projects"][pid]
                 house.update(Finished=now, Stage=2, House={"Storage": 70 if i == 0 else 64 if i < 4 else 24,
@@ -63,13 +64,17 @@ def run(old, new, previous="0.4.9"):
                     if i == 0 and n == 1:
                         toy.update(Kind="pixel", Name="Original fragment", PixelSize=8, PixelSource="fixture",
                                    Pixels="".join(f"{v:02x}805a" for v in range(64)))
-                    if previous in {"0.4.11", "0.4.12"} and i == 0:
+                    if previous in {"0.4.11", "0.4.12", "0.4.13"} and i == 0:
                         if n in (1, 2):
                             toy.update(Kind="pixel", Name=f"Original fragment {n}", PixelSize=8, PixelSource="fixture",
                                        Pixels="".join(f"{v:02x}805{n}" for v in range(64)))
                             mosaic_ids.append(oid)
                         if n == 4:
                             toy.update(Pinned=True, Gift=True, ResourceOrigin="pre-upgrade gift")
+                    if previous == "0.4.13" and i == 0 and n == 5:
+                        toy.update(Kind="painting", Name="Original painting", PixelSize=16,
+                                   PixelSource="original painting", Pixels="010307" + "000000" * 255)
+                        legacy_painting = oid
                     if previous == "0.4.10" and i == 0 and n in (3, 6, 9):
                         toy.update(Kind="crystal", Owner=residents[n//3-1], ResourceOrigin=f"museum-{n}")
                         if n == 9:
@@ -84,6 +89,9 @@ def run(old, new, previous="0.4.9"):
                     "ID": "original-artwork", "House": buildings[0], "Owner": residents[0],
                     "Name": "Original mosaic", "Fragments": mosaic_ids,
                 }}
+            if legacy_painting:
+                state["Pigments"] = [1000, 2000, 3000]
+                state["Community"] = {"Limit": 2, "Autonomous": False}
             assert len(originals) == 203
             statefile.write_text(json.dumps(state), encoding="utf-8")
 
@@ -145,6 +153,13 @@ def run(old, new, previous="0.4.9"):
                 returned = host.api("get", ID=traveller)
                 assert returned["Home"] == original_host and returned["Epoch"] == original_traveller["Epoch"] + 1
                 assert peer.api("status")["Current"] == 0
+            if legacy_painting:
+                view = host.api("world", Value="house", Other=buildings[0])
+                assert view["Pigments"] == [1000, 2000, 3000] and view["PigmentRemainder"] == [0, 0, 0]
+                assert host.api("world", Value="community")["Settings"]["Limit"] == 2
+                assert host.api("world", Value="pigment-recycle", ID=residents[0], Target=legacy_painting,
+                                Text="recycle painting into pigments", Reserve=True) == [1001, 2003, 3007]
+                assert host.api("world", Value="house", Other=buildings[0])["Artwork"][0]["Fragments"] == mosaic_ids
             print(f"v{previous} upgraded with four residents, six buildings and 203 original possessions. Storage accepted the next item and retained it after restart.")
             if peer:
                 print("The original mosaic, pinned gift and active home reservation survived the upgrade. The traveller returned with its custody epoch advanced.")

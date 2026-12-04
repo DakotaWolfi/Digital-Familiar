@@ -27,8 +27,11 @@ func durableReplace(a, b string) error {
 	}
 	d, e := os.Open(filepath.Dir(b))
 	if e != nil {
-		return e
+		return persistenceStage("open state directory for flush", e)
 	}
 	defer d.Close()
-	return d.Sync()
+	if e = d.Sync(); e != nil {
+		return persistenceStage("flush state directory", e)
+	}
+	return nil
 }

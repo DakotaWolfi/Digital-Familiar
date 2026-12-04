@@ -33,23 +33,25 @@ func durableReplace(a, b string) error {
 		return e
 	}
 	move := kernel.NewProc("MoveFileExW")
-	return retryStateWrite(func() error {
+	return retryPersistence(func() error {
 		r, _, err := move.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(q)), 1|8)
 		if r == 0 {
 			return err
 		}
 		return nil
-	})
+	}, windowsTransientWrite, windowsTransientWrite, time.Sleep)
+}
+
+func windowsSharingConflict(err error) bool {
+	return errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33))
+}
+
+func windowsTransientWrite(err error) bool {
+	// A replacement denied by a sharing conflict or an ACL leaves the old
+	// file authoritative. Surface the error after bounded retries.
+	return windowsSharingConflict(err) || errors.Is(err, syscall.ERROR_ACCESS_DENIED)
 }
 
 func retryStateWrite(operation func() error) error {
-	sharing := func(err error) bool {
-		return errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33))
-	}
-	transient := func(err error) bool {
-		// Antivirus and indexing can briefly cause either sharing violations
-		// or access denied. A persistent ACL failure must still surface.
-		return sharing(err) || errors.Is(err, syscall.ERROR_ACCESS_DENIED)
-	}
-	return retryPersistence(operation, transient, sharing, time.Sleep)
+	return retryPersistence(operation, windowsTransientWrite, windowsSharingConflict, time.Sleep)
 }

@@ -53,6 +53,7 @@ type Host struct {
 	updateMu                  sync.Mutex
 	stopMu                    sync.Mutex
 	localStop                 chan struct{}
+	applicationAction         string
 	stopPreparing             atomic.Bool
 	stopRequested             atomic.Bool
 	upgradeHooks              UpgradeHooks
@@ -466,6 +467,8 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 		v = h.desktopReport()
 	case cmd.Action == "local-lifecycle":
 		v = h.lifecycle()
+	case cmd.Action == "local-application":
+		stopped, e = h.prepareApplicationAction(cmd)
 	case cmd.Action == "local-stop":
 		v, stopped, e = h.prepareLocalStop(r.Context(), cmd)
 	case cmd.Action == "about" || strings.HasPrefix(cmd.Action, "update-"):
@@ -630,7 +633,7 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 	case "owner":
 		var c Command
 		if e = json.Unmarshal(b, &c); e == nil {
-			if c.Action == "world" && (strings.HasPrefix(c.Value, "pixel-") || strings.HasPrefix(c.Value, "house-") || c.Value == "house" || strings.HasPrefix(c.Value, "cleanup")) {
+			if c.Action == "world" && (strings.HasPrefix(c.Value, "pixel-") || c.Value == "pigment-recycle" || strings.HasPrefix(c.Value, "house-") || c.Value == "house" || strings.HasPrefix(c.Value, "cleanup")) {
 				e = errors.New("manage image fragments on their local host")
 			} else {
 				v, e = h.onResident(ctx, c)

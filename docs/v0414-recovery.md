@@ -1,22 +1,22 @@
 # Colours of Our World development recovery
 
-The development branch starts at main commit `2e9423690af42e47cd0fcdf2c4a658f27cfe2fec`, the merge of v0.4.13. Keep v0.4.14 in a draft PR until release authorization.
+The v0.4.14 branch starts at verified main commit `2e9423690af42e47cd0fcdf2c4a658f27cfe2fec`, the merge of v0.4.13. [Draft pull request and current verification](https://github.com/DakotaWolfi/Digital-Familiar/pull/24)
 
-## Verified milestones
+## Implementation and local verification
 
-- Native-resolution procedural fragments. The generator draws each pixel independently across 4×4, 8×8, 16×16 and 32×32 textures. Existing RGB records are preserved. The first branch commit passed `go test ./...` on Linux amd64 with Go 1.24.13.
-
-- Windows desktop capture now requests native 8×8 patches near the familiar and filters candidates on the local runtime. Consent and portable-inventory approval are separate. The monitor geometry and RGB round-trip tests pass. Windows amd64 cross-compiles.
-- New households default to five community projects, with configured limits preserved.
-- State replacement retries Windows sharing conflicts and reports the failed persistence stage. Fault-injection tests cover temporary and permanent failures.
-
-## Remaining work
-
-- Finish screen capture, platform permission integration, portable-art controls and visual regression tests.
-- Implement artistic reconsideration, bounded model plans, persistent painting, and exact pigment reservations and recovery.
-- Finish construction and artwork inspectors, communal limits, Windows persistence and application lifecycle controls.
-- Complete populated upgrade tests, cross-platform checks and release metadata.
+- Native-resolution procedural fragments, Windows and Android opt-in screen capture, per-fragment portable inventory approval and exact RGB reconstruction.
+- Protected artwork reconsideration, deterministic model drawing plans and procedural alternatives, four canvas sizes, durable cloth and pigment reservations, and exact onefold legacy and eightfold new accounting.
+- Live construction progress, artwork inspection and eligibility explanations, five default communal structures, bounded Windows persistence retries, and separate local application and evacuation controls.
+- Linux Go tests and race tests, Windows amd64 and Linux ARM64 compilation, Android API 35 Java compilation, release metadata validation, phone-size Chromium gallery inspection, and a real Linux backend restart passed during development.
+- The populated v0.4.13 upgrade fixture checks four residents, six buildings, 203 original possessions, the existing mosaic order, a legacy painting’s original investment, a pinned gift, the explicit communal limit and a live home reservation.
 
 ## Physical acceptance
 
-Verify capture on Windows with mixed DPI and a negative monitor origin, including overlapping overlay windows, then repeat with the monitor restriction enabled. Verify Android consent and revocation on a supported device. Exercise persistence with a concurrent reader and perform a full restart with familiars, possessions and an in-progress project.
+- Windows with two monitors at different DPI values and a negative desktop origin. Verify an exact 8×8 reference, overlap with a character or building, monitor restrictions, transient access conflicts, and Windows frontend and full-application restart.
+- Android 14 or newer with roaming active. Grant screen capture, check the physical pixel dimensions, then revoke the grant and confirm procedural fallback. Repeat after rotation. Verify in-place installation on both supported signed package IDs.
+- Configure LM Studio with background inference enabled. Verify a German and an English artwork title and explanation. Disconnect the provider and verify local artwork and normal simulation activity.
+- Review the hosted Windows, Linux x64, native Linux ARM64, Android emulator and Global Travel Hub jobs for the final draft head.
+
+## Platform boundaries
+
+Screen capture is implemented for Windows desktop and Android 14 or later with roaming. Linux, headless hosts and unsupported or unavailable capture backends use procedural textures. Existing Global Travel visitor gifts exchange item type information and cannot carry image data. Approved fragments can travel in a familiar’s portable inventory. Android and externally supervised Linux runtimes retain supervisor control of process lifecycle.

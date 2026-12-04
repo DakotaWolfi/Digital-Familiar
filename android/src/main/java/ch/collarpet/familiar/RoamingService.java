@@ -12,6 +12,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Paint;
@@ -52,6 +53,33 @@ public final class RoamingService extends Service {
     static volatile boolean running, hidden;
     // Both the service lifecycle and the resumed dashboard run on the main thread.
     static Runnable stateObserver;
+    private static RoamingService instance;
+
+    static final class SampleGeometry {
+        final int x, y;
+        final Rect area;
+        final List<Rect> exclusions;
+        SampleGeometry(int x, int y, Rect area, List<Rect> exclusions) {
+            this.x=x;this.y=y;this.area=area;this.exclusions=exclusions;
+        }
+    }
+
+    static SampleGeometry sampleGeometry(String id) {
+        RoamingService service=instance;
+        if (service==null || !running || service.suspended || hidden || MainActivity.dashboardVisible ||
+            !service.power.isInteractive() || service.keyguard.isKeyguardLocked() || service.keyguard.isDeviceLocked()) return null;
+        Sprite resident=service.sprites.get(id);
+        if (resident==null || !resident.isAttachedToWindow() || resident.appearance==null || resident.appearance.guest) return null;
+        List<Rect> exclusions=new ArrayList<>();
+        for (Sprite sprite:service.sprites.values()) {
+            if (!sprite.isAttachedToWindow()) continue;
+            Rect rect=new Rect(sprite.layout.x,sprite.layout.y,sprite.layout.x+sprite.layout.width,sprite.layout.y+sprite.layout.height);
+            rect.inset(-service.dp(20),-service.dp(20));
+            exclusions.add(rect);
+        }
+        return new SampleGeometry(resident.layout.x+resident.layout.width/2,resident.layout.y+resident.layout.height/2,
+            new Rect(service.bounds),exclusions);
+    }
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final RoamingArt art=new RoamingArt();
@@ -108,6 +136,7 @@ public final class RoamingService extends Service {
         keyguard=getSystemService(KeyguardManager.class);
         appOps=getSystemService(AppOpsManager.class);
         running=true;
+        instance=this;
         hidden=false;
         getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel(CHANNEL,words("Pocket companions","Begleiter unterwegs"),NotificationManager.IMPORTANCE_LOW));
@@ -326,6 +355,8 @@ public final class RoamingService extends Service {
         boolean right=true, dragging, down;
         long happyUntil, localUntil, lastRenewal;
         int frameNumber=-1;
+        Bitmap carriedArt;
+        String carriedRGB="";
         RoamingArt.FrameSet drawn;
         Sprite(String id,int size) {
             super(overlayContext);
@@ -344,6 +375,8 @@ public final class RoamingService extends Service {
             setContentDescription(person.optString("Name")+" · "+words("Pet companion","Gefährten streicheln"));
             JSONObject scene=person.optJSONObject("Scene");
             JSONArray at=person.optJSONArray("Position");
+            JSONObject carry=scene==null?null:scene.optJSONObject("Carry");
+            updateCarriedArt(carry);
             int px=at==null?180+Math.floorMod(id.hashCode(),600):at.optInt(0,500);
             int py=at==null?700+Math.floorMod(id.hashCode(),160):at.optInt(1,740);
             if (scene!=null && scene.optBoolean("HasTarget")) {px=scene.optInt("X",px);py=scene.optInt("Y",py);}
@@ -379,6 +412,21 @@ public final class RoamingService extends Service {
                 catch (IllegalArgumentException|SecurityException lost) {ui.post(RoamingService.this::reconcile);}
             }
         }
+        private void updateCarriedArt(JSONObject carry) {
+            String pixels=carry==null?"":carry.optString("Pixels");
+            if (pixels.equals(carriedRGB)) return;
+            carriedRGB=pixels;
+            carriedArt=null;
+            if (pixels.isEmpty() || carry==null) {invalidate();return;}
+            int width=carry.optInt("PixelSize"),height=carry.optInt("PixelHeight",width);
+            if (width<4 || width>64 || height<4 || height>64 || pixels.length()!=width*height*6) return;
+            int[] rgb=new int[width*height];
+            try {
+                for (int i=0;i<rgb.length;i++) rgb[i]=0xff000000|Integer.parseInt(pixels.substring(i*6,i*6+6),16);
+                carriedArt=Bitmap.createBitmap(rgb,width,height,Bitmap.Config.ARGB_8888);
+            } catch (IllegalArgumentException invalid) {carriedArt=null;}
+            invalidate();
+        }
         @Override protected void onDraw(Canvas canvas) {
             if (drawn==null) return;
             int left=frameNumber*drawn.cell, top=drawn.row*drawn.cell;
@@ -389,6 +437,14 @@ public final class RoamingService extends Service {
             if (!right) {canvas.translate(getWidth(),0);canvas.scale(-1,1);}
             canvas.drawBitmap(drawn.sheet,source,target,paint);
             canvas.restore();
+            if (carriedArt!=null) {
+                int scale=Math.max(1,Math.min(getWidth()/carriedArt.getWidth(),getHeight()/carriedArt.getHeight())/3);
+                int w=carriedArt.getWidth()*scale,h=carriedArt.getHeight()*scale;
+                int x=right?Math.max(0,getWidth()-w):0,y=Math.max(0,getHeight()-h);
+                target.set(x,y,x+w,y+h);
+                paint.setFilterBitmap(false);
+                canvas.drawBitmap(carriedArt,null,target,paint);
+            }
         }
         @Override public boolean performClick() {
             super.performClick();
@@ -460,6 +516,7 @@ public final class RoamingService extends Service {
     @Override public void onTaskRemoved(Intent rootIntent) { stopRoaming(); }
     @Override public IBinder onBind(Intent intent) {return null;}
     @Override public void onDestroy() {
+        if (instance==this) instance=null;
         running=false;
         hidden=false;
         notifyDashboard();

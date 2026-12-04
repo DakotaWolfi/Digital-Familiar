@@ -8,7 +8,7 @@ const homePages={
  world:['World','worldview'],
  travel:['Travel','travel-panel','global-hub','shutdown-panel'],
  devices:['Devices','hosts','host-directory','lan-panel','pair-panel'],
- settings:['Settings','general-settings','display-settings','desktop-habitat','simulation-settings','habitsettings','pixel-panel','providerpanel','integrations','advanced-settings'],
+ settings:['Settings','application-lifecycle','general-settings','display-settings','desktop-habitat','simulation-settings','habitsettings','pixel-panel','providerpanel','integrations','advanced-settings'],
  diagnostics:['Diagnostics','diagnostic-overview','network','desktop-diagnostics','inference-diagnostics-panel','travel-diagnostics-panel','update-diagnostics','diagnostic-logs']
 };
 const homeSections={},homeLinks={};
@@ -54,7 +54,7 @@ function showHomePage(page, moveFocus=false){
  if(page==='buildings')updateCommunity().catch(e=>$('community-error').textContent=tr(e.message));
  if(page==='diagnostics')refreshHomeDiagnostics();
  if(page==='travel'){loadLifecycle();if($('global-hub').open)refreshOpenHub();}
- if(page==='settings')loadIntegrations();
+ if(page==='settings'){loadIntegrations();loadApplicationControls();}
  if(moveFocus){
   const title=homeSections[page].querySelector('h1,h2');
   if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
@@ -143,6 +143,32 @@ for(const value of ['visible','scan','close','request','approve','reject','finis
  await loadLAN();
 });
 
+async function loadApplicationControls(){
+ try{
+  const state=await call('local-lifecycle');
+  $('restart-frontend').disabled=!state.CanRestartFrontend;
+  $('restart-application').disabled=$('stop-application').disabled=!state.CanStop||!!state.StorageFailure;
+  $('recover-application').hidden=!state.StorageFailure||!state.CanStop;
+  $('application-status').textContent=tr(state.StorageFailure||(!state.CanStop?'Use the service manager or supervising application to stop this runtime.':''));
+ }catch(e){$('application-status').textContent=tr(e.message);}
+}
+$('application-lifecycle').ontoggle=()=>{if($('application-lifecycle').open)loadApplicationControls();};
+for(const [id,Value] of [['restart-frontend','restart-frontend'],['restart-application','restart'],['stop-application','stop'],['recover-application','recover']]){
+ wire(id,async()=>{
+  if(!confirm(tr($(id).textContent)+'?'))return;
+  try{
+   await call('local-application',{Value,Text:'manage this local application'});
+   $('application-status').textContent=tr(Value==='stop'?'Digital Familiar is stopping.':'Digital Familiar is restarting.');
+   if(Value==='restart'||Value==='recover'){
+    const reload=async()=>{
+     try{await call('status');location.reload();}catch{setTimeout(reload,1200);}
+    };
+    setTimeout(reload,5500);
+   }
+  }catch(e){$('application-status').textContent=tr(e.message);}
+ });
+}
+
 let shutdownState;
 async function loadLifecycle(){
  try{
@@ -197,5 +223,5 @@ wire('export-home-diagnostics',async()=>{
 const initialArgs=new URLSearchParams(location.search);
 if(initialArgs.has('about')){$('general-settings').open=true;$('about').open=true;}
 if(initialArgs.has('shutdown'))$('shutdown-panel').open=true;
-if(initialArgs.has('cleanup'))$('worldview').open=true;
+if(initialArgs.has('cleanup')||initialArgs.has('world')||initialArgs.has('object'))$('worldview').open=true;
 showHomePage(currentPage());

@@ -200,7 +200,7 @@ func (s *Store) change(fn func(*Durable) error, upgrade bool) error {
 	if e := s.persist(&next); e != nil {
 		var retryable retryablePersistence
 		if errors.As(e, &retryable) {
-			return fmt.Errorf("state file temporarily busy; retry: %w", e)
+			return fmt.Errorf("state replacement rejected; check storage or retry: %w", e)
 		}
 		s.poisoned = fmt.Errorf("persistence failed; restart after checking storage: %w", e)
 		return s.poisoned
@@ -210,3 +210,12 @@ func (s *Store) change(fn func(*Durable) error, upgrade bool) error {
 }
 func (s *Store) view(fn func(*Durable)) { s.mu.Lock(); defer s.mu.Unlock(); fn(&s.data) }
 func realm(s *Durable) string           { return digest([]byte(s.RealmKey)) }
+
+func (s *Store) persistenceFailure() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.poisoned == nil {
+		return ""
+	}
+	return s.poisoned.Error()
+}
