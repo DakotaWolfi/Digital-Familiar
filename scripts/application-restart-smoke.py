@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check a real backend stop and restart without evacuating its resident."""
 from pathlib import Path
+import os
 import sys
 import tempfile
 import time
@@ -10,6 +11,9 @@ from demo import Device
 
 
 with tempfile.TemporaryDirectory() as tmp:
+    # GitHub's Linux runner may itself be a systemd service. This fixture owns
+    # its child process directly, so do not inherit the runner's service marker.
+    os.environ.pop("INVOCATION_ID", None)
     host = Device(Path(tmp), "Local restart", "desktop", [str(Path(sys.argv[1]).resolve())])
     relaunched = False
     try:
