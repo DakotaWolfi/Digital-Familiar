@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -23,7 +23,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.4'
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - run: go vet ./...
       - run: go test -v -race -count=1 ./...
       - name: Repeat storage and gallery simulations under the race detector
@@ -157,7 +158,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version: '1.27.4'
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - name: Native ARM64 runtime, upgrade and interrupted journeys
         run: |
           test "$(uname -m)" = aarch64
@@ -175,7 +177,7 @@ jobs:
         if: ${{ !cancelled() && github.head_ref == 'feature/pocket-companions-v0411' }}
         run: go test -v -race -count=3 -run '^(TestUnattendedCompanionship|TestUnattendedMealBeforeTidying)$' ./internal/familiar
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       mysql:
         image: mysql:8.4
@@ -189,7 +191,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.4'
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -248,12 +251,37 @@ jobs:
             dist/Familiar-android.apk
             dist/Familiar-android-side-by-side.apk
             dist/android-signer.txt
-      - name: Install Android fixture tooling
-        timeout-minutes: 12
+      # CI infrastructure: see .github/CI-COORDINATION.md before changing shared gates.
+      - name: Select bounded fixture package cache key
+        id: fixture-cache
         run: |
-          options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$HOME/.cache/familiar-apt/partial"
+          sudo chmod 755 "$HOME/.cache/familiar-apt"
+      - name: Restore Android fixture package downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/familiar-apt
+          key: familiar-apt-noble-v1-${{ runner.arch }}-${{ steps.fixture-cache.outputs.week }}
+          restore-keys: |
+            familiar-apt-noble-v1-${{ runner.arch }}-
+      - name: Install Android fixture tooling
+        timeout-minutes: 25
+        run: |
+          # APT validates archives against the current signed package indexes.
+          # Cache downloads only; never cache installed system state.
+          cache="$HOME/.cache/familiar-apt"
+          options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          packages=(wine wine64 xvfb xauth php-cli php-mysql)
           sudo apt-get "${options[@]}" update -q
-          sudo apt-get "${options[@]}" install -y --no-install-recommends wine wine64 xvfb xauth php-cli php-mysql
+          sudo apt-get "${options[@]}" -o "Dir::Cache::archives=$cache/" --download-only install -y --no-install-recommends "${packages[@]}"
+          sudo find "$cache" -maxdepth 1 -name '*.deb' -exec cp -t /var/cache/apt/archives/ {} +
+          sudo apt-get "${options[@]}" install -y --no-install-recommends "${packages[@]}"
+          sudo chown -R "$(id -u):$(id -g)" "$cache"
+          find "$cache" -maxdepth 1 -type f ! -name '*.deb' -delete
+          rm -rf "$cache/partial"
+          # Bound disk/cache growth; old packages remain available only until aged out.
+          find "$cache" -maxdepth 1 -name '*.deb' -mtime +21 -delete
       - name: Initialize Windows emulation
         timeout-minutes: 2
         run: timeout -k 10s 75s xvfb-run -a wine cmd.exe /c ver
@@ -352,7 +380,7 @@ jobs:
           if-no-files-found: ignore
 
   global-hub:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       mysql:
         image: mysql:8.4
@@ -366,7 +394,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version: '1.27.4'
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - run: sudo apt-get update -q && sudo apt-get install -y php-cli php-mysql
       - name: Exercise Go hosts against the standalone MySQL portal over HTTPS
         env:
@@ -390,7 +419,7 @@ jobs:
   release:
     needs: [runtime, arm64, android, global-hub]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     concurrency:
