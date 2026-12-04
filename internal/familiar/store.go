@@ -100,7 +100,7 @@ func (s *Store) Close() error { return s.lock.Close() }
 func (s *Store) persist(d *Durable) error {
 	b, e := json.Marshal(d)
 	if e != nil {
-		return e
+		return persistenceStage("encode state", e)
 	}
 	if s.write != nil {
 		return s.write(s.path, b)

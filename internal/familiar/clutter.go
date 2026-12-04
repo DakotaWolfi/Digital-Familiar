@@ -214,6 +214,9 @@ func pruneAbandoned(d *Durable) {
 	d.LastCleanup = now()
 	retention := int64(clutter(d).RetentionHours) * 3600
 	for id, t := range d.Objects {
+		if (t.Kind == "pixel" || t.Kind == "painting") && t.Pixels != "" {
+			continue
+		}
 		if !protectedObject(d, t) && now()-lastTouched(t) >= retention {
 			delete(d.Objects, id)
 		}

@@ -197,7 +197,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	}
 	p, has := d.Projects[w.Project]
 	publicArtWork := w.Kind == mosaicDelivery && mosaicWorkAllowed(d, p, t) ||
-		(w.Kind == paintingDelivery || w.Kind == pigmentDelivery) && gallery(p)
+		w.Kind == paintingDelivery && paintingVenue(p, f.ID) || w.Kind == pigmentDelivery && gallery(p)
 	if w.Project != "" && (!has || !((w.Kind == "tidy" || w.Kind == "organise" || w.Kind == "artwork") && houseAccess(p, f.ID) || publicArtWork || w.Kind == "donate" && communal(p) && isHouse(p) && !p.Hidden || canWork(d, f.ID, p))) {
 		interruptWork(d, f.ID)
 		return

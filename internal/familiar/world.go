@@ -362,7 +362,7 @@ func (h *Host) world(c Command) (any, error) {
 		var status PixelStatus
 		h.DB.view(func(d *Durable) { status = pixelStatus(d) })
 		if status.Source == "screen" {
-			status.Available = status.ScreenSupported && now()-h.screenCaptureSeen.Load() <= 12
+			status.Available = status.ScreenConsent && status.ScreenSupported && now()-h.screenCaptureSeen.Load() <= 12
 		}
 		return status, nil
 	}

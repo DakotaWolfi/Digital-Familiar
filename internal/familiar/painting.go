@@ -99,13 +99,17 @@ func duplicateLooseFragment(d *Durable, t Toy) bool {
 	return false
 }
 
+func paintingVenue(p Project, artist string) bool {
+	return gallery(p) || isHouse(p) && !communal(p) && p.Owner == artist && artist != "" && !p.Hidden && !p.Locked
+}
+
 func planGalleryPainting(d *Durable, f *Familiar, l *Life, host string) bool {
-	if !communityArtEnabled(d) || d.PaintingDrafts[f.ID].Canvas != "" || l.Energy < 48 || l.Session != "" ||
+	if !worldSettings(d).Autonomous || worldSettings(d).Carry == 0 || d.PaintingDrafts[f.ID].Canvas != "" || l.Energy < 48 || l.Session != "" ||
 		l.Cooldown[paintingDelivery] > now() || contains([]string{"eating", "resting", "sleeping"}, f.Schedule.Activity) {
 		return false
 	}
 	for _, p := range d.Projects {
-		if !gallery(p) {
+		if !paintingVenue(p, f.ID) || gallery(p) && !communityArtEnabled(d) {
 			continue
 		}
 		if _, value := worstRepair(d, p); value < wearSettings(d).Urgent {
@@ -125,6 +129,9 @@ func planGalleryPainting(d *Durable, f *Familiar, l *Life, host string) bool {
 		if cloth.ID != "" {
 			leaveHouse(d, f.ID)
 			return beginWork(d, f, l, cloth.normal(host), p.ID, paintingDelivery) == nil
+		}
+		if !gallery(p) {
+			continue
 		}
 		// Only recycle an unclaimed, idle duplicate automatically. The keeper
 		// remains eligible for a mosaic and is checked again at delivery.

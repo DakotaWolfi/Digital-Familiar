@@ -46,25 +46,7 @@ func (d *desk) screenTextures(resident string) []string {
 	}
 	b := windowBounds(pet.win)
 	at := b.Min.Add(image.Pt(b.Dx()/2, b.Dy()/2))
-	var display image.Rectangle
-	screens, ids := d.habitat(resident)
-	for i, a := range screens {
-		if d.local.Desktop != nil && len(d.local.Desktop.Residents[resident]) != 0 {
-			allowed := d.local.Desktop.Residents[resident]
-			match := false
-			for _, name := range allowed {
-				match = match || d.displayID(name) == ids[i]
-			}
-			if !match {
-				continue
-			}
-		}
-		box := image.Rect(int(a.Left), int(a.Top), int(a.Right), int(a.Bottom))
-		if at.In(box) {
-			display = box
-			break
-		}
-	}
+	display := screenSampleMonitor(d.displays, d.local.Desktop, resident, at)
 	if display.Empty() {
 		return nil
 	}

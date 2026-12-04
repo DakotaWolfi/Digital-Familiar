@@ -1,6 +1,39 @@
 package front
 
-import "image"
+import (
+	"image"
+	"slices"
+
+	"collar.pet/familiar/internal/familiar"
+)
+
+func screenSampleMonitor(displays []familiar.DisplayInfo, cfg *familiar.DesktopHabitat, resident string, at image.Point) image.Rectangle {
+	for _, d := range displays {
+		allowed := cfg == nil || d.Primary
+		if cfg != nil {
+			switch cfg.Mode {
+			case "all":
+				allowed = true
+			case "selected", "multiple":
+				allowed = screenAllowed(cfg.Displays, d)
+			case "pen":
+				allowed = false
+			}
+			if ids := cfg.Residents[resident]; len(ids) != 0 {
+				allowed = allowed && screenAllowed(ids, d)
+			}
+		}
+		box := image.Rect(d.X, d.Y, d.X+d.Width, d.Y+d.Height)
+		if allowed && at.In(box) {
+			return box
+		}
+	}
+	return image.Rectangle{}
+}
+
+func screenAllowed(ids []string, d familiar.DisplayInfo) bool {
+	return slices.Contains(ids, d.ID) || d.Device != "" && slices.Contains(ids, d.Device)
+}
 
 // screenSampleRegions searches the current physical monitor around the
 // familiar. A whole patch must fit inside it and outside Familiar windows.

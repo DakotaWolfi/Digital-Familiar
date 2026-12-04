@@ -42,7 +42,7 @@ func (h *Host) lifecycle() LocalLifecycle {
 		}
 	})
 	v.StorageFailure = h.DB.persistenceFailure()
-	v.Visitors = len(h.Summary().Guests)
+	v.Visitors = len(h.visitingCompanions())
 	return v
 }
 
@@ -152,7 +152,7 @@ func (h *Host) prepareApplicationAction(c Command) (func(), error) {
 		// Give the attached Windows frontend time to close its native windows.
 		delay := 150 * time.Millisecond
 		if runtime.GOOS == "windows" {
-			delay = 2700 * time.Millisecond
+			delay = 4 * time.Second
 		}
 		time.AfterFunc(delay, func() { close(done) })
 	}, nil

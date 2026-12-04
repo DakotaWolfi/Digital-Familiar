@@ -237,3 +237,21 @@ func TestPaintingInvestmentFollowsResidentWithoutCreditingSource(t *testing.T) {
 		}
 	})
 }
+
+func TestSoloFamiliarCanReserveClothToPaintAtHome(t *testing.T) {
+	h := steppedMachine(t, "Painter at home", "desktop")
+	f := born(t, h, "Artist")
+	p := completeHouse(t, h, f, "den", 500, 700)
+	cloth := supply(t, h, "cloth", p.X, p.Y)
+	require(t, h.DB.update(func(d *Durable) error {
+		worldInit(d)
+		d.Pigments = Pigment{9000, 9000, 9000}
+		artist := d.Residents[f.ID]
+		artist.Schedule.Activity = "standing"
+		life := artist.life()
+		if !planGalleryPainting(d, &artist, &life, h.ID) || d.Work[f.ID].Object != cloth.ID || d.Work[f.ID].Project != p.ID {
+			t.Fatal("personal painting unexpectedly required a communal gallery")
+		}
+		return nil
+	}))
+}

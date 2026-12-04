@@ -31,8 +31,8 @@ func pixelCollectConfig(d *Durable, text string) (PixelCollection, error) {
 	if json.Unmarshal([]byte(text), &v) != nil || !contains([]string{"procedural", "image", "wallpaper", "screen"}, v.Source) || v.Stored < 0 || v.Stored > 48 || v.Interval < 30 || v.Interval > 86400 || !(v.Size == 4 || v.Size == 8 || v.Size == 16 || v.Size == 32) {
 		return v, errors.New("invalid pixel collection settings")
 	}
-	if v.Source == "screen" && (!v.ScreenConsent || v.Size != 8) {
-		return v, errors.New("explicitly allow screen sampling and select the 8×8 fragment size")
+	if v.Source == "screen" && v.ScreenConsent && v.Size != 8 {
+		return v, errors.New("select the 8×8 fragment size for screen sampling")
 	}
 	if v.Colour != "" {
 		if raw, e := hex.DecodeString(v.Colour); e != nil || len(raw) != 3 {
@@ -107,6 +107,7 @@ type PixelStatus struct {
 	Enabled, Available       bool
 	ScreenSupported          bool
 	ScreenPermission         bool
+	ScreenConsent            bool
 	Eligible, Count          int
 	LastAttempt, LastSuccess int64
 }
@@ -142,6 +143,10 @@ func pixelStatus(d *Durable) PixelStatus {
 			v.Reason = "Collecting the patch."
 		}
 		break
+	}
+	v.ScreenConsent = cfg.ScreenConsent
+	if cfg.Source == "screen" && !cfg.ScreenConsent {
+		v.Reason = "Screen sampling is off. Procedural textures are available."
 	}
 	v.ScreenSupported = screenSamplingPlatform()
 	v.ScreenPermission = runtime.GOOS == "android" && v.ScreenSupported
@@ -367,7 +372,11 @@ func (h *Host) screenSample(c Command) (any, error) {
 				}
 			}
 		})
-		h.screenCaptureSeen.Store(now())
+		if c.Reserve {
+			h.screenCaptureSeen.Store(now())
+		} else {
+			h.screenCaptureSeen.Store(0)
+		}
 		return request, nil
 	}
 	var candidates []string

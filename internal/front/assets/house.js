@@ -528,7 +528,7 @@ function showPixelStatus(v){
  const screen=$('pixel-source').querySelector('[value=screen]');
  screen.disabled=!v.ScreenSupported;
  $('pixel-consent-row').hidden=!v.ScreenSupported;
- $('android-screen-permission').hidden=!(v.ScreenPermission&&v.Source==='screen');
+ $('android-screen-permission').hidden=!(v.ScreenPermission&&v.ScreenConsent&&v.Source==='screen');
  const time=at=>at?new Date(at*1000).toLocaleString():tr('None');
  const rows=[['Autonomous pixel collection',tr(v.Enabled?'Enabled':'Disabled')],['Eligible source',tr(v.Source)],['Source available',tr(v.Available?'Yes':'No')],['Eligible saved patches',v.Eligible],['Fragment count',v.Count],['Last collection attempt',time(v.LastAttempt)],['Last successful collection',time(v.LastSuccess)],['Collection status',tr(v.Reason||'Waiting for a collection attempt.')]];
  $('pixel-status').replaceChildren(...rows.flatMap(([k,v])=>[node('dt',k),node('dd',String(v))]));

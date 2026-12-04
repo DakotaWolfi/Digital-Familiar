@@ -222,6 +222,7 @@ func (d *desk) poll() {
 	}
 	d.refreshing = true
 	d.lastPoll = time.Now()
+	screenReady := d.mode() == "free" && len(d.pets) > 0 && len(d.displays) > 0 && d.displays[0].Device != ""
 	if time.Since(d.lastUpdateCheck) > 15*time.Second {
 		d.lastUpdateCheck = time.Now()
 		go func() {
@@ -248,7 +249,7 @@ func (d *desk) poll() {
 			return
 		}
 		var request familiar.ScreenSampleRequest
-		if d.request(familiar.Command{Action: "local-screen-sample", Value: "request"}, &request) == nil && request.Token != "" {
+		if d.request(familiar.Command{Action: "local-screen-sample", Value: "request", Reserve: screenReady}, &request) == nil && request.Token != "" {
 			d.post(result{screenSample: &request})
 		}
 	}()

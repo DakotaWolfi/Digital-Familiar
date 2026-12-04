@@ -112,6 +112,12 @@ func artProviderEnabled(cfg ModelConfig, f Familiar) bool {
 }
 
 func startPainting(d *Durable, p Project, f *Familiar, l *Life, canvas Toy) {
+	for _, draft := range d.PaintingDrafts {
+		if draft.House == p.ID {
+			interruptWork(d, f.ID)
+			return
+		}
+	}
 	balance := paintBalance(d)
 	if balance[0]+balance[1]+balance[2] < pigmentCoverage*8*channelUnit || d.PaintingDrafts[f.ID].Canvas != "" {
 		interruptWork(d, f.ID)
@@ -164,7 +170,7 @@ func prunePaintings(d *Durable) {
 func advancePainting(d *Durable, f *Familiar, l *Life, host string) bool {
 	draft := d.PaintingDrafts[f.ID]
 	p := d.Projects[draft.House]
-	if draft.Canvas == "" || !gallery(p) || draft.Next > now() || draft.Plan == nil && draft.PlanUntil > now() ||
+	if draft.Canvas == "" || !paintingVenue(p, f.ID) || draft.Next > now() || draft.Plan == nil && draft.PlanUntil > now() ||
 		l.Energy < 42 || l.Session != "" || contains([]string{"eating", "resting", "sleeping"}, f.Schedule.Activity) {
 		return false
 	}

@@ -87,7 +87,8 @@ public final class ScreenCaptureService extends Service {
             control.execute(()->{
                 try {
                     JSONObject ep=HostService.endpoint(ScreenCaptureService.this);
-                    JSONObject request=HostService.request(ep,"local-screen-sample","request");
+                    JSONObject request=HostService.request(ep,new JSONObject().put("Action","local-screen-sample")
+                        .put("Value","request").put("Reserve",true));
                     main.post(()->{
                         if (closed) return;
                         if (!request.optBoolean("Allowed")) {stopSelf();return;}
@@ -118,7 +119,7 @@ public final class ScreenCaptureService extends Service {
                     if (frame==null) return;
                     RoamingService.SampleGeometry current=RoamingService.sampleGeometry(id);
                     if (current!=null && frame.getWidth()==contentWidth && frame.getHeight()==contentHeight)
-                        samples=extract(frame,current);
+                        samples=extract(frame,current,geometry);
                 } catch (RuntimeException unavailable) { /* fallback is procedural */ }
                 closeSurface();
                 submit(ep,id,token,samples);
@@ -135,7 +136,7 @@ public final class ScreenCaptureService extends Service {
         }
     }
 
-    private JSONArray extract(Image frame,RoamingService.SampleGeometry geometry) {
+    private JSONArray extract(Image frame,RoamingService.SampleGeometry geometry,RoamingService.SampleGeometry earlier) {
         JSONArray result=new JSONArray();
         Rect area=new Rect(geometry.area);
         if (!area.intersect(0,0,frame.getWidth(),frame.getHeight()) || area.width()<8 || area.height()<8) return result;
@@ -150,6 +151,7 @@ public final class ScreenCaptureService extends Service {
             Rect tile=new Rect(x,y,x+8,y+8);
             boolean clear=true;
             for (Rect overlay:geometry.exclusions) if (Rect.intersects(overlay,tile)) {clear=false;break;}
+            if (clear) for (Rect overlay:earlier.exclusions) if (Rect.intersects(overlay,tile)) {clear=false;break;}
             if (!clear || (y+7)*stride+(x+7)*pixel+2>=buffer.limit()) continue;
             StringBuilder rgb=new StringBuilder(384);
             boolean nonzero=false;

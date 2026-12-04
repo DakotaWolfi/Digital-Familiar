@@ -28,16 +28,19 @@ func TestProceduralPixelsUseNativeResolution(t *testing.T) {
 
 func TestScreenSamplingRequiresConsentAndPreservesExactPatch(t *testing.T) {
 	d := Durable{}
-	for _, invalid := range []string{
-		`{"Source":"screen","Size":8,"Interval":30}`,
-		`{"Source":"screen","Size":16,"Interval":30,"ScreenConsent":true}`,
-	} {
-		if _, err := pixelCollectConfig(&d, invalid); err == nil {
-			t.Fatal("invalid live screen settings were accepted")
-		}
+	if _, err := pixelCollectConfig(&d, `{"Source":"screen","Size":16,"Interval":30,"ScreenConsent":true}`); err == nil {
+		t.Fatal("non-native screen sample size was accepted")
 	}
-	_, err := pixelCollectConfig(&d, `{"Source":"screen","Size":8,"Interval":30,"ScreenConsent":true}`)
+	consent, err := pixelCollectConfig(&d, `{"Source":"screen","Size":8,"Interval":30,"ScreenConsent":true}`)
 	require(t, err)
+	if !consent.ScreenConsent {
+		t.Fatal("valid screen consent was not saved")
+	}
+	revoke, err := pixelCollectConfig(&d, `{"Source":"screen","Size":8,"Interval":30}`)
+	require(t, err)
+	if revoke.ScreenConsent || pixelStatus(&d).ScreenConsent || pixelStatus(&d).Available {
+		t.Fatal("screen sampler ignored consent revocation")
+	}
 	worldInit(&d)
 	f := Familiar{ID: "artist"}
 	l := f.life()
@@ -58,5 +61,17 @@ func TestScreenSamplingRequiresConsentAndPreservesExactPatch(t *testing.T) {
 	}
 	if len(d.Objects) != 1 {
 		t.Fatal("missing screen fragment")
+	}
+}
+
+func TestAutomaticCleanupKeepsLooseArtworkAtCapacity(t *testing.T) {
+	old := now() - 3*3600
+	d := Durable{Clutter: &Clutter{Automatic: true, RetentionHours: 1}, Objects: map[string]Toy{
+		"art":  {ID: "art", Kind: "pixel", State: "available", PixelSize: 8, Pixels: hex.EncodeToString(proceduralPixels(8, 234)), Created: old},
+		"wood": {ID: "wood", Kind: "wood", State: "available", Created: old},
+	}}
+	pruneAbandoned(&d)
+	if d.Objects["art"].ID == "" || d.Objects["wood"].ID != "" {
+		t.Fatal("automatic cleanup discarded artwork or retained abandoned scrap")
 	}
 }

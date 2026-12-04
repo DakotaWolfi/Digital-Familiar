@@ -53,7 +53,7 @@ func artworkCommand(d *Durable, p Project, c Command) (any, error) {
 	}
 	if c.Value == "house-art-display" {
 		t := d.Objects[c.Target]
-		if !gallery(p) || !artworkRoom(d, p) || t.Kind != "painting" || t.House != p.ID || t.Owner == "" || t.Owner != c.ID ||
+		if !paintingVenue(p, c.ID) || !artworkRoom(d, p) || t.Kind != "painting" || t.House != p.ID || t.Owner == "" || t.Owner != c.ID ||
 			protectedArtMaterial(t) || fragmentDisplayed(d, t.ID) {
 			return nil, errors.New("choose an available painting and a gallery with display space")
 		}
@@ -62,8 +62,12 @@ func artworkCommand(d *Durable, p Project, c Command) (any, error) {
 		if err != nil || !validCanvas(w, h) || len(raw) != 3*w*h {
 			return nil, errors.New("invalid painting image")
 		}
+		pigment := imagePigment(raw)
+		if t.PaintInvestment != nil {
+			pigment = *t.PaintInvestment
+		}
 		a := Artwork{ID: id(), House: p.ID, Owner: t.Owner, Name: t.Name, Painting: t.ID,
-			Artists: []string{t.Owner}, Created: t.Created, Exhibition: true, Pigment: imagePigment(raw)}
+			Artists: []string{t.Owner}, Created: t.Created, Exhibition: true, Pigment: pigment}
 		saveArtwork(d, a)
 		return a, nil
 	}

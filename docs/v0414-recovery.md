@@ -7,7 +7,7 @@ The v0.4.14 branch starts at verified main commit `2e9423690af42e47cd0fcdf2c4a65
 - Native-resolution procedural fragments, Windows and Android opt-in screen capture, per-fragment portable inventory approval and exact RGB reconstruction.
 - Protected artwork reconsideration, deterministic model drawing plans and procedural alternatives, four canvas sizes, durable cloth and pigment reservations, and exact onefold legacy and eightfold new accounting.
 - Live construction progress, artwork inspection and eligibility explanations, five default communal structures, bounded Windows persistence retries, and separate local application and evacuation controls.
-- Linux Go tests and race tests, Windows amd64 and Linux ARM64 compilation, Android API 35 Java compilation, release metadata validation, phone-size Chromium gallery inspection, and a real Linux backend restart passed during development.
+- Linux Go tests and race tests, Windows amd64 and Linux ARM64 compilation, Android API 35 Java compilation, release metadata validation, phone-size Chromium gallery, dashboard and construction helper checks, a simulated LM Studio response, and a real Linux backend restart passed during development.
 - The populated v0.4.13 upgrade fixture checks four residents, six buildings, 203 original possessions, the existing mosaic order, a legacy painting’s original investment, a pinned gift, the explicit communal limit and a live home reservation.
 
 ## Physical acceptance

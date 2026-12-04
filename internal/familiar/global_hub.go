@@ -522,6 +522,9 @@ func globalMinutes(raw string) (int, error) {
 
 func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip, error) {
 	var t HubTrip
+	if h.stopRequested.Load() {
+		return t, errors.New("the runtime is shutting down")
+	}
 	if _, busy := h.activeJobs.LoadOrStore(c.ID, true); busy {
 		return t, errors.New("another owner operation is in progress")
 	}

@@ -2,7 +2,13 @@ package familiar
 
 import (
 	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestDrawingPrimitivesAndCanvasBounds(t *testing.T) {
@@ -61,4 +67,56 @@ func TestDrawingPrimitivesAndCanvasBounds(t *testing.T) {
 	if _, err := drawPainting(plan, 16, 16); err == nil {
 		t.Fatal("accepted too many primitives")
 	}
+}
+
+func TestPaintingPlansUseConfiguredModelWithoutHoldingSimulation(t *testing.T) {
+	h := steppedMachine(t, "Studio", "desktop")
+	artist := born(t, h, "Cedar")
+	started := make(chan string, 1)
+	release := make(chan struct{})
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		started <- string(raw)
+		select {
+		case <-release:
+		case <-req.Context().Done():
+			return
+		}
+		reply := `{"title":"Sunlight","subject":"The sky","description":"I like the quiet blue sky.","palette":["4466aa"],"ops":[{"kind":"fill","colour":0}]}`
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": reply}}}})
+	}))
+	defer model.Close()
+	plan := PaintingDraft{Token: "plan", House: "gallery", Canvas: "cloth", Width: 16, Height: 16, Budget: Pigment{20000, 30000, 40000}, PlanUntil: now() + 20}
+	require(t, h.DB.update(func(d *Durable) error {
+		d.Config.Model = ModelConfig{Engine: "lm-studio", URL: model.URL + "/v1", Model: "test", Workers: 1, Background: true}
+		d.PaintingDrafts = map[string]PaintingDraft{artist.ID: plan}
+		return nil
+	}))
+	h.queuePaintingPlans()
+	var prompt string
+	select {
+	case prompt = <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatal("drawing plan never reached LM Studio endpoint")
+	}
+	if !strings.Contains(prompt, "Favourite colour") || !strings.Contains(prompt, "Available RGB channel budgets") {
+		t.Fatalf("personalized plan inputs were absent: %s", prompt)
+	}
+	require(t, h.DB.update(func(d *Durable) error {
+		d.WorldSettings = &WorldSettings{Paused: true}
+		return nil
+	}))
+	close(release)
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
+		var plan *DrawingPlan
+		h.DB.view(func(d *Durable) { plan = d.PaintingDrafts[artist.ID].Plan })
+		if plan != nil {
+			if plan.Title != "Sunlight" {
+				t.Fatal("wrong model title")
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no validated model plan was saved")
 }

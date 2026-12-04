@@ -336,7 +336,7 @@ function paintGallery(){
   const card=node('article',undefined,'inventory-card gallery-card');
   const show=node('button','Show painting');show.onclick=()=>openArtwork(painting.Name,[painting]);
   const exhibit=node('button','Display painting');
-  exhibit.disabled=currentHouse.Structure.Kind!=='community gallery'||!painting.Owner||painting.Locked||!!painting.Actor;
+  exhibit.disabled=(!isCommunityInterior(currentHouse.Structure)?currentHouse.Structure.Owner!==painting.Owner:currentHouse.Structure.Kind!=='community gallery')||!painting.Owner||painting.Locked||!!painting.Actor;
   exhibit.onclick=()=>artworkAction('house-art-display',painting,{ID:painting.Owner});
   card.append(inventoryIcon(painting,64),node('strong',painting.Name),node('small',painting.CraftedBy||knownResidentName(painting.Owner)),show,exhibit,recyclingControls(painting,currentHouse.Recycling?.[painting.ID]));
   if(painting.ArtDescription)card.append(node('p',painting.ArtDescription));

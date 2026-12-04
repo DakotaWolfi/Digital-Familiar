@@ -81,7 +81,7 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 	return nil
 }
 func (h *Host) tick() {
-	if h.routes.contact(h.ID).Conflict {
+	if h.stopRequested.Load() || h.routes.contact(h.ID).Conflict {
 		return
 	}
 	hw := h.Probe.get()
