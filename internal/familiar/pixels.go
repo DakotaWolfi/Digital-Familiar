@@ -21,15 +21,7 @@ func placePixel(d *Durable, c Command, host string) (Toy, error) {
 	t = Toy{ID: id(), Kind: "pixel", X: c.X, Y: c.Y, Created: now(), PixelSize: n}.normal(host)
 	switch c.Value {
 	case "pixel-generate":
-		raw := make([]byte, 3*n*n)
-		pattern := seedOf(t.ID, 0)
-		for i := 0; i < n*n; i++ {
-			seed := seedOf(t.ID, int64(i/n/2*7+i%n/2))
-			raw[3*i] = byte(pattern>>8) ^ byte(seed>>25)
-			raw[3*i+1] = byte(pattern>>16) ^ byte(seed>>24)
-			raw[3*i+2] = byte(pattern>>24) ^ byte(seed>>25)
-		}
-		t.Pixels = hex.EncodeToString(raw)
+		t.Pixels = hex.EncodeToString(proceduralPixels(n, seedOf(t.ID, 0)))
 		t.PixelSource = "procedural"
 	case "pixel-import":
 		if !c.Reserve || len(c.Text) != n*n*6 {
@@ -47,6 +39,38 @@ func placePixel(d *Durable, c Command, host string) (Toy, error) {
 	d.Objects[t.ID] = t
 	return t, nil
 }
+
+// proceduralPixels combines a coherent motif with grain at each native pixel.
+func proceduralPixels(size int, seed uint32) []byte {
+	raw := make([]byte, 3*size*size)
+	for y := range size {
+		for x := range size {
+			index := y*size + x
+			grain := uint32(index+1)*0x9e3779b9 ^ seed
+			grain ^= grain >> 16
+			grain *= 0x7feb352d
+			grain ^= grain >> 15
+			phase := int(seed>>16) % (2 * size)
+			var shade int
+			switch seed % 3 {
+			case 0:
+				shade = absInt((x+2*y+phase)%(2*size) - size)
+			case 1:
+				shade = absInt(2*x+1-size) + absInt(2*y+1-size)
+				shade = absInt((shade+phase)%(2*size) - size)
+			case 2:
+				shade = (x + phase + (y+phase/2)*(y+phase/2)/size) % size
+			}
+			for channel := range 3 {
+				base := 45 + int(seed>>(8*channel)&127)
+				detail := int(grain>>(8*channel)&31) - 15
+				raw[3*index+channel] = byte(min(255, base+70*shade/size+detail))
+			}
+		}
+	}
+	return raw
+}
+
 func permitPixel(d *Durable, c Command) (Toy, error) {
 	t := d.Objects[c.Other]
 	if fragmentDisplayed(d, t.ID) || t.Kind != "pixel" || t.Actor != "" || t.State == "buried" {
