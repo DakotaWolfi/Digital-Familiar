@@ -1,6 +1,6 @@
 # Digital Familiar
 
-**A Place Called Home (v0.4.13 development)** brings a dedicated dashboard for familiars, buildings, world, travel, devices, settings and diagnostics, with Windows lifecycle fixes and consent-based local pairing. [Development guide and physical acceptance checklist](docs/v0413-recovery.md)
+**Colours of Our World (v0.4.14 development)** adds local screen colours with consent, larger paintings and precise pigment accounting, richer project inspection, and local application controls. [Artwork and capture guide](docs/artwork.md) · [Release verification](docs/v0414-recovery.md)
 
 **Everything in Its Place (v0.4.10.1)** adds mixed-owner material groups, shelf and chest inspection, optional stored-item floor plan views, direct building navigation and refined companion artwork. [Verification and screenshots](docs/inventory-polish/README.md)
 
@@ -47,7 +47,7 @@ Windows runs without a separate installation of Go, Python or an AI engine. The 
 
 ## Pair the first two hosts
 
-On the v0.4.13 development branch, open **Devices → Pair on this local network**. Allow pairing on the trusted device, scan from the new device, and compare the eight-digit code on both screens. Approve on the trusted device and enter its code on the new device. Use **Private invitation or direct address** if the network filters multicast.
+Open **Devices → Pair on this local network**. Allow pairing on the trusted device, scan from the new device, and compare the eight-digit code on both screens. Approve on the trusted device and enter its code on the new device. Use **Private invitation or direct address** if the network filters multicast.
 
 1. On the collar, start the host with the **collar** role. Create the original familiar there. It receives the collar's permanent host ID as its home and a reserved home slot.
 2. On the collar dashboard open **Pair devices → Create invitation**. A headless host can run `familiar invite`.

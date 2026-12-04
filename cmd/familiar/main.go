@@ -136,6 +136,7 @@ func run(args []string) error {
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 		listen := fs.String("listen", ":47440", "peer TLS address")
 		admin := fs.String("admin", "127.0.0.1:0", "loopback control address")
+		reopen := fs.Bool("reopen-frontend", false, "reopen the Windows desktop frontend after a local restart")
 		role := fs.String("role", "", "host role")
 		name := fs.String("name", "", "display name")
 		if e := fs.Parse(args); e != nil {
@@ -150,7 +151,12 @@ func run(args []string) error {
 		if e != nil {
 			return e
 		}
-		defer h.Close()
+		closed := false
+		defer func() {
+			if !closed {
+				h.Close()
+			}
+		}()
 		if *role != "" || *name != "" {
 			ctx := context.Background()
 			v, _ := h.Do(ctx, familiar.Command{Action: "config"})
@@ -182,10 +188,20 @@ func run(args []string) error {
 		if runtime.GOOS != "android" && os.Getenv("INVOCATION_ID") == "" {
 			requested = h.EnableLocalStop()
 		}
+		if *reopen && runtime.GOOS == "windows" {
+			if err := reopenWindowsFrontend(dir); err != nil {
+				fmt.Fprintf(os.Stderr, "Could not reopen the desktop frontend: %v\n", err)
+			}
+		}
 		select {
 		case <-ctx.Done():
 		case <-upgrading:
 		case <-requested:
+			if h.LocalRestartRequested() {
+				h.Close()
+				closed = true
+				return restartLocalRuntime(dir, wire, ep.URL)
+			}
 		}
 		return nil
 	}

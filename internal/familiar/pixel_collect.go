@@ -4,12 +4,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
+	"runtime"
 	"sort"
 	"strconv"
 )
 
 type PixelCollection struct {
-	Enabled                bool
+	Enabled, ScreenConsent bool
 	Source, Colour         string
 	Interval, Size, Stored int
 }
@@ -26,8 +28,11 @@ func pixelCollection(d *Durable) PixelCollection {
 }
 func pixelCollectConfig(d *Durable, text string) (PixelCollection, error) {
 	var v PixelCollection
-	if json.Unmarshal([]byte(text), &v) != nil || !contains([]string{"procedural", "image", "wallpaper"}, v.Source) || v.Stored < 0 || v.Stored > 48 || v.Interval < 30 || v.Interval > 86400 || !(v.Size == 4 || v.Size == 8 || v.Size == 16 || v.Size == 32) {
+	if json.Unmarshal([]byte(text), &v) != nil || !contains([]string{"procedural", "image", "wallpaper", "screen"}, v.Source) || v.Stored < 0 || v.Stored > 48 || v.Interval < 30 || v.Interval > 86400 || !(v.Size == 4 || v.Size == 8 || v.Size == 16 || v.Size == 32) {
 		return v, errors.New("invalid pixel collection settings")
+	}
+	if v.Source == "screen" && v.ScreenConsent && v.Size != 8 {
+		return v, errors.New("select the 8×8 fragment size for screen sampling")
 	}
 	if v.Colour != "" {
 		if raw, e := hex.DecodeString(v.Colour); e != nil || len(raw) != 3 {
@@ -100,6 +105,9 @@ func pixelDuplicate(d *Durable, rgb string) bool {
 type PixelStatus struct {
 	Source, Reason           string
 	Enabled, Available       bool
+	ScreenSupported          bool
+	ScreenPermission         bool
+	ScreenConsent            bool
 	Eligible, Count          int
 	LastAttempt, LastSuccess int64
 }
@@ -136,6 +144,12 @@ func pixelStatus(d *Durable) PixelStatus {
 		}
 		break
 	}
+	v.ScreenConsent = cfg.ScreenConsent
+	if cfg.Source == "screen" && !cfg.ScreenConsent {
+		v.Reason = "Screen sampling is off. Procedural textures are available."
+	}
+	v.ScreenSupported = screenSamplingPlatform()
+	v.ScreenPermission = runtime.GOOS == "android" && v.ScreenSupported
 	v.Available = cfg.Source == "procedural" || v.Eligible > 0
 	return v
 }
@@ -144,16 +158,7 @@ func startPixelWork(d *Durable, f *Familiar, l *Life) bool {
 }
 func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 	cfg := pixelCollection(d)
-	if cfg.Colour == "" {
-		keys := []string{"c96259", "d1ad55", "60a77e", "629bbd", "9876bd"}
-		best := -1
-		for _, key := range keys {
-			score := l.Habits["colour/"+key]*3 + int(seedOf(f.ID+key, 0)%6)
-			if score > best {
-				best, cfg.Colour = score, key
-			}
-		}
-	}
+	cfg.Colour = fragmentPreference(cfg, *f, *l)
 	fail := func(reason string) error {
 		d.PixelStatus.Reason = reason
 		return errors.New(reason)
@@ -192,7 +197,16 @@ func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 	seed := seedOf(f.ID, f.Schedule.Steps)
 	x, y := 180+int(seed%650), 400+int(seed/900%455)
 	ref := ""
-	if cfg.Source != "procedural" {
+	if cfg.Source == "screen" && cfg.ScreenConsent && screenSamplingPlatform() {
+		at, display := residentLocation(d, f.ID)
+		d.Work[f.ID] = Work{Kind: "pixel-collect", Phase: "pixel-screen", Source: "screen", Object: id(),
+			X: at[0], Y: at[1], ToX: at[0], ToY: at[1], Display: display, Expires: now() + 9}
+		d.LastPixel = now()
+		d.PixelStatus.Reason = "Looking for a nearby screen texture."
+		f.Schedule.Next = now() + 3
+		return nil
+	}
+	if cfg.Source != "procedural" && cfg.Source != "screen" {
 		for _, p := range candidates {
 			if p.Size == cfg.Size && !pixelDuplicate(d, p.RGB) {
 				ref = digest([]byte(p.RGB))
@@ -209,7 +223,7 @@ func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 	}
 	leaveHouse(d, f.ID)
 	start := d.Positions[f.ID]
-	d.Work[f.ID] = Work{Kind: "pixel-collect", Phase: "pixel-approach", Object: ref, Source: cfg.Source, CommunityArt: !manual && cfg.Source == "procedural" && communityArtAcceptsLoose(d), X: start[0], Y: start[1], ToX: x, ToY: y}
+	d.Work[f.ID] = Work{Kind: "pixel-collect", Phase: "pixel-approach", Object: ref, Source: cfg.Source, CommunityArt: !manual && (cfg.Source == "procedural" || cfg.Source == "screen") && communityArtAcceptsLoose(d), X: start[0], Y: start[1], ToX: x, ToY: y}
 	chooseActivity(f, l, "exploring", "notice an interesting texture", "I spotted a patch of colour.", 3)
 	d.LastPixel = now()
 	d.PixelStatus.Reason = "Approaching the selected patch."
@@ -217,6 +231,13 @@ func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 }
 
 func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
+	if w.Phase == "pixel-screen" && w.Expires > now() {
+		f.Schedule.Next = now() + 3
+		return
+	}
+	if w.Phase == "pixel-screen" {
+		w.Object = ""
+	}
 	if w.Phase == "pixel-approach" {
 		var x, y bool
 		w.X, x = approach(w.X, w.ToX)
@@ -261,6 +282,15 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 		c.Value, c.Reserve = "pixel-import", true
 	}
+	source := "procedural"
+	if c.Value == "pixel-import" {
+		source = cfg.Source
+	}
+	finishPixelWork(d, f, l, w, host, c, source)
+}
+
+func finishPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string, c Command, source string) {
+	cfg := pixelCollection(d)
 	t, e := placePixel(d, c, host)
 	if e != nil {
 		return
@@ -279,8 +309,10 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 	}
 	d.PixelStatus.LastSuccess = t.Discovered
 	d.PixelStatus.Reason = "A fragment was collected."
-	if c.Value == "pixel-import" {
-		t.PixelSource = cfg.Source
+	t.PixelSource = source
+	t.Display = w.Display
+	if source == "screen" {
+		t.ResourceOrigin = host
 	}
 	d.Objects[t.ID] = t
 	f.remember("discovery", "Found a patch of colour.", t.ID, "private")
@@ -293,6 +325,122 @@ func collectPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		}
 	}
 }
+func screenSamplingPlatform() bool {
+	return runtime.GOOS == "windows" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") ||
+		runtime.GOOS == "android" && os.Getenv("FAMILIAR_ANDROID_SCREEN_CAPTURE") == "1"
+}
+
+func fragmentPreference(cfg PixelCollection, f Familiar, l Life) string {
+	if cfg.Colour != "" {
+		return cfg.Colour
+	}
+	keys := []string{"c96259", "d1ad55", "60a77e", "629bbd", "9876bd"}
+	colour, best := "", -1
+	for _, key := range keys {
+		score := l.Habits["colour/"+key]*3 + int(seedOf(f.ID+f.Personality+key, 0)%6)
+		if score > best {
+			best, colour = score, key
+		}
+	}
+	return colour
+}
+
+type ScreenSampleRequest struct {
+	Resident, Token string
+	Allowed         bool
+}
+
+func (h *Host) screenSample(c Command) (any, error) {
+	if !screenSamplingPlatform() {
+		return nil, errors.New("screen sampling is unavailable on this platform")
+	}
+	if c.Value == "request" {
+		var request ScreenSampleRequest
+		h.DB.view(func(d *Durable) {
+			cfg := pixelCollection(d)
+			if !cfg.ScreenConsent || cfg.Source != "screen" {
+				return
+			}
+			request.Allowed = true
+			if worldSettings(d).Paused {
+				return
+			}
+			for fid, w := range d.Work {
+				if w.Phase == "pixel-screen" && w.Expires > now() {
+					request = ScreenSampleRequest{Resident: fid, Token: w.Object, Allowed: true}
+					break
+				}
+			}
+		})
+		if c.Reserve {
+			h.screenCaptureSeen.Store(now())
+		} else {
+			h.screenCaptureSeen.Store(0)
+		}
+		return request, nil
+	}
+	var candidates []string
+	if c.Value != "sample" || len(c.Text) > 3200 || json.Unmarshal([]byte(c.Text), &candidates) != nil || len(candidates) > 8 {
+		return nil, errors.New("invalid screen sampling response")
+	}
+	for _, rgb := range candidates {
+		if len(rgb) != 8*8*6 {
+			return nil, errors.New("screen samples must contain 64 RGB pixels")
+		}
+		if _, err := hex.DecodeString(rgb); err != nil {
+			return nil, errors.New("invalid screen RGB data")
+		}
+	}
+	return nil, h.DB.update(func(d *Durable) error {
+		cfg := pixelCollection(d)
+		f, w := d.Residents[c.ID], d.Work[c.ID]
+		if f.ID == "" || h.residentHeld(c.ID) || w.Phase != "pixel-screen" || w.Object != c.Other || w.Expires <= now() ||
+			worldSettings(d).Paused || cfg.Source != "screen" || !cfg.ScreenConsent {
+			return errors.New("screen sample request expired")
+		}
+		l := f.life()
+		delete(d.Work, f.ID)
+		command := Command{Value: "pixel-generate", Name: "8", X: w.ToX, Y: w.ToY}
+		source := "procedural"
+		if len(candidates) > 0 {
+			rgb := chooseScreenSample(d, cfg, f, l, candidates)
+			if rgb == "" {
+				d.PixelStatus.Reason = "The familiar passed over these screen textures."
+				return nil
+			}
+			command.Value, command.Text, command.Reserve = "pixel-import", rgb, true
+			source = "screen"
+		}
+		finishPixelWork(d, &f, &l, w, h.ID, command, source)
+		f.setLife(l)
+		if !stateFits(d.Config, f) {
+			return errors.New("collection exceeds resident state quota")
+		}
+		d.Residents[f.ID] = f
+		return nil
+	})
+}
+
+func chooseScreenSample(d *Durable, cfg PixelCollection, f Familiar, l Life, candidates []string) string {
+	colour := fragmentPreference(cfg, f, l)
+	best, chosen := 0, ""
+	for _, rgb := range candidates {
+		if pixelDuplicate(d, rgb) {
+			continue
+		}
+		patch := ImagePatch{RGB: rgb, Size: 8}
+		preference, contrast := patchScore(patch, colour), patchScore(patch, "")
+		minPreference := 655 - 2*taste(f, "collect")
+		if preference-contrast < minPreference && (contrast < 16 || !character(f, "curious", "neugierig", "creative", "kreativ")) {
+			continue
+		}
+		if score := preference + contrast; score > best {
+			best, chosen = score, rgb
+		}
+	}
+	return chosen
+}
+
 func housePixelRoom(d *Durable, pid string) bool {
 	return pixelSlotsAvailable(d, pid) > 0
 }

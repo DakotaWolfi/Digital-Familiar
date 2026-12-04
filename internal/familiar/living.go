@@ -38,18 +38,21 @@ type Toy struct {
 	Condition                      map[string]int        `json:",omitempty"`
 	FoundBy, CraftedBy             string                `json:",omitempty"`
 
-	HomeProject                               bool   `json:",omitempty"`
-	IsHouse                                   bool   `json:",omitempty"`
-	House                                     string `json:",omitempty"`
-	Discovered, Touched, Moved                int64  `json:",omitempty"`
-	Pinned                                    bool   `json:",omitempty"`
-	Gift                                      bool   `json:",omitempty"`
-	Favourite                                 bool   `json:",omitempty"`
-	PixelSize                                 int    `json:",omitempty"`
-	Pixels, PixelSource, Texture              string `json:",omitempty"`
-	PixelPortable                             bool   `json:",omitempty"`
-	OwnerLabel                                string `json:",omitempty"`
-	Display                                   string `json:",omitempty"`
+	HomeProject                               bool     `json:",omitempty"`
+	IsHouse                                   bool     `json:",omitempty"`
+	House                                     string   `json:",omitempty"`
+	Discovered, Touched, Moved                int64    `json:",omitempty"`
+	Pinned                                    bool     `json:",omitempty"`
+	Gift                                      bool     `json:",omitempty"`
+	Favourite                                 bool     `json:",omitempty"`
+	PixelHeight                               int      `json:",omitempty"`
+	PaintInvestment                           *Pigment `json:",omitempty"`
+	ArtDescription                            string   `json:",omitempty"`
+	PixelSize                                 int      `json:",omitempty"`
+	Pixels, PixelSource, Texture              string   `json:",omitempty"`
+	PixelPortable                             bool     `json:",omitempty"`
+	OwnerLabel                                string   `json:",omitempty"`
+	Display                                   string   `json:",omitempty"`
 	ID, Kind                                  string
 	X, Y                                      int
 	Name, Host, Owner, State, Material, Actor string

@@ -57,10 +57,10 @@ func (p *overlayImage) toy(box image.Rectangle, t familiar.Toy) {
 		area := box
 		if t.Building != nil {
 			area = image.Rect(w/4, w/2, w/2, w*3/4).Add(box.Min)
-		} else if t.Kind != "pixel" {
+		} else if t.Kind != "pixel" && t.Kind != "painting" {
 			area = box.Inset(w / 8)
 		}
-		fragmentCells(src, area, p.fill)
+		fragmentCells(src, fitFragmentBox(src, area), p.fill)
 		drawHouseWear(t, put)
 		return
 	}
@@ -281,7 +281,7 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 			continue
 		}
 		n := max(18, size*3/8)
-		if v.Kind == "pixel" && v.PixelSize > 0 {
+		if (v.Kind == "pixel" || v.Kind == "painting") && v.PixelSize > 0 {
 			n = v.PixelSize * max(1, n/v.PixelSize)
 		}
 		if v.Structure {

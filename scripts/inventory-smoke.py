@@ -114,7 +114,7 @@ def run(args):
             expect(page.locator(".interior-artwork")).to_contain_text("Willow windows")
             if args.output and width == 390:
                 page.locator("#house-gallery").screenshot(path=args.output / "gallery-phone.png", scale="css")
-            page.get_by_role("button", name="Disassemble artwork").tap()
+            page.get_by_role("button", name="Disassemble mosaic and keep fragments").tap()
             expect(page.locator("#artwork-gallery .gallery-card")).to_have_count(0)
             assert all(expected_first[t["ID"]] == t["Pixels"] for t in host.api("world", Value="house", Other=home)["Items"] if t["Kind"] == "pixel")
 

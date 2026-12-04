@@ -331,6 +331,9 @@ func (h *Host) move(ctx context.Context, fid, to, reason string) error {
 	return h.moveExpedition(ctx, fid, to, reason, nil)
 }
 func (h *Host) moveExpedition(ctx context.Context, fid, to, reason string, trip *Expedition) error {
+	if h.stopRequested.Load() {
+		return errors.New("the runtime is shutting down")
+	}
 	if h.routes.contact(h.ID).Conflict {
 		return errors.New("duplicate host identity quarantined")
 	}

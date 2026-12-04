@@ -35,7 +35,8 @@ public final class MainActivity extends Activity {
     private String dashboardOrigin;
     private final Runnable roamingObserver=this::refreshRoamingStatus;
     private ValueCallback<Uri[]> selectedImage;
-    private static final int CHOOSE_DOCUMENT=42, SAVE_PRIVATE_DOCUMENT=43;
+    private static final int CHOOSE_DOCUMENT=42, SAVE_PRIVATE_DOCUMENT=43, CHOOSE_SCREEN_CAPTURE=44;
+    static boolean dashboardVisible;
     private byte[] pendingExport;
 
     private final class PrivateDocuments {
@@ -78,8 +79,13 @@ public final class MainActivity extends Activity {
     }
     @Override public void onStart() {
         super.onStart();
+        dashboardVisible=true;
         // A restored task can reuse an Activity instance while its service was stopped.
         startForegroundService(new Intent(this, HostService.class));
+    }
+    @Override public void onStop() {
+        dashboardVisible=false;
+        super.onStop();
     }
     @Override public void onResume() {
         super.onResume();
@@ -140,6 +146,22 @@ public final class MainActivity extends Activity {
                     if (view==web && dashboardPage(view) && request.hasGesture() && "GET".equals(request.getMethod())) {
                         interfaceLanguage=request.getUrl().getQueryParameter("lang");
                         roamingOptions();
+                    }
+                    return true;
+                }
+                if (address.equals(origin+"/local-screen-permission")) {
+                    if (view==web && dashboardPage(view) && request.hasGesture() && "GET".equals(request.getMethod())) {
+                        android.media.projection.MediaProjectionManager manager=getSystemService(android.media.projection.MediaProjectionManager.class);
+                        if (manager!=null) {
+                            try {
+                                Intent capture=Build.VERSION.SDK_INT>=34
+                                    ? manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                                    : manager.createScreenCaptureIntent();
+                                startActivityForResult(capture,CHOOSE_SCREEN_CAPTURE);
+                            } catch (RuntimeException unavailable) {
+                                notice(Language.text("Android screen sampling is unavailable.","Android-Bildschirmaufnahme ist nicht verfügbar."));
+                            }
+                        }
                     }
                     return true;
                 }
@@ -286,6 +308,14 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
+        if(code==CHOOSE_SCREEN_CAPTURE && result==RESULT_OK && data!=null) {
+            try {
+                startForegroundService(new Intent(this,ScreenCaptureService.class).putExtra("consent",data));
+                notice(Language.text("Open another app with your roaming familiar to collect colours.","Öffne mit deinem frei laufenden Gefährten eine andere App, um Farben zu sammeln."));
+            } catch (RuntimeException unavailable) {
+                notice(Language.text("Android could not start screen sampling.","Android konnte die Bildschirmaufnahme nicht starten."));
+            }
+        }
         if(code==41 && result!=RESULT_OK) cancelInstall();
         if(code==SAVE_PRIVATE_DOCUMENT) {
             byte[] dataToSave=pendingExport;

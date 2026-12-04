@@ -19,7 +19,12 @@ function inventoryIcon(t,extent=48){
  const c=cv.getContext('2d');
  if(t.Kind==='pixel'||t.Kind==='painting'){
   cv.className='fragment-image';
-  pixelArt(c,t,extent/2,extent/2,extent);
+  const source=pixelSource(t);
+  if(source){
+   const scale=Math.max(1,Math.floor(extent/Math.max(source.width,source.height)));
+   cv.width=source.width*scale;cv.height=source.height*scale;
+   pixelArt(c,t,cv.width/2,cv.height/2,Math.max(cv.width,cv.height));
+  }
  }else{
   c.save();c.translate(extent/2,extent/2);c.scale(1.3,1.3);
   window.drawWorldObject(c,{...t,Hidden:false,State:'available'},0,0,performance.now());
@@ -55,7 +60,7 @@ function inventoryRows(items=itemsInside()){
 const isStorageFurniture=t=>!!currentHouse?.Containers?.[t?.ID];
 const ownerOf=t=>t.OwnerLabel||tr(t.Owner?'Owner away':'Unowned');
 const itemPlace=t=>tr(roomNames[fallbackRoom(t)]);
-const sourceOf=t=>tr(t.ResourceOrigin||t.PixelSource||(t.Discovered?'World discovery':t.CraftedBy?'Workshop':'Placed in the world'));
+const sourceOf=t=>tr(t.PixelSource||t.ResourceOrigin||(t.Discovered?'World discovery':t.CraftedBy?'Workshop':'Placed in the world'));
 const conditionOf=t=>t.Improvement?.Condition??t.Durability??100;
 const reservationOf=t=>t.Actor?tr('In use')+' · '+knownResidentName(t.Actor):tr(t.ReservedFor||t.SupplyFor?'Reserved for a project':'None');
 function storageScope(){
@@ -93,7 +98,7 @@ function paintInventory(){
  const list=$('inventory-results');
  list.dataset.view=$('inventory-view').value;
  const signature=JSON.stringify([uiLanguage,graphicsMode,rows.map(({item,ids})=>[
-  item.ID,item.Kind,item.State,item.Name,item.Pixels,item.PixelSize,item.Texture,item.Building,item.OwnerLabel,item.Gift,item.Pinned,item.ResourceRarity,conditionOf(item),
+  item.ID,item.Kind,item.State,item.Name,item.Pixels,item.PixelSize,item.PixelHeight,item.Texture,item.Building,item.OwnerLabel,item.Gift,item.Pinned,item.ResourceRarity,conditionOf(item),
   ids.map(id=>[id,lookup.get(id).Owner,lookup.get(id).Gift,lookup.get(id).Pinned])
  ])]);
  if(signature===inventoryRender)return;
@@ -195,10 +200,47 @@ function openArtwork(title,fragments,columns=Math.min(2,Math.max(1,fragments.len
  previewTiles($('artwork-preview'),fragments,columns,extent);
  $('artwork-dialog').showModal();
 }
-function canRecycleFragment(t){
- return t?.Kind==='pixel'&&t.PixelSize===8&&t.Pixels?.length===384&&['available','stored'].includes(t.State)&&
-  !t.Pinned&&!t.Gift&&!t.Favourite&&!t.Hidden&&!t.Locked&&!t.Actor&&!t.ReservedFor&&!t.SupplyFor;
+function fragmentTransferControl(item,refreshView){
+ const label=node('label','Allow this fragment in portable inventory');
+ const input=node('input');input.type='checkbox';input.checked=!!item.PixelPortable;
+ input.disabled=!!(item.Actor||item.ReservedFor||item.SupplyFor||item.State==='buried');
+ label.prepend(input);
+ input.onchange=async()=>{
+  try{
+   await hostWorld('pixel-transfer',{Other:item.ID,Reserve:input.checked});
+   await refreshView();
+  }catch(e){input.checked=!input.checked;$('notice').textContent=tr(e.message);}
+ };
+ return label;
 }
+function recyclingControls(t,state){
+ const box=node('div');
+ const painting=t.Kind==='painting';
+ const recycle=node('button',painting?'Recycle painting into pigments':'Recycle fragment into pigments');
+ recycle.type='button';recycle.disabled=!state||!!state.Reason;
+ recycle.onclick=async()=>{
+  if(!confirm(tr(painting?'Permanently recycle this painting into pigments?':'Permanently recycle this fragment into pigments?')))return;
+  await artworkAction('pigment-recycle',t,{ID:t.Owner||$('house-visitor').value,Reserve:true,
+   Text:painting?'recycle painting into pigments':'recycle fragment into pigments'});
+ };
+ box.append(recycle);
+ if(state?.Reason)box.append(node('small',state.Reason));
+ if(state?.Artwork){
+  const open=node('button',tr('Inspect artwork')+' · '+state.ArtworkName);
+  open.type='button';open.onclick=()=>{
+   const art=currentHouse.Artwork.find(a=>a.ID===state.Artwork);
+   if(art){const parts=artworkTiles(art,new Map(itemsInside().map(item=>[item.ID,item])));openArtwork(art.Name,parts,artworkColumns(art,parts));}
+  };
+  box.append(open);
+ }
+ return box;
+}
+wire('painting-cancel',async()=>{
+ const progress=currentHouse?.Painting;
+ if(progress&&confirm(tr('Cancel painting and return reserved cloth and pigments?'))){
+  await artworkAction('house-painting-cancel',{ID:''},{ID:progress.Artist,Reserve:true});
+ }
+});
 wire('gallery-cancel',async()=>{
  if(!confirm(tr('Cancel the mosaic and keep every fragment?')))return;
  await artworkAction('house-mosaic-cancel',{ID:''},{Reserve:true});
@@ -238,12 +280,15 @@ function paintGallery(){
   const done=draft.Tiles.filter(id=>lookup.get(id)?.State==='stored').length;
   progress.push(tr('Assembling mosaic')+' · '+draft.Columns+' × '+draft.Rows+' · '+done+' / '+draft.Tiles.length);
  }
- if(currentHouse.PaintingPending)progress.push(tr('Painting in progress'));
+ const painting=currentHouse.Painting;
+ if(painting)progress.push(tr(painting.Planning?'Planning a painting':'Painting in progress')+' · '+painting.Width+' × '+painting.Height+' · '+painting.Completed+' / '+painting.Required+' · '+knownResidentName(painting.Artist));
+ else if(currentHouse.PaintingPending)progress.push(tr('Collecting canvas material'));
+ $('painting-cancel').hidden=!painting;
  $('gallery-progress').textContent=progress.join(' · ');
  $('gallery-cancel').hidden=!draft;
  const format=new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:2});
  $('gallery-pigments').replaceChildren(...['Red','Green','Blue'].flatMap((key,i)=>{
-  const amount=currentHouse.Pigments?.[i]||0;
+  const amount=(currentHouse.Pigments?.[i]||0)+(currentHouse.PigmentRemainder?.[i]||0)/8;
   return [node('dt',key),node('dd',format.format(amount/255)+' · '+amount+' '+tr('exact units'))];
  }));
  const fragments=items.filter(t=>t.Kind==='pixel'&&t.Pixels);
@@ -263,14 +308,7 @@ function paintGallery(){
   const button=node('button','Show pixel fragment');
   button.onclick=()=>openArtwork(tr(t.Name),[t]);
   card.append(inventoryIcon(t,64),node('strong',tr(t.Name)),node('small',t.OwnerLabel||tr('Unoccupied')),button,label);
-  if(!used.has(t.ID)&&canRecycleFragment(t)&&(!t.Owner||currentHouse.Residents?.some(f=>f.ID===t.Owner))){
-   const recycle=node('button','Recycle fragment into pigments');
-   recycle.onclick=async()=>{
-    if(!confirm(tr('Permanently recycle this fragment into pigments?')))return;
-    await artworkAction('pigment-recycle',t,{ID:t.Owner||$('house-visitor').value,Reserve:true,Text:'recycle fragment into pigments'});
-   };
-   card.append(recycle);
-  }
+  card.append(recyclingControls(t,currentHouse.Recycling?.[t.ID]));
   return card;
  }));
  if(!fragments.length)grid.append(node('p','No pixel fragments in this building.'));
@@ -283,7 +321,7 @@ function paintGallery(){
   show.onclick=()=>openArtwork(a.Name,parts,columns);
   const rename=node('button','Rename artwork');
   rename.onclick=async()=>{const name=prompt(tr('Rename artwork'),a.Name);if(name)await artworkAction('house-art-name',a,{Name:name});};
-  const undo=node('button',a.Painting?'Put painting away':'Disassemble artwork');
+  const undo=node('button',a.Painting?'Put painting away':'Disassemble mosaic and keep fragments');
   undo.onclick=()=>artworkAction(a.Painting?'house-art-put-away':'house-art-disassemble',a);
   const artists=(a.Artists?.length?a.Artists:[a.Owner]).map(knownResidentName).join(', ');
   card.append(tiles,node('strong',a.Name),node('small',artists),node('small',tr('Exhibition condition')+' '+a.DisplayCondition+'%'),show,rename,undo);
@@ -298,9 +336,10 @@ function paintGallery(){
   const card=node('article',undefined,'inventory-card gallery-card');
   const show=node('button','Show painting');show.onclick=()=>openArtwork(painting.Name,[painting]);
   const exhibit=node('button','Display painting');
-  exhibit.disabled=currentHouse.Structure.Kind!=='community gallery'||!painting.Owner||painting.Locked||!!painting.Actor;
+  exhibit.disabled=(!isCommunityInterior(currentHouse.Structure)?currentHouse.Structure.Owner!==painting.Owner:currentHouse.Structure.Kind!=='community gallery')||!painting.Owner||painting.Locked||!!painting.Actor;
   exhibit.onclick=()=>artworkAction('house-art-display',painting,{ID:painting.Owner});
-  card.append(inventoryIcon(painting,64),node('strong',painting.Name),node('small',painting.CraftedBy||knownResidentName(painting.Owner)),show,exhibit);
+  card.append(inventoryIcon(painting,64),node('strong',painting.Name),node('small',painting.CraftedBy||knownResidentName(painting.Owner)),show,exhibit,recyclingControls(painting,currentHouse.Recycling?.[painting.ID]));
+  if(painting.ArtDescription)card.append(node('p',painting.ArtDescription));
   works.append(card);
  }
  updateGallerySelection();

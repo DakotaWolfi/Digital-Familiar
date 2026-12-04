@@ -1,6 +1,7 @@
 package familiar
 
 import (
+	"context"
 	"encoding/hex"
 	"strings"
 	"testing"
@@ -36,7 +37,9 @@ func TestPigmentRecyclingConservesExactChannels(t *testing.T) {
 	}
 	limits := []Pigment{{0, 0, 0}, {1, 17, 541}, {1537, 0, 4305}}
 	for _, cap := range limits {
-		raw, spent := composePainting(14, cap)
+		raw, err := drawPainting(fallbackDrawing(&d, Familiar{ID: "artist"}, Life{}, PaintingDraft{Width: 16, Height: 16}), 16, 16)
+		require(t, err)
+		spent := fitPainting(raw, cap)
 		if len(raw) != 3*paintSize*paintSize || imagePigment(raw) != spent {
 			t.Fatal("paint cost diverged from its image")
 		}
@@ -110,14 +113,16 @@ func TestAutonomousPaintingFinishesAfterRestart(t *testing.T) {
 	raw, err := hex.DecodeString(painting.Pixels)
 	require(t, err)
 	if a.Painting != painting.ID || painting.Owner != f.ID || a.Owner != f.ID || painting.CraftedBy != f.Name || !a.Exhibition ||
-		painting.PixelSource != "original painting" || a.Pigment != imagePigment(raw) || len(raw) != 3*paintSize*paintSize {
+		painting.PixelSource != "original painting" || a.Pigment != imagePigment(raw) || painting.PaintInvestment == nil || *painting.PaintInvestment != a.Pigment || len(raw) != 3*painting.PixelSize*painting.PixelHeight {
 		t.Fatal("painting payload, custody or attribution did not persist")
 	}
-	for i, spent := range a.Pigment {
-		if view.Pigments[i]+spent != credit[i] {
-			t.Fatal("painting did not debit the exact rendered RGB channels")
+	reopened.DB.view(func(d *Durable) {
+		for i, spent := range a.Pigment {
+			if paintBalance(d)[i]+spent != pigmentCoverage*credit[i] {
+				t.Fatal("painting did not debit the exact eighths of RGB units")
+			}
 		}
-	}
+	})
 	reopened.DB.view(func(d *Durable) {
 		if d.Objects[canvas.ID].ID != "" {
 			t.Fatal("painting did not consume its one cloth substrate")
@@ -130,4 +135,123 @@ func TestAutonomousPaintingFinishesAfterRestart(t *testing.T) {
 	if len(after.Artwork) != 1 || after.Artwork[0].Pigment != a.Pigment || after.PaintingPending || after.Pigments != view.Pigments {
 		t.Fatal("re-exhibition changed the ledger or artwork")
 	}
+}
+
+func TestPigmentFractionalCyclesAndLegacyInvestment(t *testing.T) {
+	d := Durable{Pigments: Pigment{20, 40, 64}, PigmentRemainder: Pigment{5, 3, 7}}
+	balance := paintBalance(&d)
+	pixels := "010307" + strings.Repeat("000000", 255)
+	legacy := Toy{Kind: "painting", PixelSize: 16, PixelSource: "original painting", Pixels: pixels}
+	credit, err := paintingInvestment(legacy)
+	require(t, err)
+	if credit != (Pigment{8, 24, 56}) {
+		t.Fatalf("v0.4.13 investment changed: %v", credit)
+	}
+	for cycle := range 100 {
+		investment := Pigment{1, 3, 7}
+		units := paintBalance(&d)
+		for i := range units {
+			units[i] -= investment[i]
+		}
+		setPaintBalance(&d, units)
+		tile := Toy{ID: "fractional", Kind: "painting", PixelSize: 16, PixelHeight: 16, PaintInvestment: &investment, PixelSource: "original painting", Pixels: pixels, State: "available"}
+		d.Objects = map[string]Toy{tile.ID: tile}
+		d = copyState(d)
+		if got := paintBalance(&d); got != units {
+			t.Fatalf("cycle %d persistence rounded %v to %v", cycle, units, got)
+		}
+		c := Command{Target: tile.ID, Text: "recycle painting into pigments", Reserve: true}
+		_, err = recyclePigment(&d, c)
+		require(t, err)
+		if _, err := recyclePigment(&d, c); err == nil || paintBalance(&d) != balance {
+			t.Fatalf("cycle %d changed the ledger: %v", cycle, paintBalance(&d))
+		}
+	}
+}
+
+func TestPaintingReservationsSurviveCancellationAndPreventDoubleSpend(t *testing.T) {
+	h := steppedMachine(t, "Shared paints", "desktop")
+	f, g := born(t, h, "First"), born(t, h, "Second")
+	home := completeHouse(t, h, f, "community gallery", 500, 700)
+	a, b := supply(t, h, "cloth", 500, 700), supply(t, h, "cloth", 500, 700)
+	total := Pigment{1000, 1000, 1000}
+	require(t, h.DB.update(func(d *Durable) error { d.Pigments = total; return nil }))
+	start := func(fid, oid string) error {
+		return h.DB.update(func(d *Durable) error {
+			worldInit(d)
+			artist, canvas := d.Residents[fid], d.Objects[oid]
+			life := artist.life()
+			d.Work[fid] = Work{Object: oid, ReturnState: "available", Kind: paintingDelivery}
+			startPainting(d, home, &artist, &life, canvas)
+			return nil
+		})
+	}
+	errs := make(chan error, 2)
+	go func() { errs <- start(f.ID, a.ID) }()
+	go func() { errs <- start(g.ID, b.ID) }()
+	require(t, <-errs)
+	require(t, <-errs)
+	require(t, h.DB.update(func(d *Durable) error {
+		if len(d.PaintingDrafts) != 1 || paintBalance(d) != (Pigment{}) {
+			t.Fatalf("reserved the same pigment twice: %d, %v", len(d.PaintingDrafts), paintBalance(d))
+		}
+		for fid, draft := range d.PaintingDrafts {
+			if draft.Token != d.Objects[draft.Canvas].ReservedFor {
+				t.Fatal("cloth was not reserved")
+			}
+			endPainting(d, fid, Pigment{})
+			endPainting(d, fid, Pigment{})
+			if d.Objects[draft.Canvas].ReservedFor != "" {
+				t.Fatal("cloth remained reserved")
+			}
+		}
+		if d.Pigments != total || d.PigmentRemainder != (Pigment{}) {
+			t.Fatal("cancellation did not refund exactly once")
+		}
+		return nil
+	}))
+}
+
+func TestPaintingInvestmentFollowsResidentWithoutCreditingSource(t *testing.T) {
+	source, destination := machine(t, "Palette", "desktop"), machine(t, "Exhibition", "desktop")
+	enroll(t, source, destination)
+	f := born(t, source, "Traveller")
+	painting := Toy{ID: id(), Kind: "painting", Name: "Landscape", PixelSize: 48, PixelHeight: 32,
+		PixelSource: "original painting", Pixels: "010307" + strings.Repeat("000000", 48*32-1), Owner: f.ID, State: "available"}
+	cost := Pigment{1, 3, 7}
+	painting.PaintInvestment = &cost
+	require(t, source.DB.update(func(d *Durable) error {
+		worldInit(d)
+		d.Objects[painting.ID] = painting
+		return nil
+	}))
+	perform(t, source, Command{Value: "give", ID: f.ID, Other: painting.ID})
+	require(t, source.move(context.Background(), f.ID, destination.ID, "manual"))
+	moved, ok := destination.resident(f.ID)
+	if !ok || len(inventory(moved)) != 1 || *inventory(moved)[0].PaintInvestment != cost {
+		t.Fatal("painting investment did not transfer")
+	}
+	source.DB.view(func(d *Durable) {
+		if paintBalance(d) != (Pigment{}) {
+			t.Fatal("travel credited the source")
+		}
+	})
+}
+
+func TestSoloFamiliarCanReserveClothToPaintAtHome(t *testing.T) {
+	h := steppedMachine(t, "Painter at home", "desktop")
+	f := born(t, h, "Artist")
+	p := completeHouse(t, h, f, "den", 500, 700)
+	cloth := supply(t, h, "cloth", p.X, p.Y)
+	require(t, h.DB.update(func(d *Durable) error {
+		worldInit(d)
+		d.Pigments = Pigment{9000, 9000, 9000}
+		artist := d.Residents[f.ID]
+		artist.Schedule.Activity = "standing"
+		life := artist.life()
+		if !planGalleryPainting(d, &artist, &life, h.ID) || d.Work[f.ID].Object != cloth.ID || d.Work[f.ID].Project != p.ID {
+			t.Fatal("personal painting unexpectedly required a communal gallery")
+		}
+		return nil
+	}))
 }

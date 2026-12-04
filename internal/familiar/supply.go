@@ -124,10 +124,15 @@ func addStoragePools(total, pools map[string]StoragePool) {
 	}
 }
 
+type ConstructionParticipant struct {
+	ID, Name, Activity, Phase string
+}
+
 type ConstructionStatus struct {
-	Stage, Blocked                                    string
-	Progress                                          int
-	Required, Delivered, Available, Reserved, Missing map[string]int
+	Stage, Blocked                                               string
+	Progress                                                     int
+	Required, Delivered, Remaining, Available, Reserved, Missing map[string]int
+	Participants                                                 []ConstructionParticipant
 }
 
 func personalConstruction(d *Durable, fid string) string {
@@ -197,9 +202,33 @@ func supplyNeed(d *Durable, p Project) map[string]int {
 	return nil
 }
 
+func constructionProgress(p Project, r Recipe) int {
+	if p.Finished != 0 {
+		return 100
+	}
+	done, required := 0, 0
+	for stage, step := range r.Stages {
+		required += 2
+		if stage < p.Stage {
+			done += 2
+		} else if stage == p.Stage {
+			done += min(2, p.Work)
+		}
+		for kind, count := range step.Materials {
+			required += count
+			if stage < p.Stage {
+				done += count
+			} else if stage == p.Stage {
+				done += min(count, p.Used[kind])
+			}
+		}
+	}
+	return min(99, 100*done/max(1, required))
+}
+
 func constructionStatus(d *Durable, p Project) ConstructionStatus {
 	r := recipe(d, p.Kind)
-	v := ConstructionStatus{Delivered: copyState(p.Used), Missing: map[string]int{}}
+	v := ConstructionStatus{Required: map[string]int{}, Delivered: map[string]int{}, Remaining: map[string]int{}, Missing: map[string]int{}}
 	workers := supplyWorkers(d, p)
 	var assigned map[string]int
 	v.Available, v.Reserved, assigned = projectStock(d, p, workers)
@@ -207,15 +236,40 @@ func constructionStatus(d *Durable, p Project) ConstructionStatus {
 		v.Reserved[kind] += n
 		v.Available[kind] -= n
 	}
-	if p.Stage < len(r.Stages) {
-		v.Stage, v.Required = r.Stages[p.Stage].Name, copyState(r.Stages[p.Stage].Materials)
+	for stage, step := range r.Stages {
+		if stage == p.Stage {
+			v.Stage = step.Name
+		}
+		for kind, count := range step.Materials {
+			v.Required[kind] += count
+			switch {
+			case stage < p.Stage:
+				v.Delivered[kind] += count
+			case stage == p.Stage:
+				v.Delivered[kind] += min(count, p.Used[kind])
+			}
+		}
 	}
-	v.Progress = min(99, (100*p.Stage+50*p.Work)/max(1, len(r.Stages)))
+	v.Progress = constructionProgress(p, r)
 	for kind, n := range v.Required {
-		if missing := n - v.Delivered[kind] - v.Available[kind] - v.Reserved[kind]; missing > 0 {
+		v.Remaining[kind] = max(0, n-v.Delivered[kind])
+	}
+	for kind, n := range wantedMaterials(p, r) {
+		if missing := n - v.Available[kind] - v.Reserved[kind]; missing > 0 {
 			v.Missing[kind] = missing
 		}
 	}
+	for id, f := range d.Residents {
+		w := d.Work[id]
+		if w.Project == p.ID || id == p.Owner || contains(p.Helpers, id) || contains(p.Contributors, id) {
+			participant := ConstructionParticipant{ID: id, Name: f.Name, Activity: f.Schedule.Activity}
+			if w.Project == p.ID {
+				participant.Phase = w.Phase
+			}
+			v.Participants = append(v.Participants, participant)
+		}
+	}
+	sort.Slice(v.Participants, func(i, j int) bool { return v.Participants[i].ID < v.Participants[j].ID })
 	switch {
 	case p.Paused || p.Hidden:
 		v.Blocked = "Project is paused or hidden"

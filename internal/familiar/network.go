@@ -46,12 +46,14 @@ type Host struct {
 	displays                  []DisplayInfo
 	identifyDisplays          int64
 	desktopHolds              sync.Map
+	screenCaptureSeen         atomic.Int64
 	inferenceStats            sync.Map
 	minds                     mindQueue
 	updater                   *update.Manager
 	updateMu                  sync.Mutex
 	stopMu                    sync.Mutex
 	localStop                 chan struct{}
+	applicationAction         string
 	stopPreparing             atomic.Bool
 	stopRequested             atomic.Bool
 	upgradeHooks              UpgradeHooks
@@ -459,10 +461,14 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 		v, e = h.lanOwner(r.Context(), cmd)
 	case cmd.Action == "print-integration" && cmd.Via == "":
 		v, e = h.printIntegration(cmd)
+	case cmd.Action == "local-screen-sample" && cmd.Via == "":
+		v, e = h.screenSample(cmd)
 	case cmd.Action == "local-desktop-renderer":
 		v = h.desktopReport()
 	case cmd.Action == "local-lifecycle":
 		v = h.lifecycle()
+	case cmd.Action == "local-application":
+		stopped, e = h.prepareApplicationAction(cmd)
 	case cmd.Action == "local-stop":
 		v, stopped, e = h.prepareLocalStop(r.Context(), cmd)
 	case cmd.Action == "about" || strings.HasPrefix(cmd.Action, "update-"):
@@ -627,7 +633,7 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 	case "owner":
 		var c Command
 		if e = json.Unmarshal(b, &c); e == nil {
-			if c.Action == "world" && (strings.HasPrefix(c.Value, "pixel-") || strings.HasPrefix(c.Value, "house-") || c.Value == "house" || strings.HasPrefix(c.Value, "cleanup")) {
+			if c.Action == "world" && (strings.HasPrefix(c.Value, "pixel-") || c.Value == "pigment-recycle" || strings.HasPrefix(c.Value, "house-") || c.Value == "house" || strings.HasPrefix(c.Value, "cleanup")) {
 				e = errors.New("manage image fragments on their local host")
 			} else {
 				v, e = h.onResident(ctx, c)

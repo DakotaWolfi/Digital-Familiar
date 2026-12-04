@@ -69,28 +69,33 @@ function drawIllustrated(c,f,state,ts,x,y,size,ready){
  c.drawImage(img,native*frame,0,native,native,x,y,size,size);
  return true;
 }
-function pixelArt(c,t,x,y,extent){
- let raw=t.Pixels,n=t.PixelSize;
- if(t.Texture){const parts=t.Texture.split(':');n=Number(parts[0]);raw=parts[1]}
- if(!raw||!Number.isInteger(n)||n<4||n>32||raw.length!==n*n*6)return false;
- let art=pixelArt.cache.get(raw);
+function pixelSource(t){
+ let raw=t.Pixels,w=t.PixelSize,h=t.PixelHeight||w;
+ if(t.Texture){const parts=t.Texture.split(':');w=h=Number(parts[0]);raw=parts[1]}
+ if(!raw||!Number.isInteger(w)||!Number.isInteger(h)||w<4||w>64||h<4||h>64||raw.length!==w*h*6)return null;
+ const key=w+'x'+h+':'+raw;
+ let art=pixelArt.cache.get(key);
  if(!art){
-  art=document.createElement('canvas');art.width=art.height=n;
-  const cx=art.getContext('2d'),im=cx.createImageData(n,n);
-  for(let i=0;i<n*n;i++){
+  if(!/^[a-f0-9]+$/i.test(raw))return null;
+  art=document.createElement('canvas');art.width=w;art.height=h;
+  const cx=art.getContext('2d'),im=cx.createImageData(w,h);
+  for(let i=0;i<w*h;i++){
    for(let ch=0;ch<3;ch++)im.data[i*4+ch]=parseInt(raw.slice(i*6+ch*2,i*6+ch*2+2),16);
    im.data[i*4+3]=255;
   }
   cx.putImageData(im,0,0);
   if(pixelArt.cache.size>=48)pixelArt.cache.delete(pixelArt.cache.keys().next().value);
-  pixelArt.cache.set(raw,art);
+  pixelArt.cache.set(key,art);
  }
- // Integer logical cells keep tiny fragments readable. At all viewport
- // densities the canvas samples every source pixel with smoothing disabled.
- const size=t.Kind==='pixel'?n*Math.max(1,Math.floor(extent/n)):extent;
+ return art;
+}
+function pixelArt(c,t,x,y,extent,fit=false){
+ const art=pixelSource(t);if(!art)return false;
+ const longest=Math.max(art.width,art.height),integer=Math.floor(extent/longest);
+ const ratio=integer||(!fit&&(t.Kind==='pixel'||t.Kind==='painting')?1:extent/longest);
+ const w=art.width*ratio,h=art.height*ratio;
  c.save();c.imageSmoothingEnabled=false;
- const left=Math.round(x-size/2),top=Math.round(y-size/2);
- c.drawImage(art,left,top,size,size);c.restore();
+ c.drawImage(art,Math.round(x-w/2),Math.round(y-h/2),w,h);c.restore();
  return true;
 }
 pixelArt.cache=new Map();

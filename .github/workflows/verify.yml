@@ -1,17 +1,25 @@
-name: Verify and package Familiar
+name: Digital Familiar — CI & Release
 on:
   push:
-    branches: [main, feature/living-familiars-v020, feature/quality-of-life-v021, feature/little-engineers-v030, feature/desktop-interaction-v031, feature/minds-and-personalities-v040, feature/living-world-v041, feature/neighbours-accessories-v042, feature/home-improvement-v043, feature/life-companionship-v044, feature/little-architects-explorers-v045, feature/host-management-embedded-habitats-v046, feature/global-travel-v047, feature/global-travel-hotfix-v0471, feature/android-https-hotfix-v0472, feature/world-without-borders-v048, feature/visitor-polish-v0481, feature/social-world-polish-v0482, integration/digital-familiar-v049]
+    branches: [main]
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
   runtime:
+    name: ${{ matrix.label }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            label: Linux x64
+          - os: windows-latest
+            label: Windows x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -23,7 +31,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.4'
-          cache: false
+          cache: true
       - run: go vet ./...
       - run: go test -v -race -count=1 ./...
       - name: Repeat storage and gallery simulations under the race detector
@@ -73,6 +81,17 @@ jobs:
           git archive f5dcf8b29d7c2646d296f20b71657833ffc23555 | tar -x -C "$previous"
           (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0411-fixture.exe ./cmd/familiar)
           python scripts/inventory-upgrade-smoke.py ./familiar-v0411-fixture.exe ./familiar-demo.exe 0.4.11
+      - name: Upgrade the populated v0.4.13 artwork and pigment fixture
+        shell: bash
+        run: |
+          previous=$(mktemp -d ./familiar-v0413-source.XXXXXX)
+          trap 'rm -rf "$previous" familiar-v0413-fixture.exe' EXIT
+          git fetch --depth 1 origin 2e9423690af42e47cd0fcdf2c4a658f27cfe2fec
+          git archive 2e9423690af42e47cd0fcdf2c4a658f27cfe2fec | tar -x -C "$previous"
+          (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0413-fixture.exe ./cmd/familiar)
+          python scripts/inventory-upgrade-smoke.py ./familiar-v0413-fixture.exe ./familiar-demo.exe 0.4.13
+      - if: runner.os == 'Linux'
+        run: python scripts/application-restart-smoke.py ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
       - name: Exercise verified activation and failed-update recovery
@@ -151,13 +170,14 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Windows' && github.head_ref == 'feature/pocket-companions-v0411' }}
         run: go test -v -race -count=3 -run '^(TestLittleArchitectsAndExplorersDemonstration|TestLightingFinishesWithFullPhysicalStorage|TestGiftHandoffChecksBothLocalAndForeignProximity|TestNeighboursDemonstration)$' ./internal/familiar
   arm64:
+    name: Linux ARM64
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version: '1.27.4'
-          cache: false
+          cache: true
       - name: Native ARM64 runtime, upgrade and interrupted journeys
         run: |
           test "$(uname -m)" = aarch64
@@ -175,6 +195,7 @@ jobs:
         if: ${{ !cancelled() && github.head_ref == 'feature/pocket-companions-v0411' }}
         run: go test -v -race -count=3 -run '^(TestUnattendedCompanionship|TestUnattendedMealBeforeTidying)$' ./internal/familiar
   android:
+    name: Android
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -189,7 +210,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.4'
-          cache: false
+          cache: true
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -347,11 +368,12 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Pocket-Companions-Android-screenshots
+          name: Familiar-Android-screenshots
           path: dist/roaming-screenshots/
           if-no-files-found: ignore
 
   global-hub:
+    name: Global Travel Hub
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -366,7 +388,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version: '1.27.4'
-          cache: false
+          cache: true
       - run: sudo apt-get update -q && sudo apt-get install -y php-cli php-mysql
       - name: Exercise Go hosts against the standalone MySQL portal over HTTPS
         env:
@@ -388,6 +410,7 @@ jobs:
           bash "$portal/tests/local.sh" python3 "$PWD/scripts/global-travel-smoke.py" --binary "$RUNNER_TEMP/familiar-hub-smoke" --dashboard "${browser[@]}"
 
   release:
+    name: Package & Publish
     needs: [runtime, arm64, android, global-hub]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest

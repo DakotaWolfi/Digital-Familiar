@@ -16,6 +16,7 @@ import (
 
 type inferenceRequest struct {
 	Language        string `json:",omitempty"`
+	Drawing         bool   `json:"-"`
 	Structured      bool   `json:",omitempty"`
 	Concise         bool   `json:",omitempty"`
 	Prompt, Persona string
@@ -133,6 +134,9 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 	if tokens == 0 {
 		tokens = 96
 	}
+	if in.Drawing && c.ReplyTokens == 0 {
+		tokens = 512
+	}
 	if in.Concise {
 		tokens = min(tokens, 72)
 	}
@@ -237,6 +241,12 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 			return "", 0, errors.New("model response did not match the selected language")
 		}
 		return line, rate, nil
+	}
+	if in.Drawing {
+		if len(line) > 8192 {
+			return "", 0, errors.New("drawing response exceeds size limit")
+		}
+		return strings.TrimSpace(line), rate, nil
 	}
 	return bounded(strings.TrimSpace(line), 700), rate, nil
 }

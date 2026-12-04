@@ -84,6 +84,7 @@ type WorldView struct {
 	Projects        []Project
 	Objects         []Toy
 	Inventory       []Toy
+	Recycling       map[string]RecyclingEligibility
 	InventoryStacks []MaterialStack
 	Recipes         map[string]Recipe
 	Positions       map[string][2]int
@@ -300,7 +301,11 @@ func (h *Host) worldView(fid string) WorldView {
 			}
 			view.Projects = append(view.Projects, copyState(p))
 		}
+		view.Recycling = map[string]RecyclingEligibility{}
 		for _, t := range d.Objects {
+			if t.Kind == "pixel" || t.Kind == "painting" {
+				view.Recycling[t.ID] = recyclingEligibility(d, t, t.Owner)
+			}
 			t.OwnerLabel = ownershipLabel(d, t.Owner, nil, t.Shared)
 			view.Objects = append(view.Objects, t.normal(h.ID))
 		}
@@ -327,11 +332,7 @@ func displayObjects(d *Durable, host string) []Toy {
 	}
 	for _, p := range d.Projects {
 		r := recipe(d, p.Kind)
-		count := len(r.Stages)
-		progress := min(99, (100*p.Stage+min(90, 30*p.Work))/max(1, count))
-		if p.Finished != 0 {
-			progress = 100
-		}
+		progress := constructionProgress(p, r)
 		var wear map[string]int
 		if p.Condition != nil {
 			wear = copyState(p.Condition.Parts)
@@ -360,6 +361,9 @@ func (h *Host) world(c Command) (any, error) {
 	if c.Value == "pixel-status" {
 		var status PixelStatus
 		h.DB.view(func(d *Durable) { status = pixelStatus(d) })
+		if status.Source == "screen" {
+			status.Available = status.ScreenConsent && status.ScreenSupported && now()-h.screenCaptureSeen.Load() <= 12
+		}
 		return status, nil
 	}
 	if c.Value == "travel" {
@@ -434,7 +438,7 @@ func (h *Host) world(c Command) (any, error) {
 			v.HideObjects = c.Reserve
 			d.Clutter = &v
 			return nil
-		case "house-stack-split", "house-stack-merge", "house-mosaic-cancel", "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble", "house-art-put-away", "house-art-display", "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-appearance", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
+		case "house-stack-split", "house-stack-merge", "house-mosaic-cancel", "house-painting-cancel", "house-art-create", "house-art-name", "house-art-exhibit", "house-art-disassemble", "house-art-put-away", "house-art-display", "house-wear", "house-wear-step", "house-improve", "house-help", "house-material", "house-cancel-improvement", "house-position", "house-label-item", "house-item-state", "house-recycle-item", "house-give-item", "house-config", "house-appearance", "house-workshop-access", "house-visit-store", "house-store", "house-take", "house-install", "house-move-item", "house-clear-history", "house-remove", "house-outside", "house-enter", "house-visit":
 			v, e := houseCommand(d, c, h.ID)
 			result = v
 			return e
@@ -579,8 +583,10 @@ func (h *Host) world(c Command) (any, error) {
 			if len(r.Stages) == 0 {
 				return errors.New("choose a known project")
 			}
-			if communal(Project{Kind: k}) && !communalAvailable(d, k) {
-				return errors.New("a community building of this type already exists or the limit was reached")
+			if communal(Project{Kind: k}) {
+				if err := communalLimitError(d, k); err != nil {
+					return err
+				}
 			}
 			var bench Project
 			if r.Workshop {
