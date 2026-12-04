@@ -203,7 +203,8 @@ public final class HostService extends Service {
                     File exe = new File(getApplicationInfo().nativeLibraryDir, "libfamiliar.so");
                     ProcessBuilder builder = new ProcessBuilder(exe.getAbsolutePath(), "--dir", state(this).getAbsolutePath(), "serve", "--listen", ":" + wirePort());
                     builder.environment().put("HOME", getFilesDir().getAbsolutePath());
-                    if (Build.VERSION.SDK_INT >= 34) builder.environment().put("FAMILIAR_ANDROID_SCREEN_CAPTURE", "1");
+                    if (getSystemService(android.media.projection.MediaProjectionManager.class)!=null)
+                        builder.environment().put("FAMILIAR_ANDROID_SCREEN_CAPTURE", "1");
                     configureSystemTrust(builder);
                     builder.redirectErrorStream(true);
                     builder.redirectOutput(new File(state(this), "startup.log"));

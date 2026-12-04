@@ -150,12 +150,14 @@ public final class MainActivity extends Activity {
                     return true;
                 }
                 if (address.equals(origin+"/local-screen-permission")) {
-                    if (Build.VERSION.SDK_INT>=34 && view==web && dashboardPage(view) && request.hasGesture() && "GET".equals(request.getMethod())) {
+                    if (view==web && dashboardPage(view) && request.hasGesture() && "GET".equals(request.getMethod())) {
                         android.media.projection.MediaProjectionManager manager=getSystemService(android.media.projection.MediaProjectionManager.class);
                         if (manager!=null) {
                             try {
-                                startActivityForResult(manager.createScreenCaptureIntent(
-                                    android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()),CHOOSE_SCREEN_CAPTURE);
+                                Intent capture=Build.VERSION.SDK_INT>=34
+                                    ? manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                                    : manager.createScreenCaptureIntent();
+                                startActivityForResult(capture,CHOOSE_SCREEN_CAPTURE);
                             } catch (RuntimeException unavailable) {
                                 notice(Language.text("Android screen sampling is unavailable.","Android-Bildschirmaufnahme ist nicht verfügbar."));
                             }
@@ -306,7 +308,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
-        if(code==CHOOSE_SCREEN_CAPTURE && result==RESULT_OK && data!=null && Build.VERSION.SDK_INT>=34) {
+        if(code==CHOOSE_SCREEN_CAPTURE && result==RESULT_OK && data!=null) {
             try {
                 startForegroundService(new Intent(this,ScreenCaptureService.class).putExtra("consent",data));
                 notice(Language.text("Open another app with your roaming familiar to collect colours.","Öffne mit deinem frei laufenden Gefährten eine andere App, um Farben zu sammeln."));

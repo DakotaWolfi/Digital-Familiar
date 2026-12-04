@@ -41,13 +41,14 @@ public final class ScreenCaptureService extends Service {
     private int width,height,contentWidth,contentHeight;
     private boolean closed;
 
+    @SuppressWarnings("deprecation")
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
-        if (Build.VERSION.SDK_INT<34 || intent==null || "stop".equals(intent.getAction())) {
+        if (intent==null || "stop".equals(intent.getAction())) {
             stopSelf();
             return START_NOT_STICKY;
         }
         if (projection!=null) return START_NOT_STICKY;
-        Intent consent=intent.getParcelableExtra("consent",Intent.class);
+        Intent consent=Build.VERSION.SDK_INT>=33 ? intent.getParcelableExtra("consent",Intent.class) : intent.getParcelableExtra("consent");
         if (consent==null) {stopSelf();return START_NOT_STICKY;}
         NotificationManager notices=getSystemService(NotificationManager.class);
         notices.createNotificationChannel(new NotificationChannel(CHANNEL,Language.text("Screen colours","Bildschirmfarben"),NotificationManager.IMPORTANCE_LOW));
@@ -57,7 +58,9 @@ public final class ScreenCaptureService extends Service {
             .setContentText(Language.text("Small screen patches can be collected locally.","Kleine Bildschirmbereiche können lokal gesammelt werden."))
             .setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,Language.text("Stop","Beenden"),stop).build();
         try {
-            startForeground(NOTIFICATION,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            if (Build.VERSION.SDK_INT>=29)
+                startForeground(NOTIFICATION,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            else startForeground(NOTIFICATION,notification);
             projection=getSystemService(MediaProjectionManager.class).getMediaProjection(Activity.RESULT_OK,consent);
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override public void onStop() {stopSelf();}
@@ -108,6 +111,12 @@ public final class ScreenCaptureService extends Service {
         if (size.x!=width || size.y!=height) {
             width=size.x;height=size.y;
             display.resize(width,height,density());
+        }
+        // Before API 34, projection targets the default display and Android
+        // does not emit the captured-content resize callback.
+        if (Build.VERSION.SDK_INT<34) {
+            contentWidth=width;
+            contentHeight=height;
         }
         try {
             final ImageReader capture=ImageReader.newInstance(width,height,PixelFormat.RGBA_8888,2);

@@ -13,10 +13,10 @@ The v0.4.14 branch starts at verified main commit `2e9423690af42e47cd0fcdf2c4a65
 ## Physical acceptance
 
 - Windows with two monitors at different DPI values and a negative desktop origin. Verify an exact 8×8 reference, overlap with a character or building, monitor restrictions, transient access conflicts, and Windows frontend and full-application restart.
-- Android 14 or newer with roaming active. Grant screen capture, check the physical pixel dimensions, then revoke the grant and confirm procedural fallback. Repeat after rotation. Verify in-place installation on both supported signed package IDs.
+- Android 13 and 14+ with roaming active. Grant screen capture, check the physical pixel dimensions, then revoke the grant and confirm procedural fallback. Repeat after rotation. Verify in-place installation on both supported signed package IDs.
 - Configure LM Studio with background inference enabled. Verify a German and an English artwork title and explanation. Disconnect the provider and verify local artwork and normal simulation activity.
 - Review the hosted Windows, Linux x64, native Linux ARM64, Android emulator and Global Travel Hub jobs for the final draft head.
 
 ## Platform boundaries
 
-Screen capture is implemented for Windows desktop and Android 14 or later with roaming. Linux, headless hosts and unsupported or unavailable capture backends use procedural textures. Existing Global Travel visitor gifts exchange item type information and cannot carry image data. Approved fragments can travel in a familiar’s portable inventory. Android and externally supervised Linux runtimes retain supervisor control of process lifecycle.
+Screen capture is implemented for Windows desktop and supported Android devices with MediaProjection and roaming. Linux, headless hosts and unsupported or unavailable capture backends use procedural textures. Existing Global Travel visitor gifts exchange item type information and cannot carry image data. Approved fragments can travel in a familiar’s portable inventory. Android and externally supervised Linux runtimes retain supervisor control of process lifecycle.
