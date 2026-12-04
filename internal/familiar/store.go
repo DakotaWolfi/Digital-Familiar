@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"time"
 )
 
 type Store struct {
@@ -19,6 +20,7 @@ type Store struct {
 	lock     *os.File
 	data     Durable
 	poisoned error
+	write    func(string, []byte) error
 }
 
 func Open(dir string) (*Store, error) {
@@ -100,25 +102,75 @@ func (s *Store) persist(d *Durable) error {
 	if e != nil {
 		return e
 	}
+	if s.write != nil {
+		return s.write(s.path, b)
+	}
 	return atomicWrite(s.path, b)
 }
+
+type retryablePersistence struct{ error }
+
+func (e retryablePersistence) Unwrap() error { return e.error }
+
+func persistenceStage(stage string, err error) error {
+	// os.PathError and os.LinkError include the user's state directory.
+	var retryable retryablePersistence
+	if errors.As(err, &retryable) {
+		return retryablePersistence{persistenceStage(stage, retryable.error)}
+	}
+	var path *os.PathError
+	var link *os.LinkError
+	switch {
+	case errors.As(err, &path):
+		err = path.Err
+	case errors.As(err, &link):
+		err = link.Err
+	}
+	return fmt.Errorf("%s: %w", stage, err)
+}
+
+func retryPersistence(operation func() error, transient func(error) bool, retryable func(error) bool, sleep func(time.Duration)) error {
+	delays := [...]time.Duration{20, 40, 80, 160, 320}
+	var err error
+	for i := 0; ; i++ {
+		err = operation()
+		if err == nil || !transient(err) || i == len(delays) {
+			break
+		}
+		sleep(delays[i] * time.Millisecond)
+	}
+	if err != nil && retryable(err) {
+		return retryablePersistence{err}
+	}
+	return err
+}
+
 func atomicWrite(path string, b []byte) error {
-	f, e := os.CreateTemp(filepath.Dir(path), ".writing-*")
+	var f *os.File
+	e := retryStateWrite(func() error {
+		var err error
+		f, err = os.CreateTemp(filepath.Dir(path), ".writing-*")
+		return err
+	})
 	if e != nil {
-		return e
+		return persistenceStage("create temporary state file", e)
 	}
 	defer os.Remove(f.Name())
-	if _, e = f.Write(b); e == nil {
-		e = f.Sync()
+	if _, e = f.Write(b); e != nil {
+		f.Close()
+		return persistenceStage("write temporary state file", e)
 	}
-	ce := f.Close()
-	if e != nil {
-		return e
+	if e = f.Sync(); e != nil {
+		f.Close()
+		return persistenceStage("flush temporary state file", e)
 	}
-	if ce != nil {
-		return ce
+	if e = f.Close(); e != nil {
+		return persistenceStage("close temporary state file", e)
 	}
-	return durableReplace(f.Name(), path)
+	if e = durableReplace(f.Name(), path); e != nil {
+		return persistenceStage("replace state file", e)
+	}
+	return nil
 }
 func copyState[T any](v T) T {
 	b, e := json.Marshal(v)
@@ -146,6 +198,10 @@ func (s *Store) change(fn func(*Durable) error, upgrade bool) error {
 		return e
 	}
 	if e := s.persist(&next); e != nil {
+		var retryable retryablePersistence
+		if errors.As(e, &retryable) {
+			return fmt.Errorf("state file temporarily busy; retry: %w", e)
+		}
 		s.poisoned = fmt.Errorf("persistence failed; restart after checking storage: %w", e)
 		return s.poisoned
 	}

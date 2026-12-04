@@ -19,6 +19,8 @@ func lockFile(path string) (*os.File, error) {
 	}
 	return f, nil
 }
+func retryStateWrite(operation func() error) error { return operation() }
+
 func durableReplace(a, b string) error {
 	if e := os.Rename(a, b); e != nil {
 		return e

@@ -486,20 +486,20 @@ function listGiftOffers(v){
   list.append(li);
  }
 }
-const patchConfig={Enabled:'pixel-auto',Source:'pixel-source',Colour:'pixel-colour',Size:'pixel-size',Stored:'pixel-house',Interval:'pixel-interval'};
+const patchConfig={Enabled:'pixel-auto',ScreenConsent:'pixel-screen-consent',Source:'pixel-source',Colour:'pixel-colour',Size:'pixel-size',Stored:'pixel-house',Interval:'pixel-interval'};
 $('pixel-panel').ontoggle=async()=>{
  if(!$('pixel-panel').open)return;
  const v=await hostWorld('list'),cfg=v.PixelCollection;
  for(const [k,id] of Object.entries(patchConfig)){
-  if(k==='Enabled')$(id).checked=cfg[k];else $(id).value=cfg[k];
+  if(typeof $(id).checked==='boolean'&&$(id).type==='checkbox')$(id).checked=!!cfg[k];else $(id).value=cfg[k];
  }
  $('patch-status').textContent=tr('Eligible saved patches')+' · '+(v.Sources.image||0)+' / '+(v.Sources.wallpaper||0);
  await refreshPixelStatus();
 };
-wire('pixel-save',()=>hostWorld('pixel-config',{Text:JSON.stringify(Object.fromEntries(Object.entries(patchConfig).map(([k,id])=>[k,k==='Enabled'?$(id).checked:k==='Source'||k==='Colour'?$(id).value:num(id)])))}));
+wire('pixel-save',()=>hostWorld('pixel-config',{Text:JSON.stringify(Object.fromEntries(Object.entries(patchConfig).map(([k,id])=>[k,$(id).type==='checkbox'?$(id).checked:k==='Source'||k==='Colour'?$(id).value:num(id)])))}));
 wire('patch-source',async()=>{
  const f=$('fragmentimage').files[0],n=num('pixel-size'),Name=$('pixel-source').value;
- if(!f||!f.type.startsWith('image/')||f.size>20*1024*1024||Name==='procedural')throw Error(tr('Select an image and choose image or wallpaper.'));
+ if(!f||!f.type.startsWith('image/')||f.size>20*1024*1024||!['image','wallpaper'].includes(Name))throw Error(tr('Select an image and choose image or wallpaper.'));
  if(!confirm(tr('Allow the familiar to sample this selected image?')))return;
  const bmp=await createImageBitmap(f);
  try{
@@ -517,7 +517,13 @@ wire('patch-source',async()=>{
 });
 
 
+$('pixel-source').addEventListener('change',()=>{
+ if($('pixel-source').value==='screen')$('pixel-size').value='8';
+});
 function showPixelStatus(v){
+ const screen=$('pixel-source').querySelector('[value=screen]');
+ screen.disabled=!v.ScreenSupported;
+ $('pixel-consent-row').hidden=!v.ScreenSupported;
  const time=at=>at?new Date(at*1000).toLocaleString():tr('None');
  const rows=[['Autonomous pixel collection',tr(v.Enabled?'Enabled':'Disabled')],['Eligible source',tr(v.Source)],['Source available',tr(v.Available?'Yes':'No')],['Eligible saved patches',v.Eligible],['Fragment count',v.Count],['Last collection attempt',time(v.LastAttempt)],['Last successful collection',time(v.LastSuccess)],['Collection status',tr(v.Reason||'Waiting for a collection attempt.')]];
  $('pixel-status').replaceChildren(...rows.flatMap(([k,v])=>[node('dt',k),node('dd',String(v))]));

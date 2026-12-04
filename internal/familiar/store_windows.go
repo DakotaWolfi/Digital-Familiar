@@ -3,8 +3,10 @@
 package familiar
 
 import (
+	"errors"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -30,9 +32,24 @@ func durableReplace(a, b string) error {
 	if e != nil {
 		return e
 	}
-	r, _, e := kernel.NewProc("MoveFileExW").Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(q)), 1|8)
-	if r == 0 {
-		return e
+	move := kernel.NewProc("MoveFileExW")
+	return retryStateWrite(func() error {
+		r, _, err := move.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(q)), 1|8)
+		if r == 0 {
+			return err
+		}
+		return nil
+	})
+}
+
+func retryStateWrite(operation func() error) error {
+	sharing := func(err error) bool {
+		return errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33))
 	}
-	return nil
+	transient := func(err error) bool {
+		// Antivirus and indexing can briefly cause either sharing violations
+		// or access denied. A persistent ACL failure must still surface.
+		return sharing(err) || errors.Is(err, syscall.ERROR_ACCESS_DENIED)
+	}
+	return retryPersistence(operation, transient, sharing, time.Sleep)
 }

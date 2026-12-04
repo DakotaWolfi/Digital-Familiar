@@ -3,6 +3,7 @@ package familiar
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 )
 
@@ -32,7 +33,7 @@ func communitySettings(d *Durable) CommunitySettings {
 	if d.Community != nil {
 		return *d.Community
 	}
-	return CommunitySettings{Limit: 2}
+	return CommunitySettings{Limit: 5}
 }
 
 func communal(p Project) bool {
@@ -40,19 +41,24 @@ func communal(p Project) bool {
 }
 
 func communalAvailable(d *Durable, kind string) bool {
-	if !communal(Project{Kind: kind}) || !projectRoom(d) {
-		return false
-	}
+	return communal(Project{Kind: kind}) && projectRoom(d) && communalLimitError(d, kind) == nil
+}
+
+func communalLimitError(d *Durable, kind string) error {
 	count := 0
 	for _, p := range d.Projects {
 		if p.Kind == kind {
-			return false
+			return errors.New("a community building or project of this type already exists")
 		}
 		if communal(p) {
 			count++
 		}
 	}
-	return count < communitySettings(d).Limit
+	limit := communitySettings(d).Limit
+	if count >= limit {
+		return fmt.Errorf("shared building limit reached (%d/%d); change it in Community settings", count, limit)
+	}
+	return nil
 }
 
 func (h *Host) communityView() CommunityView {

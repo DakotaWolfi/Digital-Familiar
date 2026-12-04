@@ -46,6 +46,7 @@ type Host struct {
 	displays                  []DisplayInfo
 	identifyDisplays          int64
 	desktopHolds              sync.Map
+	screenCaptureSeen         atomic.Int64
 	inferenceStats            sync.Map
 	minds                     mindQueue
 	updater                   *update.Manager
@@ -459,6 +460,8 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 		v, e = h.lanOwner(r.Context(), cmd)
 	case cmd.Action == "print-integration" && cmd.Via == "":
 		v, e = h.printIntegration(cmd)
+	case cmd.Action == "local-screen-sample" && cmd.Via == "":
+		v, e = h.screenSample(cmd)
 	case cmd.Action == "local-desktop-renderer":
 		v = h.desktopReport()
 	case cmd.Action == "local-lifecycle":

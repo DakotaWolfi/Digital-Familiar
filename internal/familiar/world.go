@@ -360,6 +360,9 @@ func (h *Host) world(c Command) (any, error) {
 	if c.Value == "pixel-status" {
 		var status PixelStatus
 		h.DB.view(func(d *Durable) { status = pixelStatus(d) })
+		if status.Source == "screen" {
+			status.Available = status.ScreenSupported && now()-h.screenCaptureSeen.Load() <= 12
+		}
 		return status, nil
 	}
 	if c.Value == "travel" {
@@ -579,8 +582,10 @@ func (h *Host) world(c Command) (any, error) {
 			if len(r.Stages) == 0 {
 				return errors.New("choose a known project")
 			}
-			if communal(Project{Kind: k}) && !communalAvailable(d, k) {
-				return errors.New("a community building of this type already exists or the limit was reached")
+			if communal(Project{Kind: k}) {
+				if err := communalLimitError(d, k); err != nil {
+					return err
+				}
 			}
 			var bench Project
 			if r.Workshop {

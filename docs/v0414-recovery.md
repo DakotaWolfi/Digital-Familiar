@@ -6,6 +6,10 @@ The development branch starts at main commit `2e9423690af42e47cd0fcdf2c4a658f27c
 
 - Native-resolution procedural fragments. The generator draws each pixel independently across 4×4, 8×8, 16×16 and 32×32 textures. Existing RGB records are preserved. The first branch commit passed `go test ./...` on Linux amd64 with Go 1.24.13.
 
+- Windows desktop capture now requests native 8×8 patches near the familiar and filters candidates on the local runtime. Consent and portable-inventory approval are separate. The monitor geometry and RGB round-trip tests pass. Windows amd64 cross-compiles.
+- New households default to five community projects, with configured limits preserved.
+- State replacement retries Windows sharing conflicts and reports the failed persistence stage. Fault-injection tests cover temporary and permanent failures.
+
 ## Remaining work
 
 - Finish screen capture, platform permission integration, portable-art controls and visual regression tests.

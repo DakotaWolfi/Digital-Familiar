@@ -2,6 +2,7 @@ package familiar
 
 import (
 	"bytes"
+	"encoding/hex"
 	"testing"
 )
 
@@ -22,5 +23,40 @@ func TestProceduralPixelsUseNativeResolution(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestScreenSamplingRequiresConsentAndPreservesExactPatch(t *testing.T) {
+	d := Durable{}
+	for _, invalid := range []string{
+		`{"Source":"screen","Size":8,"Interval":30}`,
+		`{"Source":"screen","Size":16,"Interval":30,"ScreenConsent":true}`,
+	} {
+		if _, err := pixelCollectConfig(&d, invalid); err == nil {
+			t.Fatal("invalid live screen settings were accepted")
+		}
+	}
+	_, err := pixelCollectConfig(&d, `{"Source":"screen","Size":8,"Interval":30,"ScreenConsent":true}`)
+	require(t, err)
+	worldInit(&d)
+	f := Familiar{ID: "artist"}
+	l := f.life()
+	rgb := hex.EncodeToString(proceduralPixels(8, 2468))
+	cfg := pixelCollection(&d)
+	cfg.Colour = "a08658"
+	if got := chooseScreenSample(&d, cfg, f, l, []string{rgb}); got != rgb {
+		t.Fatalf("accepted patch changed or was rejected: %q", got)
+	}
+	finishPixelWork(&d, &f, &l, Work{}, "local-host", Command{Value: "pixel-import", Name: "8", Text: rgb, Reserve: true, X: 10, Y: 10}, "screen")
+	for _, object := range d.Objects {
+		if object.Pixels != rgb || object.PixelSource != "screen" || object.ResourceOrigin != "local-host" || object.PixelPortable {
+			t.Fatalf("wrong pixel provenance or portability: %#v", object)
+		}
+		if storePossession(&d, &f, object) == nil {
+			t.Fatal("a screen fragment entered portable inventory without approval")
+		}
+	}
+	if len(d.Objects) != 1 {
+		t.Fatal("missing screen fragment")
 	}
 }

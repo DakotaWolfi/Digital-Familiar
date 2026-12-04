@@ -120,17 +120,18 @@ type choice struct {
 	host familiar.Peer
 }
 type result struct {
-	scene       *familiar.Summary
-	newUpdate   string
-	placed      string
-	pet, speech string
-	fleet       *familiar.Fleet
-	local       *familiar.Summary
-	report      *familiar.Report
-	message     string
-	refresh     bool
-	fleetDone   bool
-	stopRuntime bool
+	screenSample *familiar.ScreenSampleRequest
+	scene        *familiar.Summary
+	newUpdate    string
+	placed       string
+	pet, speech  string
+	fleet        *familiar.Fleet
+	local        *familiar.Summary
+	report       *familiar.Report
+	message      string
+	refresh      bool
+	fleetDone    bool
+	stopRuntime  bool
 }
 type desk struct {
 	bubbleBoxes                   []image.Rectangle
@@ -238,6 +239,10 @@ func (d *desk) poll() {
 			return
 		}
 		d.post(result{local: &state, refresh: true})
+		var request familiar.ScreenSampleRequest
+		if d.request(familiar.Command{Action: "local-screen-sample", Value: "request"}, &request) == nil && request.Token != "" {
+			d.post(result{screenSample: &request})
+		}
 	}()
 	if d.fleetRefreshing {
 		return
@@ -570,6 +575,9 @@ func (d *desk) update(r result) {
 	}
 	if r.local != nil {
 		d.applyScene(*r.local)
+	}
+	if r.screenSample != nil {
+		d.sampleScreen(*r.screenSample)
 	}
 	if r.stopRuntime {
 		api(user, "DestroyWindow", d.main)
