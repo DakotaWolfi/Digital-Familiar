@@ -8,7 +8,6 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <queries><package android:name="ch.collarpet.familiar"/></queries>
     <application android:label="Digital Familiar Living" android:allowBackup="false" android:extractNativeLibs="true" android:networkSecurityConfig="@xml/network" android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -17,7 +16,6 @@
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
         <provider android:name="ch.collarpet.familiar.UpdateFiles" android:authorities="ch.collarpet.familiar.living.updates" android:exported="false" android:grantUriPermissions="true"/>
-        <service android:name="ch.collarpet.familiar.ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <service android:name="ch.collarpet.familiar.HostService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Owner-enabled persistent LAN familiar residence and transactional handover"/>
         </service>
