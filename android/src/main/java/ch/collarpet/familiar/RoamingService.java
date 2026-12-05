@@ -53,33 +53,6 @@ public final class RoamingService extends Service {
     static volatile boolean running, hidden;
     // Both the service lifecycle and the resumed dashboard run on the main thread.
     static Runnable stateObserver;
-    private static RoamingService instance;
-
-    static final class SampleGeometry {
-        final int x, y;
-        final Rect area;
-        final List<Rect> exclusions;
-        SampleGeometry(int x, int y, Rect area, List<Rect> exclusions) {
-            this.x=x;this.y=y;this.area=area;this.exclusions=exclusions;
-        }
-    }
-
-    static SampleGeometry sampleGeometry(String id) {
-        RoamingService service=instance;
-        if (service==null || !running || service.suspended || hidden || MainActivity.dashboardVisible ||
-            !service.power.isInteractive() || service.keyguard.isKeyguardLocked() || service.keyguard.isDeviceLocked()) return null;
-        Sprite resident=service.sprites.get(id);
-        if (resident==null || !resident.isAttachedToWindow() || resident.appearance==null || resident.appearance.guest) return null;
-        List<Rect> exclusions=new ArrayList<>();
-        for (Sprite sprite:service.sprites.values()) {
-            if (!sprite.isAttachedToWindow()) continue;
-            Rect rect=new Rect(sprite.layout.x,sprite.layout.y,sprite.layout.x+sprite.layout.width,sprite.layout.y+sprite.layout.height);
-            rect.inset(-service.dp(20),-service.dp(20));
-            exclusions.add(rect);
-        }
-        return new SampleGeometry(resident.layout.x+resident.layout.width/2,resident.layout.y+resident.layout.height/2,
-            new Rect(service.bounds),exclusions);
-    }
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final RoamingArt art=new RoamingArt();
@@ -136,7 +109,6 @@ public final class RoamingService extends Service {
         keyguard=getSystemService(KeyguardManager.class);
         appOps=getSystemService(AppOpsManager.class);
         running=true;
-        instance=this;
         hidden=false;
         getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel(CHANNEL,words("Pocket companions","Begleiter unterwegs"),NotificationManager.IMPORTANCE_LOW));
@@ -516,7 +488,6 @@ public final class RoamingService extends Service {
     @Override public void onTaskRemoved(Intent rootIntent) { stopRoaming(); }
     @Override public IBinder onBind(Intent intent) {return null;}
     @Override public void onDestroy() {
-        if (instance==this) instance=null;
         running=false;
         hidden=false;
         notifyDashboard();
