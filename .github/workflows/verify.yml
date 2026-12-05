@@ -1,7 +1,7 @@
 name: Digital Familiar — CI & Release
 on:
   push:
-    branches: [main]
+    branches: [main, diagnostic/android-procedural-colours-v0414]
   pull_request:
   workflow_dispatch:
 concurrency:
