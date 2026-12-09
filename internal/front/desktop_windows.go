@@ -135,6 +135,7 @@ type result struct {
 	stopRuntime       bool
 }
 type desk struct {
+	layer                         desktopLayer
 	bubbleBoxes                   []image.Rectangle
 	language                      string
 	blink                         int64
@@ -789,6 +790,8 @@ func (d *desk) showDisplayLabels(at int64) {
 }
 
 func (d *desk) syncPets() {
+	pets, toys := len(d.pets), len(d.toys)
+	defer func() { d.updateDesktopLayer(pets != len(d.pets) || toys != len(d.toys)) }()
 	d.updatePen()
 	mode := d.mode()
 	visible := mode == "free" || mode == "pen"
@@ -882,6 +885,7 @@ func (d *desk) syncPets() {
 		}
 		p := &companion{f: f, win: win, size: 80, motion: motion{Pos: spot{float64(x), float64(r.B - 80)}, Monitor: screen, Display: names[screen], FaceRight: true}}
 		d.pets[win] = p
+		d.layer = desktopLayer{}
 		p.size = fitSprite(a, scalePet(win))
 		p.motion.Pos = a.clamp(spot{float64(x), a.Bottom - float64(p.size)}, float64(p.size))
 		w.Size = float64(p.size)

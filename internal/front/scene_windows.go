@@ -220,6 +220,12 @@ func paintIllustratedPet(dc uintptr, p *companion) bool {
 }
 
 func (d *desk) animate() {
+	d.updateDesktopLayer(false)
+	for win, t := range d.toys {
+		if t.Flight != nil {
+			d.placeToy(win, t)
+		}
+	}
 	blink := time.Now().UnixMilli() / 550
 	if blink != d.blink {
 		d.blink = blink

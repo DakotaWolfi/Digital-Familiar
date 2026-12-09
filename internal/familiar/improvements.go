@@ -563,6 +563,7 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 				}
 			} else if _, ok := c.Parts[a.Goal]; ok {
 				c.Parts[a.Goal] = 100
+				d.Cycle.HouseRepairs++
 			} else {
 				if !contains(c.Features, a.Goal) {
 					c.Features = append(c.Features, a.Goal)
@@ -575,6 +576,7 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 		for _, id := range a.Delivered {
 			if d.Objects[id].ReservedFor == p.ID {
 				delete(d.Objects, id)
+				d.Cycle.MaterialsUsed++
 			}
 		}
 		if furniture.Kind != "" {

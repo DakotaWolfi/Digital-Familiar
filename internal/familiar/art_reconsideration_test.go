@@ -18,7 +18,7 @@ func TestReconsiderationProtectsOtherArtistsAndIntactFragments(t *testing.T) {
 		for seedOf(artist.ID, artist.Schedule.Steps)%4 != 0 {
 			artist.Schedule.Steps++
 		}
-		a := Artwork{ID: "mosaic", Name: "Original", House: home.ID, Owner: f.ID, Artists: []string{f.ID, other.ID}, Fragments: []string{"a", "b"}, Created: clock.Load() - minimumArtworkAge - 1}
+		a := Artwork{ID: "mosaic", Name: "Original", House: home.ID, Owner: f.ID, Artists: []string{f.ID, other.ID}, Fragments: []string{"a", "b"}, Created: clock.Load() - cycleDay - 1}
 		for _, oid := range a.Fragments {
 			d.Objects[oid] = Toy{ID: oid, Kind: "pixel", PixelSize: 8, Pixels: strings.Repeat("0000ff", 64), PixelSource: "procedural", State: "stored", House: home.ID, Owner: f.ID, Created: a.Created}
 		}
@@ -26,30 +26,30 @@ func TestReconsiderationProtectsOtherArtistsAndIntactFragments(t *testing.T) {
 		d.HouseOccupants = map[string]string{f.ID: home.ID}
 		saveArtwork(d, a)
 		life := artist.life()
-		if reconsiderArtwork(d, &artist, &life) || d.Artworks[a.ID].ID == "" {
+		if planItemLifecycle(d, &artist, &life) || d.Artworks[a.ID].ID == "" {
 			t.Fatal("a participating artist's work was dismantled")
 		}
 		a.Artists = []string{f.ID}
 		saveArtwork(d, a)
-		life.Cooldown["reconsider art"] = 0
+		life.Cooldown["item care"] = 0
 		part := d.Objects["b"]
 		part.Pinned = true
 		d.Objects[part.ID] = part
-		if reconsiderArtwork(d, &artist, &life) || d.Artworks[a.ID].ID == "" {
+		if planItemLifecycle(d, &artist, &life) || d.Artworks[a.ID].ID == "" {
 			t.Fatal("artwork containing a pinned possession was dismantled")
 		}
 		part.Pinned = false
 		d.Objects[part.ID] = part
-		life.Cooldown["reconsider art"] = 0
-		if !reconsiderArtwork(d, &artist, &life) || d.Artworks[a.ID].ID != "" {
-			t.Fatal("old low-fit artwork was not disassembled")
+		life.Cooldown["item care"] = 0
+		if planItemLifecycle(d, &artist, &life) || d.Artworks[a.ID].ID == "" {
+			t.Fatal("completed solo artwork was dismantled")
 		}
 		for _, oid := range a.Fragments {
 			if tile := d.Objects[oid]; tile.Pixels != part.Pixels || tile.State != "stored" || tile.Owner != f.ID {
 				t.Fatalf("disassembly changed fragment %q", oid)
 			}
 		}
-		if paintBalance(d) != (Pigment{}) || reconsiderArtwork(d, &artist, &life) {
+		if paintBalance(d) != (Pigment{}) || planItemLifecycle(d, &artist, &life) {
 			t.Fatal("disassembly credited pigments or ignored cooldown")
 		}
 		return nil

@@ -9,6 +9,7 @@ import (
 )
 
 type Clutter struct {
+	DisableLifecycleRecycling                                                      bool `json:",omitempty"`
 	SocialMinutes                                                                  int
 	Loose, Materials, Electronics, Food, Toys, Decorations, Pixels, Buried, Stored int
 	RetentionHours                                                                 int
@@ -214,7 +215,7 @@ func pruneAbandoned(d *Durable) {
 	d.LastCleanup = now()
 	retention := int64(clutter(d).RetentionHours) * 3600
 	for id, t := range d.Objects {
-		if (t.Kind == "pixel" || t.Kind == "painting") && t.Pixels != "" {
+		if t.Kind == "pixel" || t.Kind == "painting" || isPlayToy(t) {
 			continue
 		}
 		if !protectedObject(d, t) && now()-lastTouched(t) >= retention {

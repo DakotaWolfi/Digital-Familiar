@@ -89,6 +89,7 @@ async function workspace(fill=false){
  chooseOptions($('inventory'),(Inventory||[]).map(t=>{const [member,size]=portableStack.get(t.ID)||[1,1];return [t.ID,tr(t.Name)+(size>1?' · '+member+'/'+size:'')]}));
  chooseOptions($('projects'),(Projects||[]).map(p=>[p.ID,buildingName(p)+' · '+(p.Finished?tr('complete'):p.Paused?tr('paused'):p.Stage+1+' / '+Recipes[p.Kind].Stages.length)]));
  chooseOptions($('recipe'),Object.entries(buildNames).filter(([k])=>k!=='mosaic'));
+ chooseOptions($('active-game'),(data.Games||[]).map(g=>[g.ID,tr(g.Mode)+' · '+g.Residents.map(petName).join(', ')]));
  if($('fetchplayers')){
   const past=new Set([...$('fetchplayers').selectedOptions].map(o=>o.value));
   const host=fleet?.Online?.find(s=>s.Residents?.some(r=>r.ID===focus));
@@ -102,6 +103,7 @@ async function workspace(fill=false){
  const paused=Settings.Paused?tr('Simulation paused')+' · ':'';
  $('worldsummary').textContent=paused+(accounting?accounting.Loose+'/'+accounting.LooseLimit+' '+tr('Loose slots')+' · '+(accounting.StoredSlots-accounting.DepotStored)+'/'+(accounting.StoredLimit-accounting.DepotLimit)+' '+tr('Building storage')+' · '+accounting.Structures+' '+tr('Structures'):(Objects?.length||0)+' '+tr('World objects'));
  renderWorldAccounting(accounting);
+ if(data.Pressure){const p=data.Pressure;$('collection-pressure').textContent=tr('Collection pressure')+' '+p.Overall+'% · '+tr('Storage')+' '+p.Stored+'% · '+tr('Portable inventory')+' '+p.Personal+'% · '+tr('Loose slots')+' '+p.Loose+'%';}
  $('workspacepause').textContent=Settings.Paused?'Resume simulation':'Pause simulation';
  if(inspectedConstruction)$('projects').value=inspectedConstruction;
  setBuildInfo();renderWorldMap();
@@ -160,6 +162,7 @@ function updateWorldObjectActions(){
  const id=$('worlditems').value;
  const project=worldData?.Projects?.find(t=>t.ID===id);
  const object=worldData?.Objects?.find(t=>t.ID===id);
+ $('world-fragment-inspect').hidden=object?.Kind!=='pixel';
  const item=project||object;
  $('world-open-house').disabled=!(project&&houseProject(project));
  $('object-actions').hidden=!item;
@@ -403,7 +406,7 @@ function buildingName(p){
 function buildingSprite(t){
  const a=t.Building||t.Appearance;
  if(!a?.Type)return null;
- const src=graphicsMode==='classic'?'/building.png?'+new URLSearchParams({kind:t.Kind,tier:a.Tier,variant:a.Variant}):worldArtURL(t);
+ const src=graphicsMode==='classic'?'/building.png?'+new URLSearchParams({kind:t.Kind,tier:a.Tier,variant:a.Variant,wear:worldWear(t)}):worldArtURL(t);
  if(!buildingImages.has(src)){
   const image=new Image();image.src=src;
   image.onload=()=>{if($('worldview').open)renderWorldMap()};
@@ -413,3 +416,8 @@ function buildingSprite(t){
  const image=buildingImages.get(src);
  return image.complete&&image.naturalWidth?image:null;
 }
+
+wire('world-fragment-inspect',()=>{const t=worldData?.Objects?.find(t=>t.ID===$('worlditems').value);if(t?.Kind==='pixel')openArtwork(tr(t.Name),[t]);});
+wire('inspect-portable-fragment',()=>{const t=worldData?.Inventory?.find(t=>t.ID===$('inventory').value);if(t?.Kind==='pixel')openArtwork(tr(t.Name),[t]);});
+wire('join-game',()=>worldAction('fetch-join',{Other:workspaceChoice('active-game')}));
+wire('leave-game',()=>worldAction('fetch-leave',{Other:workspaceChoice('active-game')}));

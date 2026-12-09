@@ -27,6 +27,10 @@ type Life struct {
 	Turns                                                 uint64
 }
 type Toy struct {
+	Flight                                *BallFlight   `json:",omitempty"`
+	FragmentWear                          *FragmentWear `json:",omitempty"`
+	LastUsed, LastMaintained, LastToyWear int64         `json:",omitempty"`
+
 	Building                       *BuildingAppearance   `json:",omitempty"`
 	ResourceRarity, ResourceOrigin string                `json:",omitempty"`
 	Improvement                    *InstalledImprovement `json:",omitempty"`
@@ -438,6 +442,7 @@ func (h *Host) engage(c Command) (string, error) {
 			}
 			if verb == "toy" {
 				l.Toy = c.Other
+				d.Objects[c.Other] = toyUsed(d.Objects[c.Other])
 			}
 			if verb == "sleep" || verb == "rest" {
 				l.Until = now() + 120
@@ -461,7 +466,7 @@ func (h *Host) engage(c Command) (string, error) {
 			l.speak(reply)
 		}
 		f.setLife(l)
-		if !stateFits(d.Config, f) {
+		if !fitRoutine(d.Config, d.Residents[f.ID], &f) {
 			return errors.New("interaction exceeds the familiar's state quota")
 		}
 		d.Residents[f.ID] = f

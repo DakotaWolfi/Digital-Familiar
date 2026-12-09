@@ -168,6 +168,8 @@ func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 		return fail("Autonomous collection is disabled.")
 	case worldSettings(d).Paused:
 		return fail("The virtual world is paused.")
+	case !manual && (householdKind(d, "pixel") >= max(6, min(30, len(d.Residents)*4)) || collectionPressure(d).Overall >= 90):
+		return fail("The household is using its existing fragments.")
 	case !manual && d.LastPixel+int64(cfg.Interval) > now():
 		return fail("Collection is waiting for its interval.")
 	case l.Partner != "" || l.Session != "" || d.Work[f.ID].Kind != "":
@@ -315,6 +317,7 @@ func finishPixelWork(d *Durable, f *Familiar, l *Life, w Work, host string, c Co
 		t.ResourceOrigin = host
 	}
 	d.Objects[t.ID] = t
+	d.Cycle.PixelFinds++
 	f.remember("discovery", "Found a patch of colour.", t.ID, "private")
 	chooseActivity(f, l, "happy", "collect the coloured fragment", "I found an interesting pattern.", 7)
 	sayEvent(f, l, "That colour would look nice in my house.", "Diese Farbe würde gut in mein Haus passen.", true)

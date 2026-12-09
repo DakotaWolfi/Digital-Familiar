@@ -15,7 +15,7 @@ async function call(Action,more={},signal){
  }catch{
   throw Error(signal?.aborted?'The local dashboard request timed out.':'The local Familiar runtime could not be reached. Start the application or reopen its dashboard.');
  }
- if(r.status===403)throw Error('Local dashboard authorization was denied. Reopen the dashboard from the Familiar application.');
+ if(r.status===403&&!r.headers.get('content-type')?.includes('json'))throw Error('Local dashboard authorization was denied. Reopen the dashboard from the Familiar application.');
  if(!r.headers.get('content-type')?.includes('json'))throw Error(tr('Unexpected response from the local Familiar runtime.')+' HTTP '+r.status);
  let v;
  try{v=await r.json();}catch{throw Error(signal?.aborted?'The local dashboard request timed out.':'The local Familiar runtime returned an incomplete response.');}
@@ -50,7 +50,7 @@ function name(id){return fleet?.Online.find(s=>s.Host.ID===id)?.Host.Name||fleet
 function showReport(rep,op){$('activity').hidden=false;const box=$('progress');box.replaceChildren();for(const p of rep.Items||[]){const row=node('p',petName(p.ID)+' · '+tr(p.Phase)+' · '+name(p.Source)+' → '+name(p.Destination));if(p.Detail)row.append(node('small',p.Detail));if(p.Ready&&p.Source!==p.Destination)row.append(node('small','Destination activated. Previous host released ownership.'));if(!p.Ready&&p.Alternatives?.length)row.append(node('small','Available destinations: '+p.Alternatives.map(h=>h.Name).join(', ')));box.append(row)}box.append(node('strong',rep.SafeShutdown?'Safe to shut down':rep.Ready?(op==='prepare-to-leave'?'Ready to leave':'Completed'):'Awaiting completion'))}
 let memoryLimit=12, ownerMemories=[];
 function renderMemories(){
- $('memories').replaceChildren(...ownerMemories.slice(-memoryLimit).map(m=>node('p',m.Text+' · '+m.Visibility)));
+ $('memories').replaceChildren(...ownerMemories.slice(-memoryLimit).map(m=>node('p',m.Text+' · '+m.Visibility+(m.Repeated>1?' · ×'+m.Repeated:''))));
  $('moremem').hidden=memoryLimit>=ownerMemories.length;
 }
 $('moremem').onclick=()=>{memoryLimit+=24;renderMemories()};

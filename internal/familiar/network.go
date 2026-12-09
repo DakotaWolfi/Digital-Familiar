@@ -431,16 +431,38 @@ func readRequest(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	}
 	return io.ReadAll(http.MaxBytesReader(w, r.Body, maxWire))
 }
+func localRequestOrigin(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "" && site != "same-origin" {
+		return false
+	}
+	switch r.Header.Get("Origin") {
+	case "", "http://" + r.Host:
+		return true
+	case "null":
+		// Older open dashboard tabs can suppress Origin via their referrer policy.
+		return r.Method == http.MethodPost && site == "same-origin" && r.Header.Get("Sec-Fetch-Mode") == "same-origin"
+	default:
+		return false
+	}
+}
+
+func localDenial(w http.ResponseWriter, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(reply{Code: code, Error: message})
+}
+
 func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 	var token string
 	h.DB.view(func(d *Durable) { token = d.Token })
-	origin := r.Header.Get("Origin")
-	if origin != "" && origin != "http://"+r.Host {
-		http.Error(w, "origin denied", 403)
+	if !localRequestOrigin(r) {
+		localDenial(w, "local-origin", "The dashboard request origin was denied. Open the dashboard directly from Digital Familiar.")
 		return
 	}
 	if !secureEqual(r.Header.Get("Authorization"), "Bearer "+token) {
-		http.Error(w, "owner authentication required", 403)
+		localDenial(w, "local-token", "Local dashboard authorization was denied. Reopen the dashboard from the Familiar application.")
 		return
 	}
 	b, e := readRequest(w, r)

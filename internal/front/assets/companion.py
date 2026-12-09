@@ -222,13 +222,15 @@ def sync_buildings():
         if ident not in visible:win.destroy();del buildings[ident]
     for ident,building in visible.items():
         style=building["Building"]
-        key=(building["Kind"],style["Tier"],style["Variant"],art_mode)
+        parts=building.get("Condition") or {}
+        wear=sum((2 if parts.get(k,100)<50 else 1 if parts.get(k,100)<80 else 0) << (2*i) for i,k in enumerate(("roof","walls","floor","entrance","supports","equipment")))
+        key=(building["Kind"],style["Tier"],style["Variant"],art_mode,wear)
         if key not in building_images:
             if key not in building_loading:
                 building_loading.add(key)
                 def fetch(k=key):
                     try:
-                        query=urllib.parse.urlencode(dict(kind=k[0],tier=k[1],variant=k[2]))
+                        query=urllib.parse.urlencode(dict(kind=k[0],tier=k[1],variant=k[2],wear=k[4]))
                         with urllib.request.urlopen(endpoint["URL"]+("/building.png?" if k[3]=="classic" else "/world-art.png?")+query,timeout=3) as image:
                             responses.put(("building",(k,base64.b64encode(image.read(65536)).decode())))
                     except OSError:responses.put(("building",(k,None)))

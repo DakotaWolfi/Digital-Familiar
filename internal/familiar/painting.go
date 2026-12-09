@@ -1,7 +1,6 @@
 package familiar
 
 import (
-	"encoding/hex"
 	"errors"
 	"strings"
 )
@@ -26,14 +25,19 @@ func imagePigment(raw []byte) (sum Pigment) {
 }
 
 func fragmentPigment(t Toy) (Pigment, error) {
-	if t.Kind != "pixel" || t.PixelSize != 8 || len(t.Pixels) != 8*8*6 {
-		return Pigment{}, errors.New("choose an intact 8×8 RGB pixel fragment")
-	}
-	raw, err := hex.DecodeString(t.Pixels)
+	raw, mask, err := fragmentRaster(t)
 	if err != nil {
-		return Pigment{}, errors.New("invalid RGB fragment")
+		return Pigment{}, err
 	}
-	return imagePigment(raw), nil
+	var credit Pigment
+	for i := range len(raw) / 3 {
+		if !missingPixel(mask, i) {
+			for j := range 3 {
+				credit[j] += int64(raw[i*3+j])
+			}
+		}
+	}
+	return credit, nil
 }
 
 func addPigment(d *Durable, t Toy) error {
@@ -50,6 +54,10 @@ func addPigment(d *Durable, t Toy) error {
 	}
 	if !creditPaint(d, credit) {
 		return errors.New("the pigment ledger is full")
+	}
+	if t.Kind == "pixel" {
+		recoverExactColours(d, t)
+		d.Cycle.RecycledFragments++
 	}
 	delete(d.Objects, t.ID)
 	return nil
@@ -91,6 +99,9 @@ func paintReservations(d *Durable, house string) bool {
 }
 
 func duplicateLooseFragment(d *Durable, t Toy) bool {
+	if clutter(d).DisableLifecycleRecycling {
+		return false
+	}
 	for _, other := range d.Objects {
 		if other.ID != t.ID && looseGalleryTile(other) && strings.EqualFold(t.Pixels, other.Pixels) {
 			return true

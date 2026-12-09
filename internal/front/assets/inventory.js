@@ -198,7 +198,11 @@ function openArtwork(title,fragments,columns=Math.min(2,Math.max(1,fragments.len
  $('artwork-title').textContent=title;
  const extent=Math.max(24,Math.min(160,Math.floor((window.innerWidth-80)/columns/8)*8));
  previewTiles($('artwork-preview'),fragments,columns,extent);
+ const detail=$('fragment-condition');
+ detail.replaceChildren();
  $('artwork-dialog').showModal();
+ if(fragments.length===1&&fragments[0].Kind==='pixel')showFragmentCondition(detail,fragments[0]);
+
 }
 function fragmentTransferControl(item,refreshView){
  const label=node('label','Allow this fragment in portable inventory');
@@ -359,3 +363,33 @@ wire('artwork-create',async()=>{
  await houseAction('house-art-create',{ID:item.Owner,Name:$('artwork-name').value.trim()||tr('Household mosaic'),Text:ids.join(' ')});
  fragmentSelection.clear();$('artwork-name').value='';paintGallery();
 });
+
+async function showFragmentCondition(detail,t){
+ const ID=t.Owner||$('house-visitor')?.value||focus||'';
+ const payload={ID,Target:t.ID};
+ detail.dataset.target=t.ID;
+ try{
+  const c=await hostWorld('fragment-condition',payload);
+  if(detail.dataset.target!==t.ID)return;
+  detail.replaceChildren(node('p',tr('Fragment integrity')+' '+c.Integrity+'% · '+c.Intact+'/'+c.Total));
+  const colours=Object.entries(c.Needed||{});
+  if(!colours.length)return;
+  const list=node('p',tr('Colours needed')+' ');
+  for(const [hex,count] of colours.sort()){
+   const chip=node('code','#'+hex+' × '+count+' ');
+   chip.style.borderBottom='3px solid #'+hex;
+   list.append(chip);
+  }
+  const button=node('button','Restore matching pixels');button.type='button';
+  button.disabled=c.Repairable===0||!!(t.Actor||t.ReservedFor||t.SupplyFor||t.Locked);
+  button.onclick=async()=>{
+   try{
+    const fixed=await hostWorld('fragment-restore',payload);
+    previewTiles($('artwork-preview'),[fixed],1,Math.min(160,8*Math.floor((window.innerWidth-80)/8)));
+    await showFragmentCondition(detail,fixed);
+    if(currentHouse)await updateHouse();else await workspace();
+   }catch(e){detail.append(node('p',e.message));}
+  };
+  detail.append(list,node('p',tr('Matching pixels available')+' '+c.Repairable),button);
+ }catch(e){detail.append(node('p',e.message));}
+}

@@ -70,6 +70,11 @@ type HelperChoice struct {
 	Unavailable string
 }
 type WorldView struct {
+	Pressure    CollectionPressure
+	Cycle       CycleStats
+	Games       []FetchGame
+	ColourStock map[string]int
+
 	Helpers         map[string][]HelperChoice
 	Maintenance     map[string]MaintenanceStatus
 	Construction    map[string]ConstructionStatus
@@ -275,6 +280,12 @@ func (h *Host) worldView(fid string) WorldView {
 	h.DB.view(func(d *Durable) {
 		view = WorldView{PixelCollection: pixelCollection(d), Sources: map[string]int{}, Clutter: clutter(d), Cleanup: cleanupSelection(d, Command{Name: "all"}), Habitat: habitatSettings(d), Settings: worldSettings(d), Recipes: map[string]Recipe{}, Positions: copyState(d.Positions), Helpers: map[string][]HelperChoice{}, Maintenance: map[string]MaintenanceStatus{}}
 		view.Gifts = listGifts(d)
+		view.Pressure, view.Cycle = collectionPressure(d), d.Cycle
+		view.ColourStock = copyState(d.FragmentColours)
+		for _, g := range d.Fetch {
+			view.Games = append(view.Games, g)
+		}
+		sort.Slice(view.Games, func(i, j int) bool { return view.Games[i].ID < view.Games[j].ID })
 		view.Accounting = objectAccounting(d)
 		view.Construction = map[string]ConstructionStatus{}
 		for k, p := range d.ImagePatches {
@@ -375,6 +386,15 @@ func (h *Host) world(c Command) (any, error) {
 	if c.Value == "house" {
 		return h.houseView(c.Other)
 	}
+	if c.Value == "fragment-condition" {
+		var condition FragmentCondition
+		var err error
+		h.DB.view(func(d *Durable) {
+			item, _, _ := fragmentTarget(d, c.ID, c.Target)
+			condition, err = fragmentCondition(d, item)
+		})
+		return condition, err
+	}
 	if c.Value == "cleanup-preview" {
 		var v CleanupPreview
 		h.DB.view(func(d *Durable) { v = cleanupSelection(d, c) })
@@ -398,6 +418,25 @@ func (h *Host) world(c Command) (any, error) {
 	e := h.DB.update(func(d *Durable) error {
 		worldInit(d)
 		switch c.Value {
+		case "fragment-restore":
+			item, f, index := fragmentTarget(d, c.ID, c.Target)
+			t, err := restoreFragment(d, item, c.ID)
+			if err != nil {
+				return err
+			}
+			if index < 0 {
+				d.Objects[t.ID] = t
+			} else {
+				items := inventory(f)
+				items[index] = t
+				setInventory(&f, items)
+				if !stateFits(d.Config, f) {
+					return errors.New("restoration exceeds the familiar's state quota")
+				}
+				d.Residents[f.ID] = f
+			}
+			result = t
+			return nil
 		case "community-settings":
 			return configureCommunity(d, c.Text)
 		case "community-donate":
@@ -460,6 +499,8 @@ func (h *Host) world(c Command) (any, error) {
 			v, e := permitPixel(d, c)
 			result = v
 			return e
+		case "fetch-join", "fetch-leave":
+			return modifyFetch(d, c)
 		case "fetch":
 			v, e := startFetch(d, c, h.ID)
 			result = v
@@ -894,6 +935,10 @@ func interruptWork(d *Durable, fid string) {
 	if t, ok := d.Objects[w.Object]; ok && t.Actor == fid {
 		if t.State == "carried" {
 			t.X, t.Y = w.X, w.Y
+		}
+		if t.Flight != nil {
+			t.X, t.Y = t.Flight.Position(float64(now()))
+			t.Flight = nil
 		}
 		t.Actor, t.State = "", "available"
 		if w.ReturnHouse == "" && w.ReturnState == "stored" {

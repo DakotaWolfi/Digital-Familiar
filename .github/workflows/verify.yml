@@ -90,6 +90,15 @@ jobs:
           git archive 2e9423690af42e47cd0fcdf2c4a658f27cfe2fec | tar -x -C "$previous"
           (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0413-fixture.exe ./cmd/familiar)
           python scripts/inventory-upgrade-smoke.py ./familiar-v0413-fixture.exe ./familiar-demo.exe 0.4.13
+      - name: Upgrade the v0.4.14 household
+        shell: bash
+        run: |
+          previous=$(mktemp -d ./familiar-v0414-source.XXXXXX)
+          trap 'rm -rf "$previous" familiar-v0414-fixture.exe' EXIT
+          git fetch --depth 1 origin f0df3d2a00bcf004106de285e23eb1ea8d64900d
+          git archive f0df3d2a00bcf004106de285e23eb1ea8d64900d | tar -x -C "$previous"
+          (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0414-fixture.exe ./cmd/familiar)
+          python scripts/upgrade-smoke.py ./familiar-v0414-fixture.exe ./familiar-demo.exe same
       - if: runner.os == 'Linux'
         run: python scripts/application-restart-smoke.py ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe
@@ -136,6 +145,21 @@ jobs:
             python scripts/architects-dashboard.py --binary ./familiar-demo.exe
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe
           fi
+      - if: runner.os == 'Linux'
+        name: Verify Firefox owner controls and exact-colour repair
+        run: |
+          python -m playwright install --with-deps firefox
+          python scripts/living-cycle-smoke.py --binary ./familiar-demo.exe --firefox --screenshots verification
+      - if: runner.os == 'Linux'
+        name: Measure accelerated household sustainability
+        run: |
+          mkdir -p verification
+          go test -v -count=1 -run '^TestLivingCycleSustainability$' ./internal/familiar | tee verification/simulation.txt
+      - if: runner.os == 'Linux' && !cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Living-Cycle-verification
+          path: verification/
       - if: runner.os == 'Linux'
         name: Verify novelty priority against the FMI Printstation with a mock sender
         run: |

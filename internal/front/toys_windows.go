@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"math"
 	"reflect"
+	"time"
 	"unicode/utf8"
 )
 
@@ -57,6 +58,7 @@ func (d *desk) syncToys() {
 			continue
 		}
 		d.toys[win] = t
+		d.layer = desktopLayer{}
 		if (t.Kind == "pixel" || t.Kind == "painting") && fragmentImage(t) != nil {
 			api(user, "SetLayeredWindowAttributes", win, 0, 255, 2)
 		} else {
@@ -79,36 +81,31 @@ func (d *desk) placeToy(win uintptr, t familiar.Toy) {
 	if size < 1 {
 		return
 	}
-	p := a.point(t.X, t.Y, float64(size))
+	x, y := t.X, t.Y
+	if t.Flight != nil {
+		x, y = t.Flight.Position(float64(time.Now().UnixMilli()) / 1000)
+	}
+	p := a.point(x, y, float64(size))
 	if d.drag.win == win && d.drag.gesture.dragging {
 		p = a.clamp(d.drag.pos, float64(size))
 	}
-	z := ^uintptr(1)
-	flags := uintptr(0x08080080)
-	if d.settings.Top {
-		z = ^uintptr(0)
-		flags |= 8
-	}
+	previous := api(user, "GetWindowLongPtrW", win, ^uintptr(19))
+	flags := uintptr(0x08080080) | previous&exTopmost
 	if d.settings.ClickThrough {
 		flags |= 0x20
 	}
-	previous := api(user, "GetWindowLongPtrW", win, ^uintptr(19))
 	if previous != flags {
 		api(user, "SetWindowLongPtrW", win, ^uintptr(19), flags)
 	}
 	if api(user, "GetWindowLongPtrW", win, ^uintptr(7)) != d.penOwner() {
 		api(user, "SetWindowLongPtrW", win, ^uintptr(7), d.penOwner())
 	}
-	moveFlags := uintptr(0x50)
-	if previous&8 == flags&8 {
-		moveFlags |= 4
-	}
 	extra := 0
 	if t.Building != nil && t.Progress == 100 {
 		wanted := min(3*size, utf8.RuneCountInString(d.toyDisplayName(t))*max(6, size/11)+12)
 		extra = max(0, min((wanted-size)/2, int(p.X-a.Left), int(a.Right-p.X)-size))
 	}
-	api(user, "SetWindowPos", win, z, uintptr(int(p.X)-extra), uintptr(int(p.Y)), uintptr(size+2*extra), uintptr(size), moveFlags)
+	api(user, "SetWindowPos", win, 0, uintptr(int(p.X)-extra), uintptr(int(p.Y)), uintptr(size+2*extra), uintptr(size), 0x54)
 	if old := d.toys[win]; !reflect.DeepEqual(old, t) {
 		setText(win, t.Name)
 		api(user, "InvalidateRect", win, 0, 0)

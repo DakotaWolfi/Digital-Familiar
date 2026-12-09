@@ -74,7 +74,7 @@ func eventPair(d *Durable, a, b, kind, specific string) error {
 			coordinate(&f, &g, kind)
 		}
 	}
-	if !stateFits(d.Config, f) || !stateFits(d.Config, g) {
+	if !fitRoutine(d.Config, d.Residents[a], &f) || !fitRoutine(d.Config, d.Residents[b], &g) {
 		return errors.New("interaction exceeds state quota")
 	}
 	d.Residents[a], d.Residents[b] = f, g
@@ -90,6 +90,7 @@ func (h *Host) tick() {
 		if worldSettings(d).Paused {
 			return
 		}
+		due = len(d.Objects) > 0 && now()-d.LastItemCycle >= cycleHour
 		for _, f := range d.Residents {
 			if f.Schedule.Next <= now() && !h.residentHeld(f.ID) {
 				due = true
@@ -124,6 +125,7 @@ func (h *Host) tick() {
 func (h *Host) advanceResidents(d *Durable, hw Hardware) []Familiar {
 	var observations []Familiar
 	perf := resources(d.Config, hw)
+	advanceItemCycle(d)
 	pruneMosaics(d)
 	prunePaintings(d)
 	replenishProjects(d, h.ID)
@@ -150,15 +152,8 @@ func (h *Host) advanceResidents(d *Durable, hw Hardware) []Familiar {
 				observations = append(observations, copyState(f))
 			}
 			f.setLife(l)
-			if stateFits(d.Config, f) {
+			if fitRoutine(d.Config, d.Residents[k], &f) {
 				d.Residents[k] = f
-			} else {
-				// A resident's quota also caps new construction memories.
-				original := d.Residents[k]
-				f.Memories = original.Memories
-				if stateFits(d.Config, f) {
-					d.Residents[k] = f
-				}
 			}
 			continue
 		}
@@ -179,7 +174,7 @@ func (h *Host) advanceResidents(d *Durable, hw Hardware) []Familiar {
 			l.Until = f.Schedule.Next
 		}
 		f.setLife(l)
-		if !stateFits(d.Config, f) {
+		if !fitRoutine(d.Config, d.Residents[k], &f) {
 			continue
 		}
 		d.Residents[k] = f

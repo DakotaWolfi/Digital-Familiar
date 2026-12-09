@@ -41,11 +41,10 @@ func householdReserve(d *Durable) map[string]materialReserve {
 func discoveryKind(d *Durable, kind string, seed uint32) string {
 	reserves := householdReserve(d)
 	if _, ok := reserves[kind]; !ok {
-		n := 0
-		for _, t := range d.Objects {
-			if t.Kind == kind {
-				n++
-			}
+		n := householdKind(d, kind)
+		pressure := collectionPressure(d)
+		if (pressure.Overall >= 90 || pressure.Overall >= 50 && n > 0) && !requiredCycleMaterial(d, kind) {
+			return ""
 		}
 		// Leave room for essentials when nonessential loose finds approach the limit.
 		loose, _ := looseUsage(d, "")
