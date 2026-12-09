@@ -99,7 +99,9 @@ func TestNativeDesktop(t *testing.T) {
 	})
 	send(main, 0x111, 203, 0)
 	wait("always-on-top restores the topmost style", func() bool {
-		return api(user, "GetWindowLongPtrW", pet, ^uintptr(19))&exTopmost != 0
+		return find("Familiar.Pet", "Aster desktop check") == pet &&
+			api(user, "GetWindowLongPtrW", pet, ^uintptr(19))&exTopmost != 0 &&
+			api(user, "IsWindowVisible", pet) != 0
 	})
 	// External hiding and native window destruction should reconcile against
 	// the local scene without a backend restart or an owner setting change.

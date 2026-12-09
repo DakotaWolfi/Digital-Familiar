@@ -397,6 +397,9 @@ func (d *desk) action(id int) {
 		d.settings.ClickThrough = !d.settings.ClickThrough
 	case 203:
 		d.settings.Top = !d.settings.Top
+		d.save()
+		d.updateDesktopLayer(true)
+		return
 	case 204:
 		d.settings.Quiet = !d.settings.Quiet
 	case 205:
