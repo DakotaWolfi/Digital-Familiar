@@ -4,7 +4,7 @@ import "sort"
 
 type CycleStats struct {
 	Discoveries, RecycledToys, RecycledFragments, RestoredPixels, RepairedToys, FinishedGames int64
-	MaterialsUsed, HouseRepairs, PixelFinds                                                   int64
+	MaterialsUsed, HouseRepairs, PixelFinds, CaughtThrows, MissedThrows                       int64
 }
 
 type CollectionPressure struct {
@@ -174,23 +174,18 @@ func planItemLifecycle(d *Durable, f *Familiar, l *Life) bool {
 			householdKind(d, t.Kind) <= max(2, min(len(d.Residents), 4)) || pressure.Overall < 50 && t.normal("").Durability > 50 {
 			continue
 		}
-		// Change the same physical slot into salvage. If the destination category
-		// is full, wait rather than dropping or deleting an additional possession.
-		kind := "wood"
-		if t.Kind == "ball" {
-			kind = "cloth"
-		}
-		if t.Kind == "radio" || t.Kind == "robot" {
-			kind = "metal"
-		}
+		// In-place salvage must fit the destination's material category.
+		kind := salvageKind(t)
 		if t.House != "" && !canStoreReplacing(d, t, kind) || t.House == "" && t.State == "stored" ||
 			t.State == "available" && !looseRoom(d, kind, id) {
 			continue
 		}
-		d.Objects[id] = Toy{ID: id, Kind: kind, Owner: t.Owner, Host: t.Host, House: t.House, State: t.State, Display: t.Display,
-			X: t.X, Y: t.Y, Created: now(), Touched: now(), ResourceOrigin: "recycled " + t.Kind, Shared: t.Shared}.normal(t.Host)
+		d.Objects[id] = salvageToy(t, kind)
 		d.Cycle.RecycledToys++
 		return cycleActivity(f, l, "organising", "recycle a spare toy")
+	}
+	if recycle && pressure.Personal >= 75 {
+		return recyclePortableSpare(d, f, l)
 	}
 	return false
 }
@@ -222,6 +217,43 @@ func suppliesFragmentRepair(t Toy, needs map[string]bool) bool {
 		if !missingPixel(mask, i) && needs[t.Pixels[i*6:i*6+6]] {
 			return true
 		}
+	}
+	return false
+}
+
+func salvageKind(t Toy) string {
+	switch t.Kind {
+	case "ball":
+		return "cloth"
+	case "radio", "robot":
+		return "metal"
+	default:
+		return "wood"
+	}
+}
+
+func salvageToy(t Toy, kind string) Toy {
+	return Toy{ID: t.ID, Kind: kind, Owner: t.Owner, Host: t.Host, House: t.House, State: t.State, Display: t.Display,
+		X: t.X, Y: t.Y, Created: now(), Touched: now(), ResourceOrigin: "recycled " + t.Kind, Shared: t.Shared}.normal(t.Host)
+}
+
+func recyclePortableSpare(d *Durable, f *Familiar, l *Life) bool {
+	items := inventory(*f)
+	for i, t := range items {
+		if t.Owner != f.ID || !inactivePossession(d, t) || t.Gift || t.Pinned || t.Favourite || l.Toy == t.ID ||
+			t.Created == 0 || now()-max(lastTouched(t), max(t.LastUsed, t.LastMaintained)) < 2*cycleDay || artworkAttachment(*f, t.ID) {
+			continue
+		}
+		if isPlayToy(t) && householdKind(d, t.Kind) > max(2, min(len(d.Residents), 4)) {
+			items[i] = salvageToy(t, salvageKind(t))
+			d.Cycle.RecycledToys++
+		} else if t.Kind == "pixel" && recyclingEligibility(d, t, f.ID).Reason == "" && creditArtworkPigment(d, t) == nil {
+			items = append(items[:i], items[i+1:]...)
+		} else {
+			continue
+		}
+		setInventory(f, items)
+		return cycleActivity(f, l, "organising", "recycle a spare possession")
 	}
 	return false
 }

@@ -2,6 +2,7 @@
 """Exercise the local-owner POST, state quota and exact pixel repair in a real browser."""
 import argparse
 import json
+import re
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -81,6 +82,22 @@ def main():
         expect(page.locator("#fragment-condition")).to_contain_text("62/64")
         expect(restore).to_be_disabled()
         assert host.api("world", Value="inspect", Other=tile)["Pixels"] == "456789" * 64
+        page.locator("#artwork-close").click()
+        page.goto(base + "/?house=" + home)
+        exterior = page.locator("#house-exterior")
+        expect(exterior).to_have_attribute("src", re.compile(r"wear=[1-9]"))
+        source = exterior.get_attribute("src")
+        renders_differ = page.evaluate("""async ([wear, fresh]) => {
+          const buffers = await Promise.all([wear, fresh].map(async url => {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Building render failed');
+            return Array.from(new Uint8Array(await response.arrayBuffer())).join(',');
+          }));
+          return buffers[0] !== buffers[1];
+        }""", [source, re.sub(r"wear=\d+", "wear=0", source)])
+        assert renders_differ
+        if args.screenshots:
+            exterior.screenshot(path=args.screenshots / "worn-house.png")
         assert not errors, errors
         print("Owner POST, quota setting and exact RGB partial repair passed")
 

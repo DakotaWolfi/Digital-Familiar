@@ -41,6 +41,14 @@ func fragmentPigment(t Toy) (Pigment, error) {
 }
 
 func addPigment(d *Durable, t Toy) error {
+	if err := creditArtworkPigment(d, t); err != nil {
+		return err
+	}
+	delete(d.Objects, t.ID)
+	return nil
+}
+
+func creditArtworkPigment(d *Durable, t Toy) error {
 	credit, err := fragmentPigment(t)
 	if t.Kind == "painting" {
 		credit, err = paintingInvestment(t)
@@ -59,7 +67,6 @@ func addPigment(d *Durable, t Toy) error {
 		recoverExactColours(d, t)
 		d.Cycle.RecycledFragments++
 	}
-	delete(d.Objects, t.ID)
 	return nil
 }
 

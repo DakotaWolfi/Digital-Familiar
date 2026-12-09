@@ -178,6 +178,9 @@ func (h *Host) advanceResidents(d *Durable, hw Hardware) []Familiar {
 			continue
 		}
 		d.Residents[k] = f
+		if t := d.Objects[l.Toy]; f.Schedule.Activity == "playing" && t.State == "available" && isPlayToy(t) {
+			d.Objects[t.ID] = toyUsed(t)
+		}
 		if len(ids) > 1 && worldSettings(d).Autonomous && f.Schedule.Activity == "socialising" {
 			mate := preferredFriend(d, f, func(g Familiar) bool { return d.Work[g.ID].Kind == "" && availableForPair(g, "sit") })
 			if mate.ID != "" {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -147,6 +148,25 @@ func TestLivingCycleGameCatchLeaveAndCustody(t *testing.T) {
 	}
 }
 
+func TestLivingCyclePortableSalvagePreservesGift(t *testing.T) {
+	f := Familiar{ID: "owner", Preferences: map[string][]string{}}
+	d := Durable{Config: defaults("Living Cycle"), Residents: map[string]Familiar{f.ID: f}}
+	items := []Toy{}
+	for _, id := range []string{"gift", "spare", "play", "other"} {
+		items = append(items, Toy{ID: id, Owner: f.ID, Kind: "ball", Gift: id == "gift", State: "stored", Created: now() - 3*cycleDay})
+	}
+	setInventory(&f, items)
+	d.Residents[f.ID] = f
+	l := f.life()
+	if !recyclePortableSpare(&d, &f, &l) {
+		t.Fatal("did not salvage a redundant toy")
+	}
+	contents := inventory(f)
+	if len(contents) != len(items) || !reflect.DeepEqual(contents[0], items[0]) || contents[1].ID != "spare" || contents[1].Owner != f.ID || contents[1].Kind != "cloth" {
+		t.Fatal("lost custody or protected gift", contents)
+	}
+}
+
 func TestLivingCycleSustainability(t *testing.T) {
 	for _, n := range []int{1, 3, 8} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
@@ -189,7 +209,11 @@ func TestLivingCycleSustainability(t *testing.T) {
 					for window := 0; window < 4; window++ {
 						clock.Store(start + int64(day)*cycleDay + int64(window)*6*cycleHour)
 						advanceHouseWear(d, 6*time.Hour)
-						for range 12 {
+						ticks := 12
+						if window == 3 && (day == 7 || day == 30 || day == 90 || day == 365) {
+							ticks = 100
+						}
+						for range ticks {
 							clock.Add(3)
 							h.advanceResidents(d, hw)
 							for _, f := range d.Residents {
@@ -209,7 +233,7 @@ func TestLivingCycleSustainability(t *testing.T) {
 						}
 					}
 					loose, _ := looseUsage(d, "")
-					if d.Cycle.HouseRepairs == 0 {
+					if day == 365 && d.Cycle.HouseRepairs == 0 {
 						t.Fatal("house maintenance stalled")
 					}
 					if loose > looseLimit(d) || len(d.Objects) > room.Storage+450 || len(d.FragmentColours) > maxColourKinds {

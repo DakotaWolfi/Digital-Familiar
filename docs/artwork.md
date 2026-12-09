@@ -8,7 +8,7 @@ The runtime only receives candidate 8×8 RGB patches and retains the chosen frag
 
 ## Paintings and mosaics
 
-Familiars can reconsider personal artwork after at least six hours, guided by their taste, available pigments, storage pressure, and memories. After a decision changes an artwork or fragment, that familiar waits at least six hours before changing another. A mosaic is disassembled into its original pieces. Pigment recycling permanently consumes an eligible fragment or painting. Gifts, pinned items, favourites, reservations, and other protected possessions are kept. Familiar-led reconsideration leaves work with other participating artists intact.
+Fragments age in place and keep their original RGB values and identity. The fragment inspector shows integrity, the exact missing colours and how many pixels can be repaired from household stock. Owners can disassemble a mosaic back into its original pieces or explicitly recycle eligible work. Autonomous recycling uses old spare fragments and preserves completed artwork, gifts, favourites, pins and active reservations.
 
 A familiar can paint at home or in an enabled community gallery. A painting uses one cloth and can be 16×16, 32×32, 48×32, or 64×48. The gallery shows progress and can cancel the project to return its material reservations. Painting proceeds during available simulation turns and resumes from its saved passes. The pigment ledger uses exact eighths of each old RGB channel unit. Recycling returns the recorded investment. Paintings from v0.4.13 recover their onefold investment under the original accounting.
 

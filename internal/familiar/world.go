@@ -521,11 +521,17 @@ func (h *Host) world(c Command) (any, error) {
 				return errors.New("invalid world limits; 0–1 carried objects and up to 48 stored possessions")
 			}
 			d.WorldSettings = &cfg
+			if cfg.Paused {
+				cancelFetch(d, "")
+			}
 			return nil
 		case "pause-world", "resume-world":
 			cfg := worldSettings(d)
 			cfg.Paused = c.Value == "pause-world"
 			d.WorldSettings = &cfg
+			if cfg.Paused {
+				cancelFetch(d, "")
+			}
 			return nil
 		case "recipe":
 			if _, ok := recipes[c.Name]; !ok {

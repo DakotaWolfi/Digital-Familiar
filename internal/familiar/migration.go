@@ -396,6 +396,8 @@ func (h *Host) moveExpedition(ctx context.Context, fid, to, reason string, trip 
 		recordHomeTrust(d, f)
 		h.desktopHolds.Delete(fid)
 		cancelDialogue(d, fid)
+		cancelFetch(d, fid)
+		f = d.Residents[fid]
 		leaveHouse(d, fid)
 		delete(d.HouseExits, fid)
 		interruptWork(d, fid)

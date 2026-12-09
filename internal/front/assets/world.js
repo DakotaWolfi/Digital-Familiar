@@ -163,6 +163,8 @@ function updateWorldObjectActions(){
  const project=worldData?.Projects?.find(t=>t.ID===id);
  const object=worldData?.Objects?.find(t=>t.ID===id);
  $('world-fragment-inspect').hidden=object?.Kind!=='pixel';
+ if(object&&object.Durability!==undefined)$('object-condition').textContent=tr('Condition')+' '+object.Durability+'%'+(object.LastMaintained?' · '+tr('Last maintenance')+' '+new Date(object.LastMaintained*1000).toLocaleDateString():'');
+ else $('object-condition').textContent='';
  const item=project||object;
  $('world-open-house').disabled=!(project&&houseProject(project));
  $('object-actions').hidden=!item;
@@ -356,7 +358,8 @@ function renderWorldMap(){
  c.fillStyle=dark?'#20332a':'#dce9d8';c.fillRect(0,0,w,h);c.strokeStyle=dark?'#607a67':'#adc3ab';c.strokeRect(13,13,w-26,h-26);
  for(const t of worldPoints()){
   const p=mapDrag?.id===t.ID?mapDrag:t;
-  const x=30+p.X/1000*(w-60),y=26+p.Y/1000*(h-52);
+  const [px,py]=worldPosition(p);
+  const x=30+px/1000*(w-60),y=26+py/1000*(h-52);
   if(t.ID===$('worlditems').value){
    c.strokeStyle='#4b6a5a';c.beginPath();c.ellipse(x,y+3,t.Structure?27:14,t.Structure?24:13,0,0,Math.PI*2);c.stroke();
   }

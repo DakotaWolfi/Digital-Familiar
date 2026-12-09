@@ -51,38 +51,43 @@ func startFetch(d *Durable, c Command, host string) (FetchGame, error) {
 			return game, errors.New("a participant is busy or needs rest")
 		}
 	}
+	game = FetchGame{ID: id(), Ball: ball.ID, Mode: mode, Residents: residents, Ends: now() + 130}
+	if e := launchFetch(d, game, ball); e != nil {
+		return FetchGame{}, e
+	}
 	for _, fid := range residents {
 		leaveHouse(d, fid)
 	}
-	game = FetchGame{ID: id(), Ball: ball.ID, Mode: mode, Residents: residents, Ends: now() + 130}
 	if d.Fetch == nil {
 		d.Fetch = map[string]FetchGame{}
 	}
 	d.Fetch[game.ID] = game
-	if e := launchFetch(d, game, ball); e != nil {
-		return FetchGame{}, e
-	}
 	return game, nil
 }
 func launchFetch(d *Durable, g FetchGame, t Toy) error {
+	players := make([]Familiar, 0, len(g.Residents))
+	runner := g.Residents[g.Turn]
 	for _, fid := range g.Residents {
 		f := d.Residents[fid]
 		l := f.life()
 		chooseActivity(&f, &l, "looking around", "watch "+t.Name, "We agreed to play together.", 5)
 		l.Session, l.Toy = g.ID, t.ID
-		if fid == g.Residents[g.Turn] {
-			start := d.Positions[fid]
-			t.State, t.Actor = "reserved", fid
-			d.Objects[t.ID] = t
-			d.Work[fid] = Work{Object: t.ID, Kind: "fetch", Project: g.ID, Phase: "approach", X: start[0], Y: start[1], ToX: t.X, ToY: t.Y}
+		if fid == runner {
 			f.Schedule.Activity, l.Goal = "collecting", "approach "+t.Name
 		}
 		f.setLife(l)
 		if !fitRoutine(d.Config, d.Residents[fid], &f) {
 			return errors.New("fetch state exceeds resident quota")
 		}
-		d.Residents[fid] = f
+		players = append(players, f)
 	}
+	for _, f := range players {
+		d.Residents[f.ID] = f
+	}
+	at, _ := residentLocation(d, runner)
+	t.State, t.Actor = "reserved", runner
+	d.Objects[t.ID] = t
+	d.Work[runner] = Work{Object: t.ID, Kind: "fetch", Project: g.ID, Phase: "approach", X: at[0], Y: at[1], ToX: t.X, ToY: t.Y}
 	return nil
 }
 func stopFetch(d *Durable, g FetchGame, finished bool) {
@@ -104,6 +109,9 @@ func stopFetch(d *Durable, g FetchGame, finished bool) {
 		}
 		chooseActivity(&f, &l, "resting", "take a break from play", "We finished playing together.", 20)
 		if finished {
+			if f.Relationships == nil {
+				f.Relationships = map[string]int{}
+			}
 			for _, other := range g.Residents {
 				if other != fid {
 					f.Relationships[other] = min(100, f.Relationships[other]+1)
@@ -122,6 +130,14 @@ func stopFetch(d *Durable, g FetchGame, finished bool) {
 		}
 	}
 }
+func cancelFetch(d *Durable, fid string) {
+	for _, g := range d.Fetch {
+		if fid == "" || contains(g.Residents, fid) {
+			stopFetch(d, g, false)
+		}
+	}
+}
+
 func fetchTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	g, ok := d.Fetch[l.Session]
 	if !ok {
@@ -186,7 +202,11 @@ func fetchTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		goal, _ := residentLocation(d, g.Residents[g.Receiver])
 		roll := g.Round%3 == 2 || g.Mode == "chase"
 		if g.Round%3 == 1 || g.Mode == "chase" {
-			goal[0] = min(925, max(75, goal[0]+185))
+			if goal[0] < 500 {
+				goal[0] += 300
+			} else {
+				goal[0] -= 300
+			}
 			goal[1] = min(930, max(525, goal[1]-85))
 		}
 		w.Phase = "flight"
@@ -207,7 +227,10 @@ func fetchTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		ball.X, ball.Y = ball.Flight.To[0], ball.Flight.To[1]
 		at, _ := residentLocation(d, g.Residents[g.Receiver])
 		if nearby(at, ball.Flight.To, 38) {
+			d.Cycle.CaughtThrows++
 			f.Schedule.Activity, l.Goal = "playing", "cheer for the catch"
+		} else {
+			d.Cycle.MissedThrows++
 		}
 		ball.Flight = nil
 	}

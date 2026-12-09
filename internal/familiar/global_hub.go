@@ -587,6 +587,7 @@ func (h *Host) departHub(ctx context.Context, link hubLink, c Command) (HubTrip,
 		initHubState(d).Out[tx] = j
 		h.desktopHolds.Delete(f.ID)
 		cancelDialogue(d, f.ID)
+		cancelFetch(d, f.ID)
 		leaveHouse(d, f.ID)
 		delete(d.HouseExits, f.ID)
 		interruptWork(d, f.ID)

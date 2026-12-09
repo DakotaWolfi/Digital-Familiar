@@ -3,6 +3,7 @@ package familiar
 import (
 	"encoding/hex"
 	"errors"
+	"maps"
 	"sort"
 )
 
@@ -216,6 +217,7 @@ func advanceItemCycle(d *Durable) {
 			}
 		}
 		if changed {
+			f.Preferences = maps.Clone(f.Preferences)
 			setInventory(&f, items)
 			if stateFits(d.Config, f) {
 				d.Residents[id] = f

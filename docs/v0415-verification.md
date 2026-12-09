@@ -14,7 +14,7 @@ Issue [#25](https://github.com/DakotaWolfi/Digital-Familiar/issues/25) builds on
 
 ## Automated checks
 
-The accelerated test samples four windows per simulated day. Each window runs twelve three-second scheduler ticks and advances the authoritative house wear clock by six hours. Runs sample one, three and eight residents, a damaged home, an overfull warehouse, redundant toys and protected artwork. Reported heap usage and wall time describe the test harness. They measure neither production idle memory nor desktop frame rate. Ownership, continued house repair, and bounded loose and stored object counts are checked in code. The RGB and interrupted-game tests separately cover depleted matching colours and reloading an in-flight ball.
+The accelerated test samples four windows per simulated day. Each window advances the authoritative house wear clock by six hours and usually runs twelve three-second scheduler ticks. The final window at each checkpoint runs 100 ticks to sample complete shared games. Runs sample one, three and eight residents, a damaged home, an overfull warehouse, redundant toys and protected artwork. Reported heap usage and wall time describe the test harness. Production idle memory and desktop frame rate require hardware measurements. Ownership, continued house repair, and bounded loose and stored object counts are checked in code. The RGB and interrupted-game tests separately cover depleted matching colours and reloading an in-flight ball.
 
 ```sh
 go test -v -run '^TestLivingCycle' ./internal/familiar
