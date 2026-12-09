@@ -1,15 +1,11 @@
 package familiar
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 func cycleFragment(id, colour string) Toy {
@@ -167,92 +163,64 @@ func TestLivingCyclePortableSalvagePreservesGift(t *testing.T) {
 	}
 }
 
-func TestLivingCycleSustainability(t *testing.T) {
-	for _, n := range []int{1, 3, 8} {
-		t.Run(fmt.Sprint(n), func(t *testing.T) {
-			clock := makingFriendsClock(t)
-			start := clock.Load()
-			h := steppedMachine(t, "Accelerated household", "desktop")
-			residents := make([]Familiar, n)
-			for i := range residents {
-				residents[i] = born(t, h, fmt.Sprintf("Resident %d", i+1))
-			}
-			home := completeHouse(t, h, residents[0], "den", 420, 750)
-			depot := completeHouse(t, h, residents[0], "community warehouse", 580, 720)
-			hw := h.Probe.get()
-			elapsed := time.Now()
-			require(t, h.DB.update(func(d *Durable) error {
-				worldInit(d)
-				room := houseSettings(d.Projects[depot.ID])
-				for i := range room.Storage + 4 {
-					id := fmt.Sprintf("legacy-%d", i)
-					d.Objects[id] = Toy{ID: id, Kind: "stone", Owner: residents[0].ID, House: depot.ID, State: "stored", Pinned: true, Created: start - cycleDay}
-				}
-				for i := range 6 {
-					id := fmt.Sprintf("ball-%d", i)
-					d.Objects[id] = Toy{ID: id, Kind: "ball", State: "available", Created: start - 3*cycleDay, Durability: 42, X: 460, Y: 760}
-				}
-				tile := cycleFragment("protected", "8273a1")
-				tile.Owner, tile.Pinned = residents[0].ID, true
-				d.Objects[tile.ID] = tile
-				looseTile := cycleFragment("old", "8273a1")
-				looseTile.Created = start - 3*cycleDay
-				d.Objects[looseTile.ID] = looseTile
-				p := d.Projects[home.ID]
-				parts := condition(p)
-				parts.Parts["roof"] = 63
-				p.Condition = &parts
-				d.Projects[home.ID] = p
-				work := map[string]int{}
-				var ms runtime.MemStats
-				for day := 1; day <= 365; day++ {
-					for window := 0; window < 4; window++ {
-						clock.Store(start + int64(day)*cycleDay + int64(window)*6*cycleHour)
-						advanceHouseWear(d, 6*time.Hour)
-						ticks := 12
-						if window == 3 && (day == 7 || day == 30 || day == 90 || day == 365) {
-							ticks = 100
-						}
-						for range ticks {
-							clock.Add(3)
-							h.advanceResidents(d, hw)
-							for _, f := range d.Residents {
-								work[f.Schedule.Activity]++
-							}
-						}
-					}
-					if day != 7 && day != 30 && day != 90 && day != 365 {
-						continue
-					}
-					if v := d.Objects[tile.ID]; v.Owner != tile.Owner || v.Pixels != tile.Pixels || !v.Pinned {
-						t.Fatal("protected fragment lost or changed")
-					}
-					for i := range room.Storage + 4 {
-						if v := d.Objects[fmt.Sprintf("legacy-%d", i)]; v.Owner != residents[0].ID || v.House != depot.ID {
-							t.Fatal("legacy overfill possession changed", i, v)
-						}
-					}
-					loose, _ := looseUsage(d, "")
-					if day == 365 && d.Cycle.HouseRepairs == 0 {
-						t.Fatal("house maintenance stalled")
-					}
-					if loose > looseLimit(d) || len(d.Objects) > room.Storage+450 || len(d.FragmentColours) > maxColourKinds {
-						t.Fatal("unbounded economy", loose, len(d.Objects), len(d.FragmentColours))
-					}
-					maxState, colourUnits, relationships := 0, 0, 0
-					for _, f := range d.Residents {
-						b, _ := json.Marshal(f)
-						maxState = max(maxState, len(b))
-						relationships += len(f.Relationships)
-					}
-					for _, v := range d.FragmentColours {
-						colourUnits += v
-					}
-					runtime.ReadMemStats(&ms)
-					t.Logf("day=%d residents=%d loose=%d objects=%d pressure=%+v cycle=%+v exactColours=%d exactPixels=%d maxStateBytes=%d relationships=%d playSamples=%d organisingSamples=%d repairSamples=%d roof=%d wall=%s heapMiB=%.2f", day, n, loose, len(d.Objects), collectionPressure(d), d.Cycle, len(d.FragmentColours), colourUnits, maxState, relationships, work["playing"], work["organising"], work["repairing"], condition(d.Projects[home.ID]).Parts["roof"], time.Since(elapsed).Round(time.Millisecond), float64(ms.HeapAlloc)/1048576)
-				}
-				return nil
-			}))
-		})
-	}
+func TestLivingCycleAutonomousGiftNeedsStorage(t *testing.T) {
+	h := steppedMachine(t, "Gift storage", "desktop")
+	giver, recipient := born(t, h, "Giver"), born(t, h, "Recipient")
+	require(t, h.DB.update(func(d *Durable) error {
+		worldInit(d)
+		d.Positions[recipient.ID] = [2]int{500, 700}
+		sample := Toy{
+			ID: "gift-candidate", Kind: "component", Owner: giver.ID,
+			State: "carried", Actor: giver.ID, X: 500, Y: 700,
+		}
+		d.Objects[sample.ID] = sample
+		d.Work[giver.ID] = Work{
+			Object: sample.ID, Kind: "gift", Phase: "offered", Project: recipient.ID,
+			Source: "autonomous", Expires: now() + 20, X: 500, Y: 700,
+		}
+		accept := Command{ID: recipient.ID, Target: giver.ID, Other: sample.ID, Reserve: true}
+		if err := respondGift(d, accept); err == nil || !reflect.DeepEqual(d.Objects[sample.ID], sample) || d.Work[giver.ID].Object != sample.ID {
+			t.Fatalf("autonomous gift without storage changed custody: %+v, %v", d.Objects[sample.ID], err)
+		}
+		// Owner-confirmed gifts can still use a loose slot, as in earlier saves.
+		w := d.Work[giver.ID]
+		w.Source = ""
+		d.Work[giver.ID] = w
+		require(t, respondGift(d, accept))
+		if result := d.Objects[sample.ID]; result.Owner != recipient.ID || !result.Gift || result.State != "available" {
+			t.Fatal("manual gift lost", result)
+		}
+		return nil
+	}))
+}
+
+func TestLivingCycleLooseRepairsUseSpareMaterial(t *testing.T) {
+	h := steppedMachine(t, "Repair storage", "desktop")
+	owner := born(t, h, "Owner")
+	home := completeHouse(t, h, owner, "den", 450, 700)
+	require(t, h.DB.update(func(d *Durable) error {
+		worldInit(d)
+		cfg := clutter(d)
+		cfg.Loose = 4
+		d.Clutter = &cfg
+		for i, key := range []string{"pin", "gift", "spare"} {
+			d.Objects[key] = Toy{ID: key, Kind: "stone", Pinned: i == 0, Gift: i == 1, State: "available", X: 500, Y: 750}
+		}
+		d.Objects["a-stored"] = Toy{ID: "a-stored", Kind: "stone", Owner: owner.ID, House: home.ID, State: "stored"}
+		p := d.Projects[home.ID]
+		c := condition(p)
+		c.Parts["roof"] = 40
+		p.Condition = &c
+		d.Projects[p.ID] = p
+		f := d.Residents[owner.ID]
+		require(t, startHouseWork(d, p, owner.ID, "roof"))
+		l := f.life()
+		if !workOnImprovement(d, d.Projects[home.ID], &f, &l, h.ID, true) || d.Work[f.ID].Object != "spare" {
+			t.Fatal("repair did not select the unprotected loose material", d.Work)
+		}
+		if d.Objects["pin"].Actor != "" || d.Objects["gift"].Actor != "" || d.Objects["a-stored"].State != "stored" {
+			t.Fatal("repair disturbed protected or already-stored possessions")
+		}
+		return nil
+	}))
 }

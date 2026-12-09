@@ -286,8 +286,8 @@ func workDig(d *Durable, f *Familiar, l *Life, w Work, host string) {
 				t.State = "available"
 				d.Objects[t.ID] = t
 			}
-		} else if kind != "empty" && canCreateObject(d, kind) {
-			t = Toy{ID: id(), Kind: kind, X: w.ToX, Y: w.ToY, Created: now(), Discovered: now(), FoundBy: f.Name}.normal(host)
+		} else if kind != "empty" && canCreateObject(d, kind) && (w.Source != "autonomous" || usefulDigFind(d, kind)) {
+			t = Toy{ID: id(), Kind: kind, X: w.ToX, Y: w.ToY, Created: now(), Discovered: now(), FoundBy: f.Name, ResourceOrigin: "digging"}.normal(host)
 			d.Objects[t.ID] = t
 		}
 		for fid, task := range d.Work {
@@ -328,7 +328,7 @@ func planMeal(d *Durable, f *Familiar, l *Life, host string) bool {
 	var best Toy
 	foodScore := func(k string) int { return l.FoodLikes[k]*4 + int(seedOf(f.ID+"/food/"+k, 0)%6) }
 	for _, t := range d.Objects {
-		if !food(t.Kind) || t.Pinned || t.Gift || t.Hidden || t.Locked || t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
+		if !food(t.Kind) || t.Pinned || t.Favourite || t.Gift || t.Hidden || t.Locked || t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
 			continue
 		}
 		inOccupiedHouse := t.State == "stored" && t.House == d.HouseOccupants[f.ID] && houseAccess(d.Projects[t.House], f.ID)
@@ -384,7 +384,13 @@ func autoHabits(d *Durable, f *Familiar, l *Life) bool {
 	if int(r%100) >= chance {
 		return false
 	}
-	return beginDig(d, f, l, 150+int(r/100%700), 570+int(r/70000%320))
+	if !beginDig(d, f, l, 150+int(r/100%700), 570+int(r/70000%320)) {
+		return false
+	}
+	w := d.Work[f.ID]
+	w.Source = "autonomous"
+	d.Work[f.ID] = w
+	return true
 }
 
 func habitatConfig(d *Durable, s string) (HabitatSettings, error) {

@@ -38,6 +38,33 @@ func householdReserve(d *Durable) map[string]materialReserve {
 	return reserves
 }
 
+func loosePressure(d *Durable) int {
+	used, _ := looseUsage(d, "")
+	return percent(used, max(1, looseLimit(d)))
+}
+
+// Automatic digs still roll from their existing loot table. Only material the
+// household can use becomes a find. Explicit digs and stash recovery are separate.
+func usefulDigFind(d *Durable, kind string) bool {
+	if requiredCycleMaterial(d, kind) {
+		return true
+	}
+	pressure := loosePressure(d)
+	if food(kind) {
+		servings := 0
+		for _, t := range d.Objects {
+			if food(t.Kind) && t.State == "available" && !t.Hidden && !t.Locked && !t.Pinned && !t.Gift && !t.Favourite {
+				servings++
+			}
+		}
+		return servings < max(1, min(3, (len(d.Residents)+2)/3)) && pressure < 90
+	}
+	if r, ok := householdReserve(d)[kind]; ok {
+		return r.Stock < r.Target && (pressure < 75 || r.Stock == 0)
+	}
+	return pressure < 75 && householdKind(d, kind) < max(1, min(2, len(d.Residents)))
+}
+
 func discoveryKind(d *Durable, kind string, seed uint32) string {
 	reserves := householdReserve(d)
 	if _, ok := reserves[kind]; !ok {
@@ -55,10 +82,11 @@ func discoveryKind(d *Durable, kind string, seed uint32) string {
 	}
 	best := ""
 	gap := 0
+	pressure := loosePressure(d)
 	for i := range reserveMaterials {
 		candidate := reserveMaterials[(i+int(seed%uint32(len(reserveMaterials))))%len(reserveMaterials)]
 		r := reserves[candidate]
-		if r.Target-r.Stock > gap && looseRoom(d, candidate, "") {
+		if (pressure < 75 || r.Stock == 0 || requiredCycleMaterial(d, candidate)) && r.Target-r.Stock > gap && looseRoom(d, candidate, "") {
 			best, gap = candidate, r.Target-r.Stock
 		}
 	}

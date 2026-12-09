@@ -43,11 +43,10 @@ func collectionPressure(d *Durable) CollectionPressure {
 	for _, f := range d.Residents {
 		personal += len(inventory(f))
 	}
-	loose, _ := looseUsage(d, "")
 	v := CollectionPressure{
 		Stored:   max(highest, percent(total, max(1, rooms)), percent(stored[""], clutter(d).Stored)),
 		Personal: percent(personal, max(1, len(d.Residents)*worldSettings(d).Storage)),
-		Loose:    percent(loose, max(1, looseLimit(d))),
+		Loose:    loosePressure(d),
 	}
 	v.Overall = max(v.Stored, v.Personal, v.Loose)
 	return v

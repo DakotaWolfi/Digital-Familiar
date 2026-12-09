@@ -434,7 +434,11 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 			items = append(items, t)
 		}
 	}
+	looseFirst := loosePressure(d) >= 75
 	sort.Slice(items, func(i, j int) bool {
+		if looseFirst && (items[i].State == "available") != (items[j].State == "available") {
+			return items[i].State == "available"
+		}
 		if (items[i].House == p.ID) != (items[j].House == p.ID) {
 			return items[i].House == p.ID
 		}

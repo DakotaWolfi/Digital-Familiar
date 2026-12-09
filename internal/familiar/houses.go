@@ -554,7 +554,7 @@ func startTidy(d *Durable, f *Familiar, l *Life, host string) bool {
 	var best Toy
 	var home Project
 	for _, t := range d.Objects {
-		if t.State != "available" || t.ReservedFor != "" || t.SupplyFor != "" || t.Actor != "" || t.Hidden || t.Locked || t.Pinned || t.Gift || t.Owner != "" && t.Owner != f.ID {
+		if t.State != "available" || t.ReservedFor != "" || t.SupplyFor != "" || t.Actor != "" || t.Hidden || t.Locked || t.Pinned || t.Favourite || t.Gift || t.Owner != "" && t.Owner != f.ID {
 			continue
 		}
 		p, ok := storageDestination(d, t, f.ID)
