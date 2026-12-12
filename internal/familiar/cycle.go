@@ -62,7 +62,14 @@ func fragmentCondition(d *Durable, t Toy) (FragmentCondition, error) {
 		}
 	}
 	for colour, n := range v.Needed {
-		v.Repairable += min(n, d.FragmentColours[colour])
+		have := d.FragmentColours[colour]
+		if t.House != "" && canUsePigments(d, t.Owner, t.House) {
+			have += d.PigmentBuildings[t.House].Colours[colour]
+		}
+		if t.Owner != "" {
+			have += pigmentReserve(d, "personal/"+t.Owner).Colours[colour]
+		}
+		v.Repairable += min(n, have)
 	}
 	v.Integrity = 100 * v.Intact / n
 	return v, nil
@@ -78,6 +85,27 @@ func restoreFragment(d *Durable, t Toy, actor string) (Toy, error) {
 		t.House != "" && !houseAccess(d.Projects[t.House], actor) {
 		return t, errors.New("choose an idle fragment you may restore")
 	}
+	for _, scope := range []string{t.House, "personal/" + actor} {
+		if scope == "" || !canUsePigments(d, actor, scope) {
+			continue
+		}
+		pool := reserveWithDrafts(d, scope)
+		if len(pool.FragmentColours) == 0 {
+			continue
+		}
+		fixed, err := restoreFragmentFrom(&pool, t)
+		if err == nil {
+			if err = setPigmentReserve(d, scope, reserveResult(&pool)); err != nil {
+				return t, err
+			}
+			d.Cycle.RestoredPixels += pool.Cycle.RestoredPixels
+			return fixed, nil
+		}
+	}
+	return restoreFragmentFrom(d, t)
+}
+
+func restoreFragmentFrom(d *Durable, t Toy) (Toy, error) {
 	rgb, mask, err := fragmentRaster(t)
 	if err != nil {
 		return t, err

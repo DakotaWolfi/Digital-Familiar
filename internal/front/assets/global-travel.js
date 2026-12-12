@@ -3,7 +3,7 @@ let hubURL='', hubSettingsDirty=false, hubReading, hubHospitalityReading=false, 
 const guestFocus=new URLSearchParams(location.search).get('guest');
 const hubPendingReads=new Map();
 let hubRateUntil=0,hubURLDirty=false,hubPersonalID='',hubPersonalTicket=0;
-const providerOperations=new Set(['global-enroll','global-sync','global-directory','global-depart','global-cancel','global-recall','global-retrieve']);
+const providerOperations=new Set(['global-enroll','global-pair-device','global-sync','global-directory','global-depart','global-cancel','global-recall','global-retrieve']);
 function hubSend(Action,fields){
  if(providerOperations.has(Action)&&Date.now()<hubRateUntil){
   const error=new Error('Travel Hub requests are rate limited.');error.code='rate-limit';error.retryAt=hubRateUntil;return Promise.reject(error);
@@ -142,6 +142,7 @@ async function refreshHub(details=true,periodic=false){
  try{await hubReading}finally{hubReading=null}
 }
 function renderHubControls(s,localStatus){
+ $('hub-device-id').value=localStatus.Host.ID;
  if(s.URL&&s.URL!==hubURL&&!hubURLDirty&&document.activeElement!==$('hub-url')){$('hub-url').value=s.URL;hubURL=s.URL;}
  if(!hubSettingsDirty){$('hub-accept').checked=s.Accepting;$('hub-auto').checked=s.Automatic;}
  const selected=$('hub-familiar').value;
@@ -214,6 +215,12 @@ wire('hub-test',async()=>{
   result.textContent=tr(report.Message);
  } catch(e) { result.textContent=tr(e.message); }
 });
+wire('hub-pair-device',async()=>{
+ const code=$('hub-device-code').value.trim();
+ try{await hubSend('global-pair-device',{Target:$('hub-url').value,Text:code});hubURLDirty=false;await refreshHub();}
+ finally{$('hub-device-code').value='';}
+});
+$('hub-device-id').onfocus=event=>event.target.select();
 wire('hub-enroll',async()=>{
  const secret=$('hub-key').value.trim();
  try{await hubSend('global-enroll',{Target:$('hub-url').value,Text:secret});hubURLDirty=false;await refreshHub()}

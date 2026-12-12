@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"image"
 	"image/color"
+	"image/draw"
 	"strconv"
 	"strings"
 
@@ -11,6 +12,15 @@ import (
 )
 
 func fragmentImage(t familiar.Toy) *image.NRGBA {
+	if len(t.PaintPNG) != 0 {
+		raster, err := t.PaintingImage()
+		if err != nil {
+			return nil
+		}
+		src := image.NewNRGBA(raster.Bounds())
+		draw.Draw(src, src.Bounds(), raster, raster.Bounds().Min, draw.Src)
+		return src
+	}
 	w, h, raw := t.PixelSize, t.PixelHeight, t.Pixels
 	if h == 0 {
 		h = w
@@ -45,6 +55,15 @@ func fragmentImage(t familiar.Toy) *image.NRGBA {
 func fragmentCells(src *image.NRGBA, box image.Rectangle, paint func(image.Rectangle, color.NRGBA)) {
 	sw, sh := src.Bounds().Dx(), src.Bounds().Dy()
 	w, h := box.Dx(), box.Dy()
+	if w < sw || h < sh {
+		for y := range h {
+			for x := range w {
+				p := image.Pt(x, y).Add(box.Min)
+				paint(image.Rectangle{Min: p, Max: p.Add(image.Pt(1, 1))}, src.NRGBAAt(x*sw/w, y*sh/h))
+			}
+		}
+		return
+	}
 	for y := 0; y < sh; y++ {
 		for x := 0; x < sw; x++ {
 			cell := image.Rect(x*w/sw, y*h/sh, (x+1)*w/sw, (y+1)*h/sh)

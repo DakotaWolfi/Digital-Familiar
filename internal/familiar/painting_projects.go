@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -18,7 +19,9 @@ type PaintingProgress struct {
 
 type PaintingDraft struct {
 	House, Canvas, Token string
+	Reserve              string `json:",omitempty"`
 	Width, Height        int
+	Coverage             int `json:",omitempty"`
 	Passes, Required     int
 	Budget               Pigment
 	PlanUntil, Next      int64
@@ -53,7 +56,9 @@ func creditPaint(d *Durable, credit Pigment) bool {
 	for i, amount := range credit {
 		reserved := int64(0)
 		for _, project := range d.PaintingDrafts {
-			reserved += project.Budget[i]
+			if project.Reserve == "" {
+				reserved += project.Budget[i]
+			}
 		}
 		if amount < 0 || balance[i] < 0 || balance[i]+reserved > pigmentCoverage*pigmentLimit-amount {
 			return false
@@ -66,10 +71,10 @@ func creditPaint(d *Durable, credit Pigment) bool {
 
 func paintingInvestment(t Toy) (Pigment, error) {
 	w, h := paintingDimensions(t)
-	if t.Kind != "painting" || t.PixelSource != "original painting" || !validCanvas(w, h) || len(t.Pixels) != 6*w*h {
+	if t.Kind != "painting" || t.PixelSource != "original painting" || !validCanvas(w, h) {
 		return Pigment{}, errors.New("choose a painting with a recorded pigment investment")
 	}
-	raw, err := hex.DecodeString(t.Pixels)
+	raw, err := paintingRGB(t)
 	if err != nil {
 		return Pigment{}, errors.New("invalid painting image")
 	}
@@ -119,15 +124,30 @@ func startPainting(d *Durable, p Project, f *Familiar, l *Life, canvas Toy) {
 			return
 		}
 	}
-	balance := paintBalance(d)
+	scope := ""
+	if canUsePigments(d, f.ID, p.ID) {
+		v := pigmentReserve(d, p.ID).Balance
+		if v[0]+v[1]+v[2] >= pigmentCoverage*8*channelUnit {
+			scope = p.ID
+		}
+	}
+	ledger := reserveWithDrafts(d, scope)
+	balance := paintBalance(&ledger)
 	if balance[0]+balance[1]+balance[2] < pigmentCoverage*8*channelUnit || d.PaintingDrafts[f.ID].Canvas != "" {
 		interruptWork(d, f.ID)
 		return
 	}
 	w, h, passes := paintingCanvas(*f, balance)
-	draft := PaintingDraft{House: p.ID, Canvas: canvas.ID, Token: id(), Width: w, Height: h, Required: passes, Next: now() + 3}
+	settings := canvasSettings(d)
+	supply := balance[0] + balance[1] + balance[2]
+	for _, side := range []int{64, 128, 256, 512, 1024} {
+		if side <= settings.MaxSquare && supply >= paintAreaCost(int64(side*side*180), settings.Coverage) {
+			w, h, passes = side, side, 6+side/128
+		}
+	}
+	draft := PaintingDraft{House: p.ID, Reserve: scope, Canvas: canvas.ID, Token: id(), Width: w, Height: h, Required: passes, Coverage: settings.Coverage, Next: now() + 3}
 	for i := range balance {
-		draft.Budget[i] = min(balance[i], int64(w*h*channelUnit))
+		draft.Budget[i] = min(balance[i], paintAreaCost(int64(w*h*channelUnit), settings.Coverage))
 		balance[i] -= draft.Budget[i]
 	}
 	if artProviderEnabled(d.Config.Model, *f) {
@@ -141,7 +161,8 @@ func startPainting(d *Durable, p Project, f *Familiar, l *Life, canvas Toy) {
 		d.PaintingDrafts = map[string]PaintingDraft{}
 	}
 	d.PaintingDrafts[f.ID] = draft
-	setPaintBalance(d, balance)
+	setPaintBalance(&ledger, balance)
+	_ = setPigmentReserve(d, scope, reserveResult(&ledger))
 	taskActivity(f, l, "thinking", "plan a gallery painting", "I have set aside cloth and colours.")
 	logHouse(d, p.ID, f.ID, "planned painting", p.Name)
 }
@@ -153,7 +174,10 @@ func endPainting(d *Durable, fid string, used Pigment) {
 		used[i] = draft.Budget[i] - used[i]
 	}
 	// The reserved balance is accounted for by creditPaint, so refunds fit.
-	creditPaint(d, used)
+	ledger := reserveWithDrafts(d, draft.Reserve)
+	if creditPaint(&ledger, used) {
+		_ = setPigmentReserve(d, draft.Reserve, reserveResult(&ledger))
+	}
 	if canvas := d.Objects[draft.Canvas]; canvas.ID != "" && canvas.ReservedFor == draft.Token {
 		canvas.ReservedFor = ""
 		d.Objects[canvas.ID] = canvas
@@ -196,20 +220,47 @@ func advancePainting(d *Durable, f *Familiar, l *Life, host string) bool {
 		endPainting(d, f.ID, Pigment{})
 		return false
 	}
-	pigment := fitPainting(raw, draft.Budget)
+	coverage := draft.Coverage
+	if !slices.Contains([]int{8, 16, 32, 64}, coverage) {
+		coverage = pigmentCoverage
+	}
+	pigment := fitPaintingCoverage(raw, draft.Budget, coverage)
 	if pigment == (Pigment{}) {
 		plan, provenance = fallbackDrawing(d, *f, *l, draft), "procedural plan"
 		raw, _ = drawPainting(plan, draft.Width, draft.Height)
-		pigment = fitPainting(raw, draft.Budget)
+		pigment = fitPaintingCoverage(raw, draft.Budget, coverage)
 	}
 	if pigment == (Pigment{}) {
 		endPainting(d, f.ID, Pigment{})
 		return false
 	}
-	t := Toy{ID: id(), Kind: "painting", Name: plan.Title, House: p.ID, State: "stored", Owner: f.ID,
-		Pixels: hex.EncodeToString(raw), PixelSize: draft.Width, PixelHeight: draft.Height, PixelSource: "original painting",
+	title := plan.Title
+	for suffix := 2; ; suffix++ {
+		found := false
+		for _, other := range d.Objects {
+			if other.Kind == "painting" && other.Owner == f.ID && strings.EqualFold(other.Name, title) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			break
+		}
+		title = fmt.Sprintf("%s · %d", bounded(plan.Title, 48), suffix)
+	}
+	t := Toy{ID: id(), Kind: "painting", Name: title, House: p.ID, State: "stored", Owner: f.ID,
+		PaintCoverage: coverage, PixelSize: draft.Width, PixelHeight: draft.Height, PixelSource: "original painting",
 		PaintInvestment: &pigment, ArtDescription: plan.Description, ResourceOrigin: provenance, CraftedBy: f.Name,
 		Created: now(), X: p.X, Y: p.Y, Display: p.Display}.normal(host)
+	if draft.Width >= 64 && draft.Width == draft.Height {
+		t.PaintPNG, err = paintingPNG(raw, draft.Width, draft.Height)
+		if err != nil {
+			endPainting(d, f.ID, Pigment{})
+			return false
+		}
+	} else {
+		t.Pixels = hex.EncodeToString(raw)
+	}
 	delete(d.Objects, draft.Canvas)
 	endPainting(d, f.ID, pigment)
 	d.Objects[t.ID] = t
@@ -237,30 +288,75 @@ func fitPainting(raw []byte, balance Pigment) Pigment {
 func fallbackDrawing(d *Durable, f Familiar, l Life, draft PaintingDraft) DrawingPlan {
 	colour := fragmentPreference(pixelCollection(d), f, l)
 	w, h := draft.Width-1, draft.Height-1
-	plan := DrawingPlan{Title: "Hills after rain", Subject: "Hills", Description: "I wanted the hills to hold the last colour of the evening.",
-		Palette: []string{"566983", "384860", colour, "ce9268"},
-		Ops: []DrawingOp{
-			{Kind: "gradient", Colour: 0, To: 1},
-			{Kind: "circle", Colour: 3, Points: []int{w / 6, h / 8, w/6 + h/5, h/8 + h/5}},
-			{Kind: "polygon", Colour: 2, Points: []int{0, h, 0, h * 3 / 4, w / 3, h / 2, w * 2 / 3, h * 3 / 4, w, h / 2, w, h}},
-		},
+	seed := int(seedOf(f.ID+"/"+draft.Token, int64(l.Habits["paint"])) % 10007)
+	de := f.mind().Language == "de"
+	plan := DrawingPlan{Palette: []string{"293346", "627b9c", colour, "edb574", "204f49", "ece1bb"}}
+	var titles, adjectives []string
+	form := seed % 6
+	if taste(f, "engineering") >= 14 && seed%4 == 0 {
+		form = 1
 	}
-	if f.mind().Language == "de" {
-		plan.Title, plan.Subject, plan.Description = "Hügel nach dem Regen", "Hügel", "Die Hügel sollten die letzte Farbe des Abends festhalten."
-	}
-	if taste(f, "engineering") >= 14 || seedOf(f.ID, int64(l.Habits["paint"]))%3 == 0 {
-		plan.Title, plan.Subject, plan.Description = "Signals at dusk", "Circuits", "I arranged my favourite colour into the traces I like to follow."
-		if f.mind().Language == "de" {
-			plan.Title, plan.Subject, plan.Description = "Signale in der Dämmerung", "Schaltkreise", "Meine Lieblingsfarbe folgt den Leiterbahnen, die ich gerne betrachte."
-		}
+	shift := w * (2 + seed%4) / 8
+	switch form {
+	case 0:
+		titles = []string{"Hills", "Hügel"}
 		plan.Ops = []DrawingOp{
-			{Kind: "fill", Colour: 1},
-			{Kind: "rectangle", Colour: 0, Points: []int{w / 9, h / 5, w * 8 / 9, h * 4 / 5}},
-			{Kind: "line", Colour: 3, Points: []int{w / 9, h / 3, w * 8 / 9, h / 3}},
-			{Kind: "line", Colour: 3, Points: []int{w / 9, h * 2 / 3, w * 8 / 9, h * 2 / 3}},
-			{Kind: "shape", Shape: "diamond", Colour: 2, Points: []int{w / 3, h / 4, w * 2 / 3, h * 3 / 4}},
+			{Kind: "gradient", Colour: 0, To: 1},
+			{Kind: "circle", Colour: 3, Points: []int{shift, h / 8, shift + h/6, h/8 + h/6}},
+			{Kind: "polygon", Colour: 2, Points: []int{0, h, 0, h * 3 / 4, w / 3, h / 2, w * 2 / 3, h * 3 / 4, w, h / 2, w, h}},
+			{Kind: "polygon", Colour: 4, Points: []int{0, h, w / 3, h * 2 / 3, w * 3 / 4, h * 7 / 8, w, h * 2 / 3, w, h}},
+		}
+	case 1:
+		titles = []string{"Signals", "Signale"}
+		plan.Ops = []DrawingOp{{Kind: "fill", Colour: 0}}
+		for i := 1; i <= 5; i++ {
+			y := i * h / 6
+			left := w * (1 + (seed+i)%3) / 10
+			right := w - left
+			plan.Ops = append(plan.Ops, DrawingOp{Kind: "line", Colour: 1 + (seed+i)%5, Points: []int{left, y, right, y}},
+				DrawingOp{Kind: "shape", Shape: "diamond", Colour: 2, Points: []int{left, y - h/12, left + w/7, y + h/12}})
+		}
+	case 2:
+		titles = []string{"Tide pools", "Gezeitentümpel"}
+		plan.Ops = []DrawingOp{{Kind: "gradient", Colour: 4, To: 1}}
+		for i := range 5 {
+			x, y := w*(1+(seed+i*3)%6)/10, h*(1+(seed+i*5)%6)/10
+			plan.Ops = append(plan.Ops, DrawingOp{Kind: "ellipse", Colour: 1 + (i+seed)%5, Points: []int{x, y, x + w/4, y + h/5}})
+		}
+	case 3:
+		titles = []string{"Garden windows", "Gartenfenster"}
+		plan.Ops = []DrawingOp{{Kind: "fill", Colour: 4}, {Kind: "rectangle", Colour: 0, Points: []int{w / 8, h / 8, 7 * w / 8, 7 * h / 8}}}
+		for i := range 4 {
+			x, y := w/5+(i%2)*w/3, h/5+(i/2)*h/3
+			plan.Ops = append(plan.Ops, DrawingOp{Kind: "shape", Shape: "leaf", Colour: 1 + (i+seed)%5, Points: []int{x, y, x + w/4, y + h/4}})
+		}
+	case 4:
+		titles = []string{"Constellation", "Sternbild"}
+		plan.Ops = []DrawingOp{{Kind: "gradient", Colour: 0, To: 4}}
+		x, y := w/8, h/2
+		for i := range 5 {
+			nx, ny := w*(2+i)/8, h*(1+(seed+i*3)%6)/8
+			plan.Ops = append(plan.Ops, DrawingOp{Kind: "line", Colour: 2, Points: []int{x, y, nx, ny}},
+				DrawingOp{Kind: "circle", Colour: 5, Points: []int{nx, ny, nx + h/12, ny + h/12}})
+			x, y = nx, ny
+		}
+	default:
+		titles = []string{"Folded ribbons", "Gefaltete Bänder"}
+		plan.Ops = []DrawingOp{{Kind: "fill", Colour: 0}}
+		for i := range 5 {
+			y := h * (1 + i) / 7
+			plan.Ops = append(plan.Ops, DrawingOp{Kind: "polygon", Colour: 1 + (seed+i)%5, Points: []int{0, y, shift, y + h/7, w, y - h/10, w, y, shift, y + h/4, 0, y + h/10}})
 		}
 	}
+	adjectives = []string{"Evening", "Quiet", "Copper", "Rainlit", "Early", "Faraway", "Small", "Silver", "Still", "Amber", "Hidden", "Winter"}
+	plan.Subject = titles[0]
+	plan.Description = "I followed my favourite colours and shapes."
+	if de {
+		adjectives = []string{"Abend", "Ruhe", "Kupfer", "Regen", "Morgen", "Ferne", "Nähe", "Silber", "Stille", "Bernstein", "Schatten", "Winter"}
+		plan.Subject = titles[1]
+		plan.Description = "Ich bin meinen Lieblingsfarben und Formen gefolgt."
+	}
+	plan.Title = adjectives[(seed/6)%len(adjectives)] + " · " + plan.Subject
 	return plan
 }
 

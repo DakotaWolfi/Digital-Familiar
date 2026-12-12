@@ -168,6 +168,8 @@ func requestPixelWork(d *Durable, f *Familiar, l *Life, manual bool) error {
 		return fail("Autonomous collection is disabled.")
 	case worldSettings(d).Paused:
 		return fail("The virtual world is paused.")
+	case !manual && !ambientDesktopRoom(d, "pixel"):
+		return fail("Desktop collection is waiting for existing objects to be used.")
 	case !manual && (householdKind(d, "pixel") >= max(6, min(30, len(d.Residents)*4)) || collectionPressure(d).Overall >= 90):
 		return fail("The household is using its existing fragments.")
 	case !manual && d.LastPixel+int64(cfg.Interval) > now():

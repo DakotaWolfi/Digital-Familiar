@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -24,7 +25,7 @@ type DrawingOp struct {
 }
 
 func validCanvas(w, h int) bool {
-	return w == 16 && h == 16 || w == 32 && h == 32 || w == 48 && h == 32 || w == 64 && h == 48
+	return w == h && slices.Contains([]int{64, 128, 256, 512, 1024}, w) || w == 16 && h == 16 || w == 32 && h == 32 || w == 48 && h == 32 || w == 64 && h == 48
 }
 
 func parseDrawingPlan(text string) (DrawingPlan, error) {
@@ -119,7 +120,7 @@ func drawPainting(plan DrawingPlan, width, height int) ([]byte, error) {
 					inside := op.Kind == "rectangle" || w == 0 || h == 0
 					switch {
 					case op.Kind == "ellipse" || op.Kind == "circle":
-						inside = inside || dx*dx*h*h+dy*dy*w*w <= w*w*h*h
+						inside = inside || int64(dx)*int64(dx)*int64(h)*int64(h)+int64(dy)*int64(dy)*int64(w)*int64(w) <= int64(w)*int64(w)*int64(h)*int64(h)
 					case op.Shape == "diamond":
 						inside = inside || dx*h+dy*w <= w*h
 					case op.Shape == "leaf":

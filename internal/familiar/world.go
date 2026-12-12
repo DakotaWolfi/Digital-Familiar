@@ -369,6 +369,16 @@ func (h *Host) world(c Command) (any, error) {
 	if c.Value == "list" || c.Value == "" {
 		return h.worldView(c.ID), nil
 	}
+	if c.Value == "pigment-reserves" {
+		var state PigmentOverview
+		h.DB.view(func(d *Durable) { state = pigmentOverview(d, c.ID) })
+		return state, nil
+	}
+	if c.Value == "desktop-supply" {
+		var status DesktopSupply
+		h.DB.view(func(d *Durable) { status = desktopSupply(d, c.ID) })
+		return status, nil
+	}
 	if c.Value == "pixel-status" {
 		var status PixelStatus
 		h.DB.view(func(d *Durable) { status = pixelStatus(d) })
@@ -427,6 +437,7 @@ func (h *Host) world(c Command) (any, error) {
 			if index < 0 {
 				d.Objects[t.ID] = t
 			} else {
+				f = d.Residents[f.ID]
 				items := inventory(f)
 				items[index] = t
 				setInventory(&f, items)
@@ -481,6 +492,8 @@ func (h *Host) world(c Command) (any, error) {
 			v, e := houseCommand(d, c, h.ID)
 			result = v
 			return e
+		case "pigment-reserve-recycle", "pigment-transfer", "pigment-request", "pigment-cancel", "pigment-refuse", "pigment-gift":
+			return pigmentCommand(d, c)
 		case "pigment-recycle":
 			v, e := recyclePigment(d, c)
 			result = v

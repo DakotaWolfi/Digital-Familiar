@@ -8,7 +8,7 @@ const homePages={
  world:['World','worldview'],
  travel:['Travel','travel-panel','global-hub','shutdown-panel'],
  devices:['Devices','hosts','host-directory','lan-panel','pair-panel'],
- settings:['Settings','application-lifecycle','general-settings','display-settings','desktop-habitat','simulation-settings','habitsettings','pixel-panel','providerpanel','integrations','advanced-settings'],
+ settings:['Settings','application-lifecycle','general-settings','display-settings','desktop-habitat','simulation-settings','habitsettings','pixel-panel','providerpanel','integrations','advanced-settings','pigment-reserve-panel','art-tools'],
  diagnostics:['Diagnostics','diagnostic-overview','network','desktop-diagnostics','inference-diagnostics-panel','travel-diagnostics-panel','update-diagnostics','diagnostic-logs']
 };
 const homeSections={},homeLinks={};
@@ -225,3 +225,91 @@ if(initialArgs.has('about')){$('general-settings').open=true;$('about').open=tru
 if(initialArgs.has('shutdown'))$('shutdown-panel').open=true;
 if(initialArgs.has('cleanup')||initialArgs.has('world')||initialArgs.has('object'))$('worldview').open=true;
 showHomePage(currentPage());
+
+const developerToggle=$('art-developer');
+developerToggle.checked=localStorage.getItem('familiar-developer-art')==='1';
+$('art-developer-controls').hidden=!developerToggle.checked;
+developerToggle.onchange=()=>{
+ localStorage.setItem('familiar-developer-art',developerToggle.checked?'1':'0');
+ $('art-developer-controls').hidden=!developerToggle.checked;
+ if(!developerToggle.checked)$('art-discard').click();
+};
+$('art-tools').ontoggle=async()=>{
+ if(!$('art-tools').open)return;
+ const cfg=await call('local-canvas-settings');
+ $('art-maximum').value=cfg.MaxSquare;$('art-coverage').value=cfg.Coverage;
+};
+wire('art-save',async()=>{
+ await call('local-canvas-settings',{Value:'save',Text:JSON.stringify({MaxSquare:Number($('art-maximum').value),Coverage:Number($('art-coverage').value)})});
+ $('art-preview-report').textContent=tr('Canvas settings saved.');
+});
+let artworkPreviewSequence=0;
+for(const mode of ['procedural','model'])wire('art-'+mode,async()=>{
+ const sequence=++artworkPreviewSequence;
+ $('art-preview-report').textContent=tr('Generating preview…');
+ const result=await call('local-art-preview',{Value:mode,ID:focus||'',X:Number($('art-size').value),Y:Number($('art-coverage').value),Name:$('art-colour').value.slice(1)});
+ if(sequence!==artworkPreviewSequence)return;
+ const t=result.Artwork, extent=Math.min(t.PixelSize,Math.max(128,window.innerWidth-60));
+ const picture=inventoryIcon(t,extent);
+ picture.alt=t.Name;
+ $('art-preview').replaceChildren(picture,node('p',t.ArtDescription));
+ $('art-preview-report').textContent=[t.Name,t.PixelSize+' × '+t.PixelHeight,result.GenerationMillis+' ms',result.Source,tr(result.Diagnostic||''),'RGB · '+result.Cost.join(' / ')].filter(Boolean).join(' · ');
+});
+wire('art-discard',()=>{artworkPreviewSequence++;$('art-preview').replaceChildren();$('art-preview-report').textContent='';});
+wire('desktop-supply-read',async()=>{
+ const report=await call('world',{Value:'desktop-supply',ID:focus||''});
+ $('desktop-supply-report').textContent=JSON.stringify(report,null,2);
+});
+
+async function showPigmentReserves(){
+ const status=await call('status');
+ chooseOptions($('pigment-artist'),(status.Residents||[]).map(f=>[f.ID,f.Name]));
+ const actor=$('pigment-artist').value;
+ if(!actor)return;
+ const [view,world]=await Promise.all([call('world',{Value:'pigment-reserves',ID:actor}),call('world',{Value:'list',ID:actor})]);
+ const reserves=[['','Legacy communal reserve',view.Legacy],['personal/'+actor,'Portable reserve',view.Personal],
+  ...Object.entries(view.Buildings||{}).map(([id,b])=>[id,(world.Projects||[]).find(p=>p.ID===id)?.Name||id,b])];
+ const choices=reserves.map(([id,name])=>[id,name]);
+ chooseOptions($('pigment-from'),choices);chooseOptions($('pigment-to'),choices);
+ chooseOptions($('pigment-donor'),(status.Residents||[]).filter(f=>f.ID!==actor).map(f=>[f.ID,f.Name]));
+ $('pigment-balances').replaceChildren(...reserves.map(([id,name,v])=>{
+  const row=node('p');const format=amount=>amount.map(n=>Number((n/2040).toFixed(3))).join(' / ');
+  row.append(node('strong',name),' · RGB '+format(v.Balance));
+  if(view.Reserved?.[id])row.append(' · '+tr('Reserved')+' '+format(view.Reserved[id]));
+  const exact=Object.entries(v.Colours||{}).slice(0,8).map(([key,n])=>key+' × '+n);
+  if(exact.length)row.append(' · '+tr('Exact colours')+' '+exact.join(', '));
+  return row;
+ }));
+ const who=id=>(status.Residents||[]).find(f=>f.ID===id)?.Name||tr('Away');
+ $('pigment-requests').replaceChildren(...(view.Requests||[]).map(r=>{
+  const row=node('p',who(r.Artist)+' → '+who(r.Donor)+' · '+r.Remaining+' '+r.Colour+' · '+tr(r.Status));
+  if(r.Status==='pending'){
+   const actions=r.Artist===actor?[['Cancel request','pigment-cancel']]:[['Give pigment','pigment-gift'],['Refuse request','pigment-refuse']];
+   for(const [label,Value] of actions){
+    const button=node('button',label);
+    button.onclick=async()=>{
+     try{
+      await call('world',{Value,ID:actor,Target:r.Artist,X:Math.min(r.Remaining,Number($('pigment-units').value))});
+      await showPigmentReserves();
+     }catch(e){$('notice').textContent=tr(e.message);}
+    };
+    row.append(' ',button);
+   }
+  }
+  return row;
+ }));
+}
+$('pigment-reserve-panel').ontoggle=()=>{if($('pigment-reserve-panel').open)showPigmentReserves().catch(e=>$('notice').textContent=tr(e.message));};
+$('pigment-artist').onchange=()=>showPigmentReserves().catch(e=>$('notice').textContent=tr(e.message));
+wire('pigment-transfer',async()=>{
+ const ID=$('pigment-artist').value,Other=$('pigment-from').value,Target=$('pigment-to').value;
+ if(!confirm(tr('Transfer this pigment?')))return;
+ await call('world',{Value:'pigment-transfer',ID,Other,Target,Name:$('pigment-colour').value.trim().toLowerCase(),X:Number($('pigment-units').value),Reserve:true});
+ await showPigmentReserves();
+});
+wire('pigment-request',async()=>{
+ const ID=$('pigment-artist').value,Other=$('pigment-to').value,Target=$('pigment-donor').value;
+ const Text=JSON.stringify({Colour:$('pigment-colour').value.trim().toLowerCase(),Units:Number($('pigment-units').value)});
+ await call('world',{Value:'pigment-request',ID,Other,Target,Text});
+ await showPigmentReserves();
+});

@@ -100,6 +100,21 @@ jobs:
           (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0414-fixture.exe ./cmd/familiar)
           python scripts/upgrade-smoke.py ./familiar-v0414-fixture.exe ./familiar-demo.exe same
       - if: runner.os == 'Linux'
+        name: Reopen the saturated v0.4.13 to v0.4.16 household
+        shell: bash
+        run: |
+          fixture=$(mktemp -d ./connections-upgrade.XXXXXX)
+          trap 'rm -rf "$fixture"' EXIT
+          for entry in 13:2e9423690af42e47cd0fcdf2c4a658f27cfe2fec 14:f0df3d2a00bcf004106de285e23eb1ea8d64900d 15:4aae7d8f031a7337c1ddee541dd84ca44f0096d0; do
+            version=${entry%:*}
+            ref=${entry#*:}
+            mkdir "$fixture/$version"
+            git fetch --depth 1 origin "$ref"
+            git archive "$ref" | tar -x -C "$fixture/$version"
+            (cd "$fixture/$version" && go build -buildvcs=false -tags familiar_demo -o "../v$version" ./cmd/familiar)
+          done
+          python scripts/connections-upgrade-smoke.py "$fixture/v13" "$fixture/v14" "$fixture/v15" ./familiar-demo.exe
+      - if: runner.os == 'Linux'
         run: python scripts/application-restart-smoke.py ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe --faults
@@ -128,6 +143,7 @@ jobs:
         run: |
           python -m pip install playwright==1.62.0
           if command -v google-chrome >/dev/null; then
+            python scripts/connections-dashboard-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)" --screenshots verification
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/graphics-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
             python scripts/inventory-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
@@ -137,6 +153,7 @@ jobs:
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe --chromium "$(command -v google-chrome)"
           else
             python -m playwright install chromium --only-shell
+            python scripts/connections-dashboard-smoke.py --binary ./familiar-demo.exe --screenshots verification
             python scripts/dashboard-smoke.py --binary ./familiar-demo.exe
             python scripts/graphics-smoke.py --binary ./familiar-demo.exe
             python scripts/inventory-smoke.py --binary ./familiar-demo.exe
@@ -153,7 +170,7 @@ jobs:
       - if: runner.os == 'Linux' && !cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Living-Cycle-dashboard
+          name: Connections-Creativity-dashboard
           path: verification/
       - if: runner.os == 'Linux'
         name: Verify novelty priority against the FMI Printstation with a mock sender
@@ -170,21 +187,29 @@ jobs:
           sudo apt-get install -y --no-install-recommends sway grim swaybg
           python3 scripts/wayland-smoke.py --binary ./familiar-demo.exe
       - if: runner.os == 'Windows'
+        shell: bash
+        run: (cd dist && sha256sum *.exe > SHA256SUMS)
+      - if: runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Familiar-Windows-x64
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/SHA256SUMS
       - if: runner.os == 'Linux'
         run: |
           mkdir -p dist
           for arch in amd64 arm64; do
             GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/familiar-linux-$arch ./cmd/familiar
           done
+          (cd dist && sha256sum familiar-linux-* > SHA256SUMS)
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Familiar-Linux
-          path: dist/familiar-linux-*
+          path: |
+            dist/familiar-linux-*
+            dist/SHA256SUMS
       - name: Repeat community and handoff scenarios under the race detector
         if: ${{ !cancelled() && runner.os == 'Windows' && github.head_ref == 'feature/pocket-companions-v0411' }}
         run: go test -v -race -count=3 -run '^(TestLittleArchitectsAndExplorersDemonstration|TestLightingFinishesWithFullPhysicalStorage|TestGiftHandoffChecksBothLocalAndForeignProximity|TestNeighboursDemonstration)$' ./internal/familiar
@@ -380,7 +405,7 @@ jobs:
         run: |
           portal="$RUNNER_TEMP/visitor-portal"
           git init -q "$portal"
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 281574e9f8d53b9665ebd93eec4f450abdc91e1f
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 361dd083f9660035de765de1e94d8935ec971b3c
           git -C "$portal" checkout -q --detach FETCH_HEAD
       - name: Verify native roaming policy
         run: |
@@ -456,7 +481,7 @@ jobs:
           portal="$RUNNER_TEMP/travel-portal"
           mkdir "$portal"
           git -C "$portal" init -q
-          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 281574e9f8d53b9665ebd93eec4f450abdc91e1f
+          git -C "$portal" fetch --depth 1 https://github.com/DakotaWolfi/Digital-Familiar.git 361dd083f9660035de765de1e94d8935ec971b3c
           git -C "$portal" checkout -q --detach FETCH_HEAD
           go build -tags familiar_demo -o "$RUNNER_TEMP/familiar-hub-smoke" ./cmd/familiar
           python3 -m pip install playwright==1.62.0

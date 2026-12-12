@@ -69,6 +69,23 @@ function drawIllustrated(c,f,state,ts,x,y,size,ready){
  c.drawImage(img,native*frame,0,native,native,x,y,size,size);
  return true;
 }
+const largeArtCache=new Map();
+function largeArt(t,ready){
+ const png=t.PaintPNG;if(!png)return null;
+ let item=largeArtCache.get(png);
+ if(!item){
+  const img=new Image();
+  item={img,listeners:new Map()};
+  if(largeArtCache.size>=12)largeArtCache.delete(largeArtCache.keys().next().value);
+  largeArtCache.set(png,item);
+  img.onload=()=>{for(const callback of item.listeners.values())callback();item.listeners.clear();};
+  img.onerror=()=>item.listeners.clear();
+  img.src='data:image/png;base64,'+png;
+ }
+ if(item.img.complete&&item.img.naturalWidth===t.PixelSize&&item.img.naturalHeight===(t.PixelHeight||t.PixelSize))return item.img;
+ if(!item.img.complete&&ready)item.listeners.set(ready[0],ready[1]);
+ return null;
+}
 function pixelSource(t){
  let raw=t.Pixels,w=t.PixelSize,h=t.PixelHeight||w;
  if(t.Texture){const parts=t.Texture.split(':');w=h=Number(parts[0]);raw=parts[1]}
@@ -92,9 +109,10 @@ function pixelSource(t){
  return art;
 }
 function pixelArt(c,t,x,y,extent,fit=false){
- const art=pixelSource(t);if(!art)return false;
+ const art=t.PaintPNG?largeArt(t,[c,()=>pixelArt(c,t,x,y,extent,fit)]):pixelSource(t);
+ if(!art)return !!t.PaintPNG;
  const longest=Math.max(art.width,art.height),integer=Math.floor(extent/longest);
- const ratio=integer||(!fit&&(t.Kind==='pixel'||t.Kind==='painting')?1:extent/longest);
+ const ratio=integer||(!t.PaintPNG&&!fit&&(t.Kind==='pixel'||t.Kind==='painting')?1:extent/longest);
  const w=art.width*ratio,h=art.height*ratio;
  c.save();c.imageSmoothingEnabled=false;
  c.drawImage(art,Math.round(x-w/2),Math.round(y-h/2),w,h);c.restore();
@@ -124,7 +142,7 @@ function worldArtURL(t){
  return '/world-art.png?'+q;
 }
 function drawIllustratedWorld(c,t,x,y,ready){
- if(graphicsMode==='classic'||t.Kind==='pixel'||t.Pixels||t.Texture&&!t.Building)return false;
+ if(graphicsMode==='classic'||t.Kind==='pixel'||t.Pixels||t.PaintPNG||t.Texture&&!t.Building)return false;
  const img=graphicsImage(worldArtURL(t),ready);
  if(!img)return false;
  const n=t.Structure||t.Building?65:25;

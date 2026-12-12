@@ -22,7 +22,11 @@ func scalePet(win uintptr) int {
 			dpi = v
 		}
 	}
-	return max(48, int(80*dpi/96))
+	percent := 100
+	if app != nil {
+		percent = desktopScale(app.settings.DesktopScale)
+	}
+	return max(24, int(80*dpi/96)*percent/100)
 }
 func (d *desk) petAction(p *companion, verb string) {
 	fid := p.f.ID

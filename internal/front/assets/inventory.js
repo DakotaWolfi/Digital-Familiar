@@ -15,6 +15,12 @@ function inventoryCategory(t){
  return Object.keys(inventoryKinds).find(k=>inventoryKinds[k].includes(t.Kind))||'possessions';
 }
 function inventoryIcon(t,extent=48){
+ if(t.PaintPNG){
+  const img=node('img',undefined,'fragment-image');
+  img.alt='';img.width=extent;img.height=Math.round(extent*(t.PixelHeight||t.PixelSize)/t.PixelSize);
+  img.src='data:image/png;base64,'+t.PaintPNG;
+  return img;
+ }
  const cv=node('canvas');cv.width=cv.height=extent;cv.setAttribute('aria-hidden','true');
  const c=cv.getContext('2d');
  if(t.Kind==='pixel'||t.Kind==='painting'){
@@ -98,7 +104,7 @@ function paintInventory(){
  const list=$('inventory-results');
  list.dataset.view=$('inventory-view').value;
  const signature=JSON.stringify([uiLanguage,graphicsMode,rows.map(({item,ids})=>[
-  item.ID,item.Kind,item.State,item.Name,item.Pixels,item.PixelSize,item.PixelHeight,item.Texture,item.Building,item.OwnerLabel,item.Gift,item.Pinned,item.ResourceRarity,conditionOf(item),
+  item.ID,item.Kind,item.State,item.Name,item.Pixels,item.PaintPNG,item.PixelSize,item.PixelHeight,item.Texture,item.Building,item.OwnerLabel,item.Gift,item.Pinned,item.ResourceRarity,conditionOf(item),
   ids.map(id=>[id,lookup.get(id).Owner,lookup.get(id).Gift,lookup.get(id).Pinned])
  ])]);
  if(signature===inventoryRender)return;
@@ -197,7 +203,8 @@ function artworkColumns(a,tiles){
 function openArtwork(title,fragments,columns=Math.min(2,Math.max(1,fragments.length))){
  $('artwork-title').textContent=title;
  const extent=Math.max(24,Math.min(160,Math.floor((window.innerWidth-80)/columns/8)*8));
- previewTiles($('artwork-preview'),fragments,columns,extent);
+ const expanded=fragments.length===1&&fragments[0].PaintPNG;
+ previewTiles($('artwork-preview'),fragments,columns,expanded?Math.min(fragments[0].PixelSize,Math.max(128,window.innerWidth-84)):extent);
  const detail=$('fragment-condition');
  detail.replaceChildren();
  $('artwork-dialog').showModal();
@@ -250,7 +257,7 @@ wire('gallery-cancel',async()=>{
  await artworkAction('house-mosaic-cancel',{ID:''},{Reserve:true});
 });
 wire('artwork-close',()=>$('artwork-dialog').close());
-wire('item-pixel',()=>{const t=selectedItem();if(t?.Pixels)openArtwork(tr(t.Name),[t]);});
+wire('item-pixel',()=>{const t=selectedItem();if(t?.Pixels||t?.PaintPNG)openArtwork(tr(t.Name),[t]);});
 function isCommunityInterior(structure){
  return structure.Kind.startsWith('community ')||structure.Kind==='playground';
 }
@@ -336,7 +343,7 @@ function paintGallery(){
   }
   return card;
  }));
- for(const painting of items.filter(t=>t.Kind==='painting'&&!used.has(t.ID)&&t.Pixels)){
+ for(const painting of items.filter(t=>t.Kind==='painting'&&!used.has(t.ID)&&(t.Pixels||t.PaintPNG))){
   const card=node('article',undefined,'inventory-card gallery-card');
   const show=node('button','Show painting');show.onclick=()=>openArtwork(painting.Name,[painting]);
   const exhibit=node('button','Display painting');

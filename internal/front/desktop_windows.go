@@ -93,6 +93,7 @@ type prefs struct {
 	presentation
 	TextMode                                   string
 	Movement                                   float64
+	DesktopScale                               int
 	Companions, ClickThrough, Top, Quiet, Look bool
 	FPS                                        int
 }
@@ -301,6 +302,12 @@ func (d *desk) action(id int) {
 		return
 	case 105:
 		d.webPage("", "page=travel&shutdown=1")
+		return
+	case 250, 251, 252, 253, 254, 255, 256:
+		d.settings.DesktopScale = 50 + (id-250)*25
+		d.save()
+		d.syncToys()
+		d.animate()
 		return
 	case 242:
 		d.screens()
@@ -533,6 +540,16 @@ func (d *desk) popup(tray bool) {
 	add(241, "Desktop monitor habitat", false)
 	add(202, "Click through", p.ClickThrough)
 	add(203, "Always on top", p.Top)
+	scale := api(user, "CreatePopupMenu")
+	for i := 0; i < 7; i++ {
+		percent := 50 + i*25
+		flags := uintptr(0)
+		if percent == desktopScale(p.DesktopScale) {
+			flags = 8
+		}
+		api(user, "AppendMenuW", scale, flags, uintptr(250+i), ptr(u(fmt.Sprintf("%d%%", percent))))
+	}
+	api(user, "AppendMenuW", m, 0x10, scale, ptr(u(d.tr("Desktop visual scale"))))
 	add(204, "Distraction-free", p.Quiet)
 	add(205, "Look toward cursor", p.Look)
 	add(213, "Adaptive animation frequency", p.FPS == 0)
