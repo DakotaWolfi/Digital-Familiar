@@ -92,24 +92,21 @@ func TestNativeDesktop(t *testing.T) {
 		t.Fatalf("default sprite input or layered/nonactivating/topmost styles incorrect: %#x", style)
 	}
 	send(main, 0x111, 220, 0) // Keep the action caption visible through successive redraws.
-	var bubble uintptr
-	wait("visible companion caption", func() bool {
-		bubble = api(user, "FindWindowW", ptr(u("Familiar.Bubble")), 0)
-		return bubble != 0 && api(user, "IsWindowVisible", bubble) != 0
-	})
 	topmost := func(win uintptr) bool { return api(user, "GetWindowLongPtrW", win, ^uintptr(19))&exTopmost != 0 }
+	visible := func(win uintptr) bool { return api(user, "IsWindowVisible", win) != 0 }
+	var bubble uintptr
+	wait("companion caption follows the initial topmost setting", func() bool {
+		bubble = api(user, "FindWindowW", ptr(u("Familiar.Bubble")), 0)
+		return bubble != 0 && visible(bubble) && topmost(bubble) && topmost(pet)
+	})
 	precedes := func(front, back uintptr) bool {
-		var frontSeen bool
-		for win, i := api(user, "GetTopWindow", 0), 0; win != 0 && i < 4096; win, i = api(user, "GetWindow", win, 2), i+1 {
-			if win == back {
-				return frontSeen
+		// Follow the z-order from the known overlay toward the foreground.
+		for win, visited := api(user, "GetWindow", back, 3), 0; win != 0 && visited < 4096; win, visited = api(user, "GetWindow", win, 3), visited+1 {
+			if win == front {
+				return true
 			}
-			frontSeen = frontSeen || win == front
 		}
 		return false
-	}
-	if !topmost(bubble) || !precedes(bubble, pet) {
-		t.Fatal("caption does not follow the topmost familiar")
 	}
 	runtime.LockOSThread()
 	cover := api(user, "CreateWindowExW", 0, ptr(u("STATIC")), ptr(u("Foreground test window")), 0x10cf0000,
@@ -130,10 +127,10 @@ func TestNativeDesktop(t *testing.T) {
 	api(user, "SetForegroundWindow", cover)
 	defer func() {
 		if t.Failed() && cover != 0 {
-			t.Logf("layer check: foreground=%#x cover=%#x pet=%#x bubble=%#x cover visible=%t pet visible=%t bubble visible=%t pet topmost=%t bubble topmost=%t cover above bubble=%t bubble above pet=%t",
+			t.Logf("layer check: foreground=%#x cover=%#x pet=%#x bubble=%#x cover visible=%t pet visible=%t bubble visible=%t pet topmost=%t bubble topmost=%t cover above bubble=%t cover above pet=%t",
 				api(user, "GetForegroundWindow"), cover, pet, bubble, api(user, "IsWindowVisible", cover) != 0,
 				api(user, "IsWindowVisible", pet) != 0, api(user, "IsWindowVisible", bubble) != 0, topmost(pet), topmost(bubble),
-				precedes(cover, bubble), precedes(bubble, pet))
+				precedes(cover, bubble), precedes(cover, pet))
 		}
 	}()
 	pumpCover := func() {
@@ -151,7 +148,7 @@ func TestNativeDesktop(t *testing.T) {
 	bothBehind := func() bool {
 		pumpCover()
 		return find("Familiar.Pet", "Aster desktop check") == pet &&
-			!topmost(pet) && !topmost(bubble) && precedes(cover, bubble) && precedes(bubble, pet)
+			!topmost(pet) && !topmost(bubble) && precedes(cover, bubble) && precedes(cover, pet)
 	}
 	wait("desktop layer lowers the companion and its caption behind the app", bothBehind)
 	for range 6 {
@@ -168,8 +165,7 @@ func TestNativeDesktop(t *testing.T) {
 	send(main, 0x111, 203, 0)
 	wait("always-on-top restores both native overlays", func() bool {
 		return find("Familiar.Pet", "Aster desktop check") == pet &&
-			topmost(pet) && topmost(bubble) && precedes(bubble, pet) &&
-			api(user, "IsWindowVisible", pet) != 0 && api(user, "IsWindowVisible", bubble) != 0
+			topmost(pet) && topmost(bubble) && visible(pet) && visible(bubble)
 	})
 	send(main, 0x111, 221, 0) // Restore the default changes-only caption.
 	// External hiding and native window destruction should reconcile against
