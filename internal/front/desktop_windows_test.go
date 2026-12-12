@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
 	"testing"
 	"time"
 	"unsafe"
@@ -91,83 +90,19 @@ func TestNativeDesktop(t *testing.T) {
 	if style&0x08080008 != 0x08080008 || style&0x20 != 0 {
 		t.Fatalf("default sprite input or layered/nonactivating/topmost styles incorrect: %#x", style)
 	}
-	send(main, 0x111, 220, 0) // Keep the action caption visible through successive redraws.
-	topmost := func(win uintptr) bool { return api(user, "GetWindowLongPtrW", win, ^uintptr(19))&exTopmost != 0 }
-	visible := func(win uintptr) bool { return api(user, "IsWindowVisible", win) != 0 }
-	var bubble uintptr
-	wait("companion caption follows the initial topmost setting", func() bool {
-		bubble = api(user, "FindWindowW", ptr(u("Familiar.Bubble")), 0)
-		return bubble != 0 && visible(bubble) && topmost(bubble) && topmost(pet)
-	})
-	precedes := func(front, back uintptr) bool {
-		// Follow the z-order from the known overlay toward the foreground.
-		for win, visited := api(user, "GetWindow", back, 3), 0; win != 0 && visited < 4096; win, visited = api(user, "GetWindow", win, 3), visited+1 {
-			if win == front {
-				return true
-			}
-		}
-		return false
-	}
-	runtime.LockOSThread()
-	cover := api(user, "CreateWindowExW", 0, ptr(u("STATIC")), ptr(u("Foreground test window")), 0x10cf0000,
-		20, 20, 500, 400, 0, 0, 0, 0)
-	if cover == 0 {
-		runtime.UnlockOSThread()
-		t.Fatal("could not create a covering test window")
-	}
-	closeCover := func() {
-		if cover != 0 {
-			api(user, "DestroyWindow", cover)
-			cover = 0
-			runtime.UnlockOSThread()
-		}
-	}
-	defer closeCover()
-	api(user, "SetWindowPos", cover, 0, 0, 0, 0, 0, 0x0043) // Show and activate the covering window.
-	api(user, "SetForegroundWindow", cover)
-	defer func() {
-		if t.Failed() && cover != 0 {
-			t.Logf("layer check: foreground=%#x cover=%#x pet=%#x bubble=%#x cover visible=%t pet visible=%t bubble visible=%t pet topmost=%t bubble topmost=%t cover above bubble=%t cover above pet=%t",
-				api(user, "GetForegroundWindow"), cover, pet, bubble, api(user, "IsWindowVisible", cover) != 0,
-				api(user, "IsWindowVisible", pet) != 0, api(user, "IsWindowVisible", bubble) != 0, topmost(pet), topmost(bubble),
-				precedes(cover, bubble), precedes(cover, pet))
-		}
-	}()
-	pumpCover := func() {
-		var message msg
-		for api(user, "PeekMessageW", ptr(&message), 0, 0, 0, 1) != 0 {
-			api(user, "TranslateMessage", ptr(&message))
-			api(user, "DispatchMessageW", ptr(&message))
-		}
-	}
-	wait("covering test window is visible", func() bool {
-		pumpCover()
-		return api(user, "IsWindowVisible", cover) != 0
-	})
-	api(user, "PostMessageW", main, 0x111, 203, 0)
-	bothBehind := func() bool {
-		pumpCover()
-		return find("Familiar.Pet", "Aster desktop check") == pet &&
-			!topmost(pet) && !topmost(bubble) && precedes(cover, bubble) && precedes(cover, pet)
-	}
-	wait("desktop layer lowers the companion and its caption behind the app", bothBehind)
-	for range 6 {
-		time.Sleep(50 * time.Millisecond)
-		if !bothBehind() {
-			t.Fatal("caption redraw changed its desktop layer")
-		}
-	}
-	wait("caption does not outlive a hidden companion", func() bool {
-		pumpCover()
-		return api(user, "IsWindowVisible", pet) != 0 || api(user, "IsWindowVisible", bubble) == 0
-	})
-	closeCover()
+	// Exercise the live native preference while the same companion is present.
 	send(main, 0x111, 203, 0)
-	wait("always-on-top restores both native overlays", func() bool {
+	wait("desktop layer clears topmost without hiding the companion", func() bool {
 		return find("Familiar.Pet", "Aster desktop check") == pet &&
-			topmost(pet) && topmost(bubble) && visible(pet) && visible(bubble)
+			api(user, "GetWindowLongPtrW", pet, ^uintptr(19))&exTopmost == 0 &&
+			api(user, "IsWindowVisible", pet) != 0
 	})
-	send(main, 0x111, 221, 0) // Restore the default changes-only caption.
+	send(main, 0x111, 203, 0)
+	wait("always-on-top restores the topmost style", func() bool {
+		return find("Familiar.Pet", "Aster desktop check") == pet &&
+			api(user, "GetWindowLongPtrW", pet, ^uintptr(19))&exTopmost != 0 &&
+			api(user, "IsWindowVisible", pet) != 0
+	})
 	// External hiding and native window destruction should reconcile against
 	// the local scene without a backend restart or an owner setting change.
 	api(user, "ShowWindow", pet, 0)

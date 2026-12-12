@@ -44,6 +44,10 @@ func (d *desk) updateDesktopLayer(force bool) {
 		return
 	}
 	d.layer = next
+	d.applyDesktopLayer(next)
+}
+
+func (d *desk) applyDesktopLayer(next desktopLayer) {
 	group := make([]uintptr, 0, len(d.pets)+len(d.toys)+len(d.bubbles)+1)
 	for win := range d.pets {
 		group = append(group, win)
