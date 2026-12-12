@@ -911,7 +911,7 @@ func (d *desk) syncPets() {
 		w.Size = float64(p.size)
 		p.motion.useExit(f, w, clockNow())
 		d.positionPet(p)
-		p.bubble = api(user, "CreateWindowExW", ex|0x20, ptr(u("Familiar.Bubble")), 0, 0x80000000, 0, 0, 1, 1, win, 0, d.instance, 0)
+		p.bubble = api(user, "CreateWindowExW", ex|0x20, ptr(u("Familiar.Bubble")), 0, 0x80000000, 0, 0, 1, 1, d.penOwner(), 0, d.instance, 0)
 		if p.bubble != 0 {
 			d.bubbles[p.bubble] = p
 			api(user, "SetLayeredWindowAttributes", p.bubble, 0, 245, 2)

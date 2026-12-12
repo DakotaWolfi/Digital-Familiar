@@ -54,7 +54,7 @@ func (d *desk) updateDesktopLayer(force bool) {
 	if next.mode == "pen" && d.pen != 0 {
 		group = append(group, d.pen)
 	}
-	// Owned captions stay above their familiar within the same desktop layer.
+	// Position captions last so they sit above the sprites within the group.
 	for win := range d.bubbles {
 		group = append(group, win)
 	}
@@ -63,7 +63,7 @@ func (d *desk) updateDesktopLayer(force bool) {
 	}
 	if next.top {
 		for _, win := range group {
-			if api(user, "GetWindowLongPtrW", win, ^uintptr(19))&exTopmost == 0 {
+			if d.bubbles[win] != nil || api(user, "GetWindowLongPtrW", win, ^uintptr(19))&exTopmost == 0 {
 				api(user, "SetWindowPos", win, windowTopmost, 0, 0, 0, 0, layerFlags)
 			}
 		}

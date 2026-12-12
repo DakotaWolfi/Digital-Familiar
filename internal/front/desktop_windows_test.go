@@ -124,6 +124,17 @@ func TestNativeDesktop(t *testing.T) {
 		}
 	}
 	defer closeCover()
+	api(user, "SetWindowPos", cover, 0, 0, 0, 0, 0, 0x0043) // Show and activate the covering window.
+	api(user, "SetForegroundWindow", cover)
+	defer func() {
+		if t.Failed() && cover != 0 {
+			t.Logf("layer check: foreground=%#x cover=%#x pet=%#x bubble=%#x cover visible=%t pet visible=%t bubble visible=%t pet topmost=%t bubble topmost=%t cover above bubble=%t bubble above pet=%t",
+				api(user, "GetForegroundWindow"), cover, pet, bubble, api(user, "IsWindowVisible", cover) != 0,
+				api(user, "IsWindowVisible", pet) != 0, api(user, "IsWindowVisible", bubble) != 0, topmost(pet), topmost(bubble),
+				precedes(cover, bubble), precedes(bubble, pet))
+		}
+	}()
+	wait("covering test window is visible", func() bool { return api(user, "IsWindowVisible", cover) != 0 })
 	send(main, 0x111, 203, 0)
 	wait("desktop layer lowers the companion and its caption behind the app", func() bool {
 		return find("Familiar.Pet", "Aster desktop check") == pet &&
