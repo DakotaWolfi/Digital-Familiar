@@ -327,6 +327,14 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			interruptWork(d, f.ID)
 			return
 		}
+		if w.Kind == "reserve desktop material" {
+			if reserveDesktopMaterial(d, f, t) != nil {
+				interruptWork(d, f.ID)
+			} else {
+				taskActivity(f, l, "organising", "store a spare material", "The material is ready for future projects.")
+			}
+			return
+		}
 		if w.Kind == "collect" {
 			old := *f
 			if e := storePossession(d, f, t); e != nil {
@@ -587,13 +595,13 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 	if pid := d.HouseOccupants[f.ID]; pid != "" && now()-l.Since >= 12 && !contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) {
 		leaveHouse(d, f.ID)
 	}
-	if loosePressure(d) >= 75 && startTidy(d, f, l, host) {
+	if loosePressure(d) >= 75 && startTidy(d, f, l, host) || planDesktopRecovery(d, f, l, host) {
 		return true
 	}
 	if socialInitiative(d, f, l, host) {
 		return true
 	}
-	if advancePainting(d, f, l, host) || planGalleryMosaic(d, f, l, host) || planGalleryPainting(d, f, l, host) || startPixelWork(d, f, l) {
+	if advancePainting(d, f, l, host) || planPigmentSharing(d, f, l) || planGalleryMosaic(d, f, l, host) || planGalleryPainting(d, f, l, host) || startPixelWork(d, f, l) {
 		return true
 	}
 	if startTidy(d, f, l, host) {

@@ -114,9 +114,13 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
-	FragmentColours map[string]int `json:",omitempty"`
-	LastItemCycle   int64          `json:",omitempty"`
-	Cycle           CycleStats     `json:",omitzero"`
+	PigmentBuildings map[string]PigmentReserve `json:",omitempty"`
+	PigmentRequests  map[string]PigmentRequest `json:",omitempty"`
+	CanvasSettings   *CanvasSettings           `json:",omitempty"`
+	ArtworkInference *ArtworkInferenceSettings `json:",omitempty"`
+	FragmentColours  map[string]int            `json:",omitempty"`
+	LastItemCycle    int64                     `json:",omitempty"`
+	Cycle            CycleStats                `json:",omitzero"`
 
 	Global           *hubState                  `json:",omitempty"`
 	Printing         *PrintSettings             `json:",omitempty"`

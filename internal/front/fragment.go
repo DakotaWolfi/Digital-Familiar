@@ -1,16 +1,54 @@
 package front
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"image"
 	"image/color"
+	"image/draw"
 	"strconv"
 	"strings"
+	"sync"
 
 	"collar.pet/familiar/internal/familiar"
 )
 
+var paintingCache struct {
+	sync.Mutex
+	key    [4][32]byte
+	raster [4]*image.NRGBA
+	next   int
+}
+
+func cachedPainting(t familiar.Toy) *image.NRGBA {
+	key := sha256.Sum256(t.PaintPNG)
+	paintingCache.Lock()
+	defer paintingCache.Unlock()
+	for i, k := range paintingCache.key {
+		if key == k {
+			r := paintingCache.raster[i]
+			if r != nil && r.Bounds().Dx() == t.PixelSize && r.Bounds().Dy() == t.PixelHeight {
+				return r
+			}
+			break
+		}
+	}
+	raster, err := t.PaintingImage()
+	if err != nil {
+		return nil
+	}
+	src := image.NewNRGBA(raster.Bounds())
+	draw.Draw(src, src.Bounds(), raster, raster.Bounds().Min, draw.Src)
+	i := paintingCache.next
+	paintingCache.key[i], paintingCache.raster[i] = key, src
+	paintingCache.next = (i + 1) % len(paintingCache.key)
+	return src
+}
+
 func fragmentImage(t familiar.Toy) *image.NRGBA {
+	if len(t.PaintPNG) != 0 {
+		return cachedPainting(t)
+	}
 	w, h, raw := t.PixelSize, t.PixelHeight, t.Pixels
 	if h == 0 {
 		h = w
@@ -45,6 +83,15 @@ func fragmentImage(t familiar.Toy) *image.NRGBA {
 func fragmentCells(src *image.NRGBA, box image.Rectangle, paint func(image.Rectangle, color.NRGBA)) {
 	sw, sh := src.Bounds().Dx(), src.Bounds().Dy()
 	w, h := box.Dx(), box.Dy()
+	if w < sw || h < sh {
+		for y := range h {
+			for x := range w {
+				p := image.Pt(x, y).Add(box.Min)
+				paint(image.Rectangle{Min: p, Max: p.Add(image.Pt(1, 1))}, src.NRGBAAt(x*sw/w, y*sh/h))
+			}
+		}
+		return
+	}
 	for y := 0; y < sh; y++ {
 		for x := 0; x < sw; x++ {
 			cell := image.Rect(x*w/sw, y*h/sh, (x+1)*w/sw, (y+1)*h/sh)

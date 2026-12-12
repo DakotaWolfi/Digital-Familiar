@@ -93,6 +93,16 @@ func requiredCycleMaterial(d *Durable, kind string) bool {
 	return false
 }
 
+func fragmentAbandonment(t Toy) int64 {
+	if touched := lastTouched(t); touched > 0 {
+		return touched
+	}
+	if t.FragmentWear != nil {
+		return t.FragmentWear.FirstSeen
+	}
+	return 0
+}
+
 func lifecycleEligible(d *Durable, f Familiar, t Toy) bool {
 	return inactivePossession(d, t) && (t.Owner == "" || t.Owner == f.ID) &&
 		(t.House == "" || houseAccess(d.Projects[t.House], f.ID)) && !requiredCycleMaterial(d, t.Kind)
@@ -106,6 +116,8 @@ func planItemLifecycle(d *Durable, f *Familiar, l *Life) bool {
 	l.Cooldown["item care"] = now() + 900
 	pressure := collectionPressure(d)
 	recycle := !clutter(d).DisableLifecycleRecycling
+	soft, _ := desktopThresholds(d)
+	deskOverflow := desktopStock(d) > soft
 	needs := map[string]bool{}
 	for _, t := range d.Objects {
 		if t.Kind == "pixel" && t.Owner == f.ID && (t.Favourite || t.Pinned || t.Gift) && lifecycleEligible(d, *f, t) {
@@ -133,17 +145,18 @@ func planItemLifecycle(d *Durable, f *Familiar, l *Life) bool {
 		}
 		valued := t.Favourite || t.Gift || t.Pinned || artworkAttachment(*f, id)
 		if t.Kind == "pixel" {
-			if valued && len(d.FragmentColours) > 0 {
+			if valued {
 				health, e := fragmentCondition(d, t)
 				if e == nil && health.Repairable > 0 {
 					if fixed, e := restoreFragment(d, t, f.ID); e == nil {
 						d.Objects[id] = fixed
+						f.Preferences = d.Residents[f.ID].Preferences
 						return cycleActivity(f, l, "repairing", "restore a treasured fragment")
 					}
 				}
 			}
-			if recycle && !valued && (pressure.Overall >= 75 || householdKind(d, "pixel") > max(6, len(d.Residents)*4) || suppliesFragmentRepair(t, needs)) &&
-				t.Created > 0 && now()-max(lastTouched(t), t.LastMaintained) >= 2*cycleDay && recyclingEligibility(d, t, f.ID).Reason == "" && addPigment(d, t) == nil {
+			if recycle && !valued && (deskOverflow && t.House == "" && t.State == "available" || pressure.Overall >= 75 || householdKind(d, "pixel") > max(6, len(d.Residents)*4) || suppliesFragmentRepair(t, needs)) &&
+				fragmentAbandonment(t) > 0 && now()-max(fragmentAbandonment(t), t.LastMaintained) >= 2*cycleDay && recyclingEligibility(d, t, f.ID).Reason == "" && recycleLifecycleArtwork(d, t, f.ID) == nil {
 				return cycleActivity(f, l, "organising", "recycle a spare fragment")
 			}
 		}

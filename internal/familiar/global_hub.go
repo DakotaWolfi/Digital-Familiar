@@ -175,7 +175,7 @@ func hubAPIReason(code string) string {
 		"lease-fenced", "offer-unavailable", "owner-authentication-required", "pair-household-hosts-first",
 		"post-required", "protocol-mismatch", "rate-limit", "recovery-hold", "registration-code-unavailable",
 		"request-too-large", "schema-required", "setup-required", "stale-revision", "trip-conflict",
-		"unknown-operation", "unknown-trip", "duplicate-visit-item", "visit-journal-full", "guest-item-unavailable":
+		"device-code-unavailable", "connections-schema-required", "unknown-operation", "unknown-trip", "duplicate-visit-item", "visit-journal-full", "guest-item-unavailable":
 		return code
 	default:
 		return ""
@@ -460,11 +460,18 @@ func (h *Host) hubLink() (link hubLink) {
 }
 
 func (h *Host) enrollHub(ctx context.Context, c Command) (HubStatus, error) {
+	operation := "enroll"
+	if c.Action == "global-pair-device" {
+		operation = "pair-device"
+	}
 	endpoint, err := hubEndpoint(c.Target)
 	if err != nil {
 		return h.hubStatus(), err
 	}
 	if !hubIdentifier(c.Text, 64) {
+		if operation == "pair-device" {
+			return h.hubStatus(), errors.New("enter the ten-minute code issued for this device")
+		}
 		return h.hubStatus(), errors.New("enter the private portal household key")
 	}
 	if h.routes.contact(h.ID).Conflict {
@@ -492,8 +499,21 @@ func (h *Host) enrollHub(ctx context.Context, c Command) (HubStatus, error) {
 	var result struct {
 		Household string `json:"household"`
 	}
-	err = h.hubPost(ctx, link, c.Text, "enroll", map[string]any{"host": h.ID, "host_key": link.Token, "label": h.Card().Name, "realm": link.Realm}, &result)
+	err = h.hubPost(ctx, link, c.Text, operation, map[string]any{"host": h.ID, "host_key": link.Token, "label": h.Card().Name, "realm": link.Realm}, &result)
 	if err != nil {
+		var problem hubOperationError
+		if errors.As(err, &problem) {
+			switch problem.Reason {
+			case "pair-household-hosts-first":
+				return h.hubStatus(), errors.New("Pair this device into the existing local household under Devices, then retry enrollment.")
+			case "device-code-unavailable":
+				return h.hubStatus(), errors.New("This device code expired, was used, or belongs to another device. Generate a fresh code in the portal.")
+			case "unknown-operation", "connections-schema-required":
+				if operation == "pair-device" {
+					return h.hubStatus(), errors.New("This portal still uses legacy enrollment. Ask the household owner to enroll this paired device, or update the portal.")
+				}
+			}
+		}
 		return h.hubStatus(), err
 	}
 	if !hubIdentifier(result.Household, 32) {

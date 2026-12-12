@@ -483,6 +483,12 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 		v, e = h.lanOwner(r.Context(), cmd)
 	case cmd.Action == "print-integration" && cmd.Via == "":
 		v, e = h.printIntegration(cmd)
+	case cmd.Action == "local-art-preview" && cmd.Via == "":
+		v, e = h.artPreview(r.Context(), cmd)
+	case cmd.Action == "local-art-inference-settings" && cmd.Via == "":
+		v, e = h.artworkInferenceConfig(cmd)
+	case cmd.Action == "local-canvas-settings" && cmd.Via == "":
+		v, e = h.canvasConfig(cmd)
 	case cmd.Action == "local-screen-sample" && cmd.Via == "":
 		v, e = h.screenSample(cmd)
 	case cmd.Action == "local-desktop-renderer":
@@ -655,7 +661,7 @@ func (h *Host) dispatch(ctx context.Context, from, path string, b []byte) (any, 
 	case "owner":
 		var c Command
 		if e = json.Unmarshal(b, &c); e == nil {
-			if c.Action == "world" && (strings.HasPrefix(c.Value, "pixel-") || c.Value == "pigment-recycle" || strings.HasPrefix(c.Value, "house-") || c.Value == "house" || strings.HasPrefix(c.Value, "cleanup")) {
+			if c.Action == "world" && (strings.HasPrefix(c.Value, "pixel-") || strings.HasPrefix(c.Value, "pigment-") || c.Value == "desktop-supply" || strings.HasPrefix(c.Value, "house-") || c.Value == "house" || strings.HasPrefix(c.Value, "cleanup")) {
 				e = errors.New("manage image fragments on their local host")
 			} else {
 				v, e = h.onResident(ctx, c)

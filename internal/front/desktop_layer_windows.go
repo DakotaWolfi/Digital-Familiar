@@ -44,7 +44,11 @@ func (d *desk) updateDesktopLayer(force bool) {
 		return
 	}
 	d.layer = next
-	group := make([]uintptr, 0, len(d.pets)+len(d.toys)+1)
+	d.applyDesktopLayer(next)
+}
+
+func (d *desk) applyDesktopLayer(next desktopLayer) {
+	group := make([]uintptr, 0, len(d.pets)+len(d.toys)+len(d.bubbles)+1)
 	for win := range d.pets {
 		group = append(group, win)
 	}
@@ -54,12 +58,16 @@ func (d *desk) updateDesktopLayer(force bool) {
 	if next.mode == "pen" && d.pen != 0 {
 		group = append(group, d.pen)
 	}
+	// Position captions last so they sit above the sprites within the group.
+	for win := range d.bubbles {
+		group = append(group, win)
+	}
 	if len(group) == 0 {
 		return
 	}
 	if next.top {
 		for _, win := range group {
-			if api(user, "GetWindowLongPtrW", win, ^uintptr(19))&exTopmost == 0 {
+			if d.bubbles[win] != nil || api(user, "GetWindowLongPtrW", win, ^uintptr(19))&exTopmost == 0 {
 				api(user, "SetWindowPos", win, windowTopmost, 0, 0, 0, 0, layerFlags)
 			}
 		}
