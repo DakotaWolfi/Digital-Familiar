@@ -93,6 +93,16 @@ func requiredCycleMaterial(d *Durable, kind string) bool {
 	return false
 }
 
+func fragmentAbandonment(t Toy) int64 {
+	if touched := lastTouched(t); touched > 0 {
+		return touched
+	}
+	if t.FragmentWear != nil {
+		return t.FragmentWear.FirstSeen
+	}
+	return 0
+}
+
 func lifecycleEligible(d *Durable, f Familiar, t Toy) bool {
 	return inactivePossession(d, t) && (t.Owner == "" || t.Owner == f.ID) &&
 		(t.House == "" || houseAccess(d.Projects[t.House], f.ID)) && !requiredCycleMaterial(d, t.Kind)
@@ -146,7 +156,7 @@ func planItemLifecycle(d *Durable, f *Familiar, l *Life) bool {
 				}
 			}
 			if recycle && !valued && (deskOverflow && t.House == "" && t.State == "available" || pressure.Overall >= 75 || householdKind(d, "pixel") > max(6, len(d.Residents)*4) || suppliesFragmentRepair(t, needs)) &&
-				lastTouched(t) > 0 && now()-max(lastTouched(t), t.LastMaintained) >= 2*cycleDay && recyclingEligibility(d, t, f.ID).Reason == "" && recycleLifecycleArtwork(d, t, f.ID) == nil {
+				fragmentAbandonment(t) > 0 && now()-max(fragmentAbandonment(t), t.LastMaintained) >= 2*cycleDay && recyclingEligibility(d, t, f.ID).Reason == "" && recycleLifecycleArtwork(d, t, f.ID) == nil {
 				return cycleActivity(f, l, "organising", "recycle a spare fragment")
 			}
 		}

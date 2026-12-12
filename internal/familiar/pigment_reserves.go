@@ -167,11 +167,8 @@ func transferPigment(d *Durable, source, destination, colour string, units int) 
 		if from.Colours[colour] < units {
 			return errors.New("the donor has too few exact colour units")
 		}
-		total := 0
-		for _, n := range to.FragmentColours {
-			total += n
-		}
-		if to.FragmentColours[colour] == 0 && len(to.FragmentColours) >= maxColourKinds || total+units > maxColourPixels {
+		total, kinds := capacityExactColours(&to)
+		if !kinds[colour] && len(kinds) >= maxColourKinds || total+units > maxColourPixels {
 			return errors.New("the receiving colour reserve is full")
 		}
 	} else {
@@ -407,4 +404,24 @@ func planPigmentSharing(d *Durable, f *Familiar, l *Life) bool {
 		return false
 	}
 	return cycleActivity(f, l, "thinking", "ask a friend for pigment")
+}
+
+// Count reserved exact units against capacity until the painting settles.
+func capacityExactColours(d *Durable) (int, map[string]bool) {
+	total := 0
+	kinds := map[string]bool{}
+	for key, n := range d.FragmentColours {
+		total += n
+		kinds[key] = true
+	}
+	for _, draft := range d.PaintingDrafts {
+		if draft.Reserve != "" {
+			continue
+		}
+		for key, n := range draft.Colours {
+			total += n
+			kinds[key] = true
+		}
+	}
+	return total, kinds
 }

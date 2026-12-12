@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -24,6 +25,7 @@ type PaintingDraft struct {
 	Coverage             int `json:",omitempty"`
 	Passes, Required     int
 	Budget               Pigment
+	Colours              map[string]int `json:",omitempty"`
 	PlanUntil, Next      int64
 	Plan                 *DrawingPlan `json:",omitempty"`
 }
@@ -160,8 +162,17 @@ func startPainting(d *Durable, p Project, f *Familiar, l *Life, canvas Toy) {
 	if d.PaintingDrafts == nil {
 		d.PaintingDrafts = map[string]PaintingDraft{}
 	}
-	d.PaintingDrafts[f.ID] = draft
+	exactBefore := maps.Clone(ledger.FragmentColours)
 	setPaintBalance(&ledger, balance)
+	for key, n := range exactBefore {
+		if reserved := n - ledger.FragmentColours[key]; reserved > 0 {
+			if draft.Colours == nil {
+				draft.Colours = map[string]int{}
+			}
+			draft.Colours[key] = reserved
+		}
+	}
+	d.PaintingDrafts[f.ID] = draft
 	_ = setPigmentReserve(d, scope, reserveResult(&ledger))
 	taskActivity(f, l, "thinking", "plan a gallery painting", "I have set aside cloth and colours.")
 	logHouse(d, p.ID, f.ID, "planned painting", p.Name)
@@ -175,6 +186,12 @@ func endPainting(d *Durable, fid string, used Pigment) {
 	}
 	// The reserved balance is accounted for by creditPaint, so refunds fit.
 	ledger := reserveWithDrafts(d, draft.Reserve)
+	if len(draft.Colours) > 0 && ledger.FragmentColours == nil {
+		ledger.FragmentColours = map[string]int{}
+	}
+	for key, n := range draft.Colours {
+		ledger.FragmentColours[key] += n
+	}
 	if creditPaint(&ledger, used) {
 		_ = setPigmentReserve(d, draft.Reserve, reserveResult(&ledger))
 	}

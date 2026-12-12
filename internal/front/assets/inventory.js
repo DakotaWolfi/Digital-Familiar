@@ -204,6 +204,9 @@ function openArtwork(title,fragments,columns=Math.min(2,Math.max(1,fragments.len
  $('artwork-title').textContent=title;
  const extent=Math.max(24,Math.min(160,Math.floor((window.innerWidth-80)/columns/8)*8));
  const expanded=fragments.length===1&&fragments[0].PaintPNG;
+ $('artwork-preview').classList.remove('actual-size');
+ $('artwork-zoom').hidden=!expanded;$('artwork-zoom').setAttribute('aria-pressed','false');
+ $('artwork-zoom').textContent=tr('Actual pixels');
  previewTiles($('artwork-preview'),fragments,columns,expanded?Math.min(fragments[0].PixelSize,Math.max(128,window.innerWidth-84)):extent);
  const detail=$('fragment-condition');
  detail.replaceChildren();
@@ -235,6 +238,21 @@ function recyclingControls(t,state){
    Text:painting?'recycle painting into pigments':'recycle fragment into pigments'});
  };
  box.append(recycle);
+ const venue=currentHouse?.Structure;
+ const actor=t.Owner||$('house-visitor').value;
+ if(venue&&actor&&(venue.Owner===actor||venue.Kind==='community gallery'||venue.Kind==='community warehouse')){
+  const building=node('button','Recycle into building reserve');
+  building.disabled=recycle.disabled;
+  building.onclick=async()=>{
+   if(!confirm(tr('Permanently recycle this artwork into the building reserve?')))return;
+   try{
+    await hostWorld('pigment-reserve-recycle',{ID:actor,Other:venue.ID,Target:t.ID,Reserve:true});
+    await loadHouse();
+   }catch(e){$('notice').textContent=tr(e.message);}
+  };
+  box.append(building);
+ }
+
  if(state?.Reason)box.append(node('small',state.Reason));
  if(state?.Artwork){
   const open=node('button',tr('Inspect artwork')+' · '+state.ArtworkName);
@@ -255,6 +273,13 @@ wire('painting-cancel',async()=>{
 wire('gallery-cancel',async()=>{
  if(!confirm(tr('Cancel the mosaic and keep every fragment?')))return;
  await artworkAction('house-mosaic-cancel',{ID:''},{Reserve:true});
+});
+wire('artwork-zoom',()=>{
+ const on=$('artwork-preview').classList.toggle('actual-size');
+ $('artwork-zoom').setAttribute('aria-pressed',String(on));
+ $('artwork-zoom').textContent=tr(on?'Fit artwork':'Actual pixels');
+ const image=$('artwork-preview').querySelector('img');
+ if(image){if(on)image.setAttribute('width',String(image.naturalWidth));else image.width=Math.min(image.naturalWidth,Math.max(128,window.innerWidth-84));}
 });
 wire('artwork-close',()=>$('artwork-dialog').close());
 wire('item-pixel',()=>{const t=selectedItem();if(t?.Pixels||t?.PaintPNG)openArtwork(tr(t.Name),[t]);});

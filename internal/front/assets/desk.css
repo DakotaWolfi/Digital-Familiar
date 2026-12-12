@@ -184,3 +184,6 @@ main:has(#home-navigation){max-width:1180px;display:grid;grid-template-columns:1
  #home-navigation{grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
  #home-navigation a{min-height:44px}
 }
+
+#artwork-preview.actual-size{display:block;overflow:auto;max-width:calc(100vw - 76px);max-height:65vh}
+#artwork-preview.actual-size img{max-width:none;height:auto}

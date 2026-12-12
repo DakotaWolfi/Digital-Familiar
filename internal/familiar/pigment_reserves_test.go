@@ -39,3 +39,28 @@ func TestConnectionsPigmentGiftsConserveAndTravel(t *testing.T) {
 		}
 	})
 }
+
+func TestConnectionsCancellingPaintingRestoresReservedExactColours(t *testing.T) {
+	h := steppedMachine(t, "Colour studio", "desktop")
+	f := born(t, h, "Painter")
+	home := completeHouse(t, h, f, "den", 500, 700)
+	art := supply(t, h, "cloth", 500, 700)
+	want := PigmentReserve{Balance: Pigment{50000, 0, 100 * 2040}, Colours: map[string]int{"0000ff": 100}}
+	require(t, h.DB.update(func(d *Durable) error {
+		worldInit(d)
+		require(t, setPigmentReserve(d, home.ID, want))
+		artist := d.Residents[f.ID]
+		l := artist.life()
+		startPainting(d, home, &artist, &l, art)
+		draft := d.PaintingDrafts[f.ID]
+		if draft.Canvas == "" || draft.Reserve != home.ID || draft.Colours["0000ff"] == 0 {
+			t.Fatal("no exact colours reserved", draft)
+		}
+		endPainting(d, f.ID, Pigment{})
+		got := pigmentReserve(d, home.ID)
+		if got.Balance != want.Balance || got.Colours["0000ff"] != 100 {
+			t.Fatal("cancellation consumed exact colours", got)
+		}
+		return nil
+	}))
+}

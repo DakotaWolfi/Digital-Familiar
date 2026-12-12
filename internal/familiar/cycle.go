@@ -16,9 +16,10 @@ const (
 
 // FragmentWear holds a lost-pixel mask. Pixels always retains the original RGB.
 type FragmentWear struct {
-	Missing string `json:",omitempty"`
-	At      int64
-	Debt    int64 `json:",omitempty"`
+	Missing   string `json:",omitempty"`
+	FirstSeen int64  `json:",omitempty"`
+	At        int64
+	Debt      int64 `json:",omitempty"`
 }
 
 type FragmentCondition struct {
@@ -160,10 +161,14 @@ func ageFragment(t Toy, rate int64, current int64) Toy {
 		return t
 	}
 	if t.FragmentWear == nil {
-		t.FragmentWear = &FragmentWear{At: current}
+		t.FragmentWear = &FragmentWear{At: current, FirstSeen: current}
 		return t
 	}
 	wear := *t.FragmentWear
+	if wear.FirstSeen == 0 {
+		wear.FirstSeen = wear.At
+		t.FragmentWear = &wear
+	}
 	if current <= wear.At {
 		return t
 	}
@@ -262,10 +267,8 @@ func recoverExactColours(d *Durable, t Toy) {
 	if d.FragmentColours == nil {
 		d.FragmentColours = map[string]int{}
 	}
-	total := 0
-	for _, n := range d.FragmentColours {
-		total += n
-	}
+	total, kinds := capacityExactColours(d)
+
 	for i := range len(rgb) / 3 {
 		if total >= maxColourPixels {
 			break
@@ -274,10 +277,11 @@ func recoverExactColours(d *Durable, t Toy) {
 			continue
 		}
 		key := hex.EncodeToString(rgb[i*3 : i*3+3])
-		if d.FragmentColours[key] == 0 && len(d.FragmentColours) >= maxColourKinds {
+		if !kinds[key] && len(kinds) >= maxColourKinds {
 			continue
 		}
 		d.FragmentColours[key]++
+		kinds[key] = true
 		total++
 	}
 }

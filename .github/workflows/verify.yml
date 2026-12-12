@@ -491,7 +491,7 @@ jobs:
             python3 -m playwright install chromium --only-shell
             browser=()
           fi
-          bash "$portal/tests/local.sh" python3 "$PWD/scripts/global-travel-smoke.py" --binary "$RUNNER_TEMP/familiar-hub-smoke" --dashboard "${browser[@]}"
+          bash "$portal/tests/local.sh" python3 "$PWD/scripts/global-travel-smoke.py" --binary "$RUNNER_TEMP/familiar-hub-smoke" --device-pairing --dashboard "${browser[@]}"
 
   release:
     name: Package & Publish

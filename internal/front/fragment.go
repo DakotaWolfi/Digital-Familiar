@@ -1,25 +1,53 @@
 package front
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"image"
 	"image/color"
 	"image/draw"
 	"strconv"
 	"strings"
+	"sync"
 
 	"collar.pet/familiar/internal/familiar"
 )
 
+var paintingCache struct {
+	sync.Mutex
+	key    [4][32]byte
+	raster [4]*image.NRGBA
+	next   int
+}
+
+func cachedPainting(t familiar.Toy) *image.NRGBA {
+	key := sha256.Sum256(t.PaintPNG)
+	paintingCache.Lock()
+	defer paintingCache.Unlock()
+	for i, k := range paintingCache.key {
+		if key == k {
+			r := paintingCache.raster[i]
+			if r != nil && r.Bounds().Dx() == t.PixelSize && r.Bounds().Dy() == t.PixelHeight {
+				return r
+			}
+			break
+		}
+	}
+	raster, err := t.PaintingImage()
+	if err != nil {
+		return nil
+	}
+	src := image.NewNRGBA(raster.Bounds())
+	draw.Draw(src, src.Bounds(), raster, raster.Bounds().Min, draw.Src)
+	i := paintingCache.next
+	paintingCache.key[i], paintingCache.raster[i] = key, src
+	paintingCache.next = (i + 1) % len(paintingCache.key)
+	return src
+}
+
 func fragmentImage(t familiar.Toy) *image.NRGBA {
 	if len(t.PaintPNG) != 0 {
-		raster, err := t.PaintingImage()
-		if err != nil {
-			return nil
-		}
-		src := image.NewNRGBA(raster.Bounds())
-		draw.Draw(src, src.Bounds(), raster, raster.Bounds().Min, draw.Src)
-		return src
+		return cachedPainting(t)
 	}
 	w, h, raw := t.PixelSize, t.PixelHeight, t.Pixels
 	if h == 0 {
