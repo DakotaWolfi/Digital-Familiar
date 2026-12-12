@@ -61,6 +61,12 @@ func toyChoice(f Familiar, l Life, toys []Toy) Toy {
 			continue
 		}
 		n := taste(f, "toy/"+t.Kind) + l.Habits["toy/"+t.Kind] + int(seedOf(f.ID+t.ID, f.Schedule.Steps)%4)
+		if t.Owner == f.ID && t.Favourite {
+			n += 12
+		}
+		if isPlayToy(t) {
+			n -= (100 - t.normal("").Durability) / 15
+		}
 		if t.ID == l.Toy {
 			n -= 5
 		}

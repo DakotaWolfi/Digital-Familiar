@@ -287,7 +287,11 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 		if v.Structure {
 			n = max(42, size*7/8)
 		}
-		box := itemBox(a[i].point(v.X, v.Y, float64(n)), n).Sub(tl)
+		x, y := v.X, v.Y
+		if v.Flight != nil {
+			x, y = v.Flight.Position(float64(t.UnixMilli()) / 1000)
+		}
+		box := itemBox(a[i].point(x, y, float64(n)), n).Sub(tl)
 		sprite := itemImage(n)
 		if illustrated && v.Kind != "pixel" && v.Pixels == "" && (v.Texture == "" || v.Building != nil) {
 			sprite.illustrated(image.Rect(0, 0, n, n), objectFrame(v), true)

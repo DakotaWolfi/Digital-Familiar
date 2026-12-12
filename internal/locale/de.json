@@ -1581,5 +1581,22 @@
   "Load the current settings first.": "Lade zuerst die aktuellen Einstellungen.",
   "Saved settings changed on this host. Copy your draft, then reload before saving.": "Die gespeicherten Geräteeinstellungen haben sich geändert. Kopiere deinen Entwurf und lade die Einstellungen neu.",
   "Household expeditions": "Haushaltsexpeditionen",
-  "Global visits and Travel Hub": "Globale Besuche und Reisezentrale"
+  "Global visits and Travel Hub": "Globale Besuche und Reisezentrale",
+  "State quota (KiB)": "Speicherquote (KiB)",
+  "Save state quota": "Speicherquote speichern",
+  "Saved state": "Gespeicherter Zustand",
+  "At or above quota": "Quote erreicht oder überschritten",
+  "Approaching quota": "Quote bald erreicht",
+  "Collection pressure": "Sammeldruck",
+  "Inspect fragment integrity": "Fragmentzustand prüfen",
+  "Fragment integrity": "Fragmentzustand",
+  "Colours needed": "Benötigte Farben",
+  "Matching pixels available": "Verfügbare passende Pixel",
+  "Restore matching pixels": "Passende Pixel wiederherstellen",
+  "Pause autonomous recycling": "Autonomes Recycling pausieren",
+  "Group chase": "Gemeinsames Fangspiel",
+  "Active game": "Laufendes Spiel",
+  "Join game": "Spiel beitreten",
+  "Leave game": "Spiel verlassen",
+  "Change Always on top from the Digital Familiar tray menu or a desktop companion’s context menu.": "Immer im Vordergrund lässt sich im Digital-Familiar-Infobereich oder im Kontextmenü eines Desktop-Gefährten ändern."
 }

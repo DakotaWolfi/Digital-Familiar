@@ -90,6 +90,19 @@ func TestNativeDesktop(t *testing.T) {
 	if style&0x08080008 != 0x08080008 || style&0x20 != 0 {
 		t.Fatalf("default sprite input or layered/nonactivating/topmost styles incorrect: %#x", style)
 	}
+	// Exercise the live native preference while the same companion is present.
+	send(main, 0x111, 203, 0)
+	wait("desktop layer clears topmost without hiding the companion", func() bool {
+		return find("Familiar.Pet", "Aster desktop check") == pet &&
+			api(user, "GetWindowLongPtrW", pet, ^uintptr(19))&exTopmost == 0 &&
+			api(user, "IsWindowVisible", pet) != 0
+	})
+	send(main, 0x111, 203, 0)
+	wait("always-on-top restores the topmost style", func() bool {
+		return find("Familiar.Pet", "Aster desktop check") == pet &&
+			api(user, "GetWindowLongPtrW", pet, ^uintptr(19))&exTopmost != 0 &&
+			api(user, "IsWindowVisible", pet) != 0
+	})
 	// External hiding and native window destruction should reconcile against
 	// the local scene without a backend restart or an owner setting change.
 	api(user, "ShowWindow", pet, 0)

@@ -9,8 +9,8 @@ import (
 )
 
 type objectArtKey struct {
-	kind                 string
-	variant, tier, stage int
+	kind                       string
+	variant, tier, stage, wear int
 }
 
 var objectArt = struct {
@@ -21,6 +21,7 @@ var objectArt = struct {
 func illustratedObject(t familiar.Toy) *image.NRGBA {
 	k := objectArtKey{kind: worldArtKind(t.Kind), stage: 4}
 	if t.Building != nil {
+		k.wear = exteriorWear(t.Condition)
 		k.variant, k.tier = max(1, min(3, t.Building.Variant)), max(1, min(4, t.Building.Tier))
 	}
 	if t.Structure && t.Progress < 100 {
@@ -70,6 +71,9 @@ func (d *drawing) drawWorldArt(k objectArtKey) {
 	green, teal := rgb(0x7d9d79), rgb(0x488180)
 	if supportedBuilding(k.kind) {
 		d.drawBuildingArt(k)
+		if k.stage == 4 {
+			d.drawExteriorWear(k.wear)
+		}
 		return
 	}
 	d.oval(64, 101, 43, 9, shadow)

@@ -33,7 +33,7 @@ jobs:
           go-version: '1.27.4'
           cache: true
       - run: go vet ./...
-      - run: go test -v -race -count=1 ./...
+      - run: go test -v -race -count=1 -timeout 8m ./...
       - name: Repeat storage and gallery simulations under the race detector
         run: go test -v -race -count=4 -run 'Test(SpecializedStorage|CommunalMosaic|MosaicCancellation|MosaicShapes|PigmentRecycling|AutonomousPainting|LightingFinishesWithFullPhysicalStorage)' ./internal/familiar
       - run: go build -tags familiar_demo -o familiar-demo.exe ./cmd/familiar
@@ -90,6 +90,15 @@ jobs:
           git archive 2e9423690af42e47cd0fcdf2c4a658f27cfe2fec | tar -x -C "$previous"
           (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0413-fixture.exe ./cmd/familiar)
           python scripts/inventory-upgrade-smoke.py ./familiar-v0413-fixture.exe ./familiar-demo.exe 0.4.13
+      - name: Upgrade the v0.4.14 household
+        shell: bash
+        run: |
+          previous=$(mktemp -d ./familiar-v0414-source.XXXXXX)
+          trap 'rm -rf "$previous" familiar-v0414-fixture.exe' EXIT
+          git fetch --depth 1 origin f0df3d2a00bcf004106de285e23eb1ea8d64900d
+          git archive f0df3d2a00bcf004106de285e23eb1ea8d64900d | tar -x -C "$previous"
+          (cd "$previous" && go build -buildvcs=false -tags familiar_demo -o ../familiar-v0414-fixture.exe ./cmd/familiar)
+          python scripts/upgrade-smoke.py ./familiar-v0414-fixture.exe ./familiar-demo.exe same
       - if: runner.os == 'Linux'
         run: python scripts/application-restart-smoke.py ./familiar-demo.exe
       - run: python scripts/demo.py --binary ./familiar-demo.exe
@@ -137,6 +146,16 @@ jobs:
             python scripts/embedded-habitat-smoke.py --binary ./familiar-demo.exe
           fi
       - if: runner.os == 'Linux'
+        name: Verify Firefox owner controls and exact-colour repair
+        run: |
+          python -m playwright install --with-deps firefox
+          python scripts/living-cycle-smoke.py --binary ./familiar-demo.exe --firefox --screenshots verification
+      - if: runner.os == 'Linux' && !cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Living-Cycle-dashboard
+          path: verification/
+      - if: runner.os == 'Linux'
         name: Verify novelty priority against the FMI Printstation with a mock sender
         run: |
           mkdir "$RUNNER_TEMP/fmi-station"
@@ -169,6 +188,27 @@ jobs:
       - name: Repeat community and handoff scenarios under the race detector
         if: ${{ !cancelled() && runner.os == 'Windows' && github.head_ref == 'feature/pocket-companions-v0411' }}
         run: go test -v -race -count=3 -run '^(TestLittleArchitectsAndExplorersDemonstration|TestLightingFinishesWithFullPhysicalStorage|TestGiftHandoffChecksBothLocalAndForeignProximity|TestNeighboursDemonstration)$' ./internal/familiar
+  sustainability:
+    name: Accelerated household sustainability
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.4'
+          cache: true
+      - name: Simulate 7, 30, 90 and 365 days
+        run: |
+          set -o pipefail
+          mkdir -p verification
+          go test -v -count=1 -tags familiar_sustainability -timeout 15m -run '^TestLivingCycleSustainability$' ./internal/familiar | tee verification/simulation.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Living-Cycle-sustainability
+          path: verification/simulation.txt
+          if-no-files-found: error
   arm64:
     name: Linux ARM64
     runs-on: ubuntu-24.04-arm
@@ -181,7 +221,7 @@ jobs:
       - name: Native ARM64 runtime, upgrade and interrupted journeys
         run: |
           test "$(uname -m)" = aarch64
-          go test -race -count=1 ./...
+          go test -race -count=1 -timeout 8m ./...
           go build -tags familiar_demo -o familiar-demo ./cmd/familiar
           python3 scripts/legacy-fixture.py legacy-fixture
           python3 scripts/upgrade-smoke.py ./legacy-fixture ./familiar-demo
@@ -372,6 +412,25 @@ jobs:
           path: dist/roaming-screenshots/
           if-no-files-found: ignore
 
+      - if: github.event_name == 'pull_request'
+        name: Prepare the verified Android test APK for download
+        run: |
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          version_code=$(python3 scripts/release_metadata.py --android-version-code)
+          badging=$("$sdk/aapt2" dump badging dist/debug-side/Familiar-android.apk)
+          grep -F "package: name='ch.collarpet.familiar.living.hotfix' versionCode='$version_code' versionName='$(cat VERSION)'" <<< "$badging"
+          grep -F "'arm64-v8a'" <<< "$badging"
+          "$sdk/apksigner" verify dist/debug-side/Familiar-android.apk
+          mkdir -p dist/verification-android
+          cp dist/debug-side/Familiar-android.apk dist/verification-android/Familiar-android-verification.apk
+          (cd dist/verification-android && sha256sum Familiar-android-verification.apk > SHA256SUMS)
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Familiar-Android-verification
+          path: dist/verification-android/
+          if-no-files-found: error
+
   global-hub:
     name: Global Travel Hub
     runs-on: ubuntu-latest
@@ -411,7 +470,7 @@ jobs:
 
   release:
     name: Package & Publish
-    needs: [runtime, arm64, android, global-hub]
+    needs: [runtime, sustainability, arm64, android, global-hub]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

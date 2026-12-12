@@ -52,6 +52,11 @@ func tickGift(d *Durable, f *Familiar, l *Life, w Work, host string) {
 		// Manual offers remain available for the owner to accept. An autonomous
 		// visitor may accept after a visible greeting and a brief pause.
 		if w.Source == "autonomous" && w.Expires-now() <= 24 && residentCanAcceptGift(d, g) {
+			if !wantsAutonomousGift(d, t, g) {
+				interruptWork(d, f.ID)
+				chooseActivity(f, l, "sitting", "finish the gift visit", "I kept the possession.", 8)
+				return
+			}
 			f.setLife(*l)
 			d.Residents[f.ID] = *f
 			if respondGift(d, Command{ID: g.ID, Target: f.ID, Other: t.ID, Reserve: true}) == nil {
@@ -131,6 +136,34 @@ func residentGiftAtRecipient(d *Durable, w Work, f, g Familiar) bool {
 	return d.HouseOccupants[f.ID] == "" && display == w.Display && nearby([2]int{w.X, w.Y}, at, 116)
 }
 
+// A gift uses the recipient’s physical storage space and category. The
+// search skips full or inaccessible homes and does not change item custody.
+func giftStorage(d *Durable, item Toy, recipient string) (Project, bool) {
+	item.Owner, item.Gift = recipient, true
+	if p := d.Projects[d.HouseOccupants[recipient]]; houseAccess(p, recipient) && !p.Hidden && !p.Locked && canStore(d, p.ID, storedAt(item, p.ID)) {
+		return p, true
+	}
+	return storageDestination(d, item, recipient)
+}
+
+func wantsAutonomousGift(d *Durable, t Toy, recipient Familiar) bool {
+	if requiredCycleMaterial(d, t.Kind) {
+		return false
+	}
+	for _, existing := range d.Objects {
+		if existing.Owner == recipient.ID && existing.Gift && existing.Kind == t.Kind {
+			return false
+		}
+	}
+	for _, existing := range inventory(recipient) {
+		if existing.Gift && existing.Kind == t.Kind {
+			return false
+		}
+	}
+	_, fits := giftStorage(d, t, recipient.ID)
+	return fits
+}
+
 func respondGift(d *Durable, c Command) error {
 	w, ok := d.Work[c.Target]
 	f, from := d.Residents[c.Target]
@@ -146,21 +179,22 @@ func respondGift(d *Durable, c Command) error {
 	if !residentCanAcceptGift(d, g) || !residentGiftAtRecipient(d, w, f, g) {
 		return fmt.Errorf("%s is busy or too far away to accept the gift", g.Name)
 	}
-	delete(d.Work, f.ID)
+	original := t
+	p, hasStorage := giftStorage(d, t, g.ID)
+	if w.Source == "autonomous" && !hasStorage {
+		return errors.New("The recipient has no storage space for this gift.")
+	}
 	t.Gift, t.Stack, t.Interior = true, "", nil
 	t.Owner, t.Actor, t.State, t.House, t.Touched, t.Shared = g.ID, "", "available", "", now(), false
-	p, ok := nearbyHouse(d, t)
-	if inside := d.Projects[d.HouseOccupants[g.ID]]; houseAccess(inside, g.ID) {
-		p, ok = inside, true
-	}
-	if ok && houseAccess(p, g.ID) && canStore(d, p.ID, storageOwner(p, t, g.ID)) {
+	if hasStorage {
 		t.State, t.House, t.X, t.Y, t.Display = "stored", p.ID, p.X, p.Y, p.Display
-		logHouse(d, p.ID, g.ID, "received gift", t.Name)
 	}
-	if t.State == "available" && !looseRoom(d, t.Kind, t.ID) && !chargesLoose(d, d.Objects[t.ID]) {
+	if t.State == "available" && !looseRoom(d, t.Kind, t.ID) && !chargesLoose(d, original) {
 		return errors.New("There is no room to put down the gift.")
 	}
-	d.Objects[t.ID] = t
+	// The autonomous tick also calls this function. Stage the relationships
+	// and memories before mutating the world so admission failure keeps custody.
+	f, g = copyState(f), copyState(g)
 	l := g.life()
 	learn(&l, "collect", 1)
 	if d.Work[g.ID].Kind == "" && l.Session == "" && !contains([]string{"sleeping", "resting"}, g.Schedule.Activity) {
@@ -174,6 +208,11 @@ func respondGift(d *Durable, c Command) error {
 	g.remember("gift", "Received "+t.Name+" from "+f.Name+".", f.ID, "private")
 	if !stateFits(d.Config, f) || !stateFits(d.Config, g) {
 		return errors.New("gift exceeds resident state quota")
+	}
+	delete(d.Work, f.ID)
+	d.Objects[t.ID] = t
+	if hasStorage {
+		logHouse(d, p.ID, g.ID, "received gift", t.Name)
 	}
 	d.Residents[f.ID], d.Residents[g.ID] = f, g
 	return nil
@@ -229,7 +268,7 @@ func socialInitiative(d *Durable, f *Familiar, l *Life, host string) bool {
 		if t.Kind == "ball" && (ball.ID == "" || t.ID < ball.ID) {
 			ball = t
 		}
-		if f.Relationships[other.ID] > 1 && (food(t.Kind) || t.Kind == "crystal" || t.Kind == "component") && (gift.ID == "" || t.ID < gift.ID) {
+		if f.Relationships[other.ID] > 1 && (food(t.Kind) || t.Kind == "crystal" || t.Kind == "component") && (gift.ID == "" || t.ID < gift.ID) && wantsAutonomousGift(d, t, other) {
 			gift = t
 		}
 	}

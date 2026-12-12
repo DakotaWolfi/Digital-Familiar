@@ -30,6 +30,8 @@ var errAbsent = errors.New("familiar is not active here")
 type Memory struct {
 	ID, Kind, Text, Visibility, Other string
 	At                                int64
+	Repeated                          int   `json:",omitempty"`
+	LastAt                            int64 `json:",omitempty"`
 }
 type Journey struct {
 	Tx, From, To, Reason string
@@ -54,7 +56,7 @@ type Familiar struct {
 }
 
 func (f *Familiar) remember(kind, text, other, vis string) {
-	f.Memories = append(f.Memories, Memory{id(), kind, text, vis, other, now()})
+	f.Memories = append(f.Memories, Memory{ID: id(), Kind: kind, Text: text, Visibility: vis, Other: other, At: now()})
 }
 
 type Transfer struct {
@@ -112,6 +114,10 @@ func defaults(name string) Config {
 }
 
 type Durable struct {
+	FragmentColours map[string]int `json:",omitempty"`
+	LastItemCycle   int64          `json:",omitempty"`
+	Cycle           CycleStats     `json:",omitzero"`
+
 	Global           *hubState                  `json:",omitempty"`
 	Printing         *PrintSettings             `json:",omitempty"`
 	PrintUI          *bool                      `json:",omitempty"`

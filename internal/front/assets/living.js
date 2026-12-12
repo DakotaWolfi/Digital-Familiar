@@ -48,7 +48,12 @@ function showVitals(v,source){
  detailLine('Current goal',tr(life.Goal||'Settle in'));detailLine('Why',tr(life.Reason||'Getting to know this host.'));
  if(life.Personal)detailLine('Personal project',tr(life.Personal.Kind));
  if(life.SocialStatus)detailLine('Social opportunities',tr(life.SocialStatus));
- detailLine('Resources','Tier '+v.Performance.Tier+' · '+Math.ceil(v.StateBytes/1024)+' KiB saved · '+v.Budget.RAMMiB+' MiB RAM budget');
+ detailLine('Resources','Tier '+v.Performance.Tier+' · '+v.Budget.RAMMiB+' MiB RAM');
+ const quota=v.Budget.StateKiB, usage=Math.ceil(v.StateBytes/1024);
+ detailLine('Saved state',usage+' / '+quota+' KiB'+(v.StateBytes>=quota*1024?' · '+tr('At or above quota'):v.StateBytes>=quota*768?' · '+tr('Approaching quota'):''));
+ $('state-budget').hidden=v.Residence.ID!==local.Host.ID;
+ const quotaField=$('resident-quota');
+ if(quotaField.dataset.resident!==f.ID||document.activeElement!==quotaField&&!quotaField.dataset.edited){quotaField.value=quota;quotaField.dataset.resident=f.ID;delete quotaField.dataset.edited;}
  $('friends').replaceChildren(node('h3','Relationships'),...(Object.entries(f.Relationships||{}).map(([id,n])=>node('p',petName(id)+' · '+n))));
  $('journeys').replaceChildren(node('h3','Recent journeys'),...(f.History||[]).slice(-5).reverse().map(j=>node('p',name(j.From)+' → '+name(j.To)+' · '+j.Reason)));
  $('variables').textContent=JSON.stringify({epoch:f.Epoch,schedule:f.Schedule,energy:life.Energy,interest:life.Interest,nextChange:new Date(f.Schedule.Next*1000).toLocaleTimeString(),socialSession:life.Session,personality:f.Personality,performance:v.Performance,stateBytes:v.StateBytes},null,2);
@@ -64,7 +69,7 @@ function drawHabitat(ts){
  for(const [base,ampl,color] of (dark?[[109,18,'#394658'],[138,12,'#354f50'],[166,5,'#2a413a']]:[[109,18,'#a6c6b9'],[138,12,'#83a99b'],[166,5,'#587e70']])){
   c.fillStyle=color;c.beginPath();c.moveTo(0,h);for(let x=0;x<=w+8;x+=8)c.lineTo(x,base+Math.sin(x/79+base)*ampl+Math.cos(x/44)*ampl*.4);c.lineTo(w,h);c.fill();
  }
- for(const toy of inspected.Objects||[])window.drawWorldObject?.(c,toy,(.08+.84*toy.X/1000)*w,(.49+.46*toy.Y/1000)*h,ts);
+ for(const toy of inspected.Objects||[]){const [x,y]=worldPosition(toy);window.drawWorldObject?.(c,toy,(.08+.84*x/1000)*w,(.49+.46*y/1000)*h,ts);}
  if(pointMode){c.strokeStyle='#fdfbed';c.lineWidth=2;c.strokeRect(w*keyboardPoint.x/1000-6,h*keyboardPoint.y/1000-6,12,12)}
  if(!spriteMeta||!atlas.complete)return;
  const residents=(inspected.LocalResidents||[]).filter(r=>!r.Scene?.Inside), me=residents.find(r=>r.ID===focus);
@@ -196,3 +201,15 @@ setInterval(async()=>{if(!focus||!inspected||pointMode||document.hidden||documen
 function habitatSpeech(c,text,center,anchor,w,h,elapsed,boxes){
  paintCaption(c,text,center,anchor,w,h,boxes,{speech:true,elapsed});
 }
+
+$('resident-quota').oninput=()=>{$('resident-quota').dataset.edited='1';};
+wire('save-resident-quota',async()=>{
+ const v=inspected, field=$('resident-quota');
+ if(!v||v.Residence.ID!==local.Host.ID||!field.reportValidity()||!field.value)return;
+ const cfg=await call('config'), id=v.Familiar.ID;
+ if(focus!==id)return;
+ cfg.ResidentLimits={...cfg.ResidentLimits,[id]:{RAMMiB:v.Budget.RAMMiB,StateKiB:Number(field.value)}};
+ await call('configure',{Settings:cfg});
+ delete field.dataset.edited;
+ await refresh();
+});

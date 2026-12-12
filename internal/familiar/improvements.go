@@ -434,7 +434,11 @@ func workOnImprovement(d *Durable, p Project, f *Familiar, l *Life, host string,
 			items = append(items, t)
 		}
 	}
+	looseFirst := loosePressure(d) >= 75
 	sort.Slice(items, func(i, j int) bool {
+		if looseFirst && (items[i].State == "available") != (items[j].State == "available") {
+			return items[i].State == "available"
+		}
 		if (items[i].House == p.ID) != (items[j].House == p.ID) {
 			return items[i].House == p.ID
 		}
@@ -563,6 +567,7 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 				}
 			} else if _, ok := c.Parts[a.Goal]; ok {
 				c.Parts[a.Goal] = 100
+				d.Cycle.HouseRepairs++
 			} else {
 				if !contains(c.Features, a.Goal) {
 					c.Features = append(c.Features, a.Goal)
@@ -575,6 +580,7 @@ func tickImprovement(d *Durable, f *Familiar, l *Life, w Work) {
 		for _, id := range a.Delivered {
 			if d.Objects[id].ReservedFor == p.ID {
 				delete(d.Objects, id)
+				d.Cycle.MaterialsUsed++
 			}
 		}
 		if furniture.Kind != "" {

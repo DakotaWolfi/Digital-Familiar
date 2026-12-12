@@ -114,12 +114,22 @@ func drawBuilding(t familiar.Toy, b func(int32, int32, int32, int32, uintptr)) {
 	if v == 3 {
 		b(13, 12, 1, 2, window)
 	}
+	wear := exteriorWear(t.Condition)
+	for i, p := range [][2]int32{{9, 5}, {4, 10}, {5, 13}, {8, 12}, {11, 11}, {12, 8}} {
+		band := (wear >> (2 * i)) & 3
+		if band > 0 {
+			b(p[0], p[1], 1, 1, 0x64504a)
+		}
+		if band > 1 {
+			b(p[0]+1, p[1]+1, 1, 1, 0x64504a)
+		}
+	}
 }
 
 func worldImage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	number := func(k string) int { v, _ := strconv.Atoi(q.Get(k)); return v }
-	t := familiar.Toy{Kind: q.Get("kind"), Structure: q.Get("structure") == "1", Progress: 100}
+	t := familiar.Toy{Kind: q.Get("kind"), Condition: exteriorCondition(q.Get("wear")), Structure: q.Get("structure") == "1", Progress: 100}
 	if q.Has("progress") {
 		t.Progress = number("progress")
 	}
@@ -140,7 +150,7 @@ func buildingImage(w http.ResponseWriter, r *http.Request) {
 	}
 	number := func(k string) int { v, _ := strconv.Atoi(q.Get(k)); return v }
 	img := image.NewNRGBA(image.Rect(0, 0, 32, 32))
-	t := familiar.Toy{Kind: q.Get("kind"), Structure: true, Progress: 100, Building: &familiar.BuildingAppearance{Tier: number("tier"), Variant: number("variant")}}
+	t := familiar.Toy{Kind: q.Get("kind"), Condition: exteriorCondition(q.Get("wear")), Structure: true, Progress: 100, Building: &familiar.BuildingAppearance{Tier: number("tier"), Variant: number("variant")}}
 	drawBuilding(t, func(x, y, width, height int32, c uintptr) {
 		rect := image.Rect(2*int(x), 2*int(y), 2*int(x+width), 2*int(y+height))
 		shade := color.NRGBA{R: byte(c), G: byte(c >> 8), B: byte(c >> 16), A: 255}

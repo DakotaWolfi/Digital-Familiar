@@ -73,14 +73,16 @@ function pixelSource(t){
  let raw=t.Pixels,w=t.PixelSize,h=t.PixelHeight||w;
  if(t.Texture){const parts=t.Texture.split(':');w=h=Number(parts[0]);raw=parts[1]}
  if(!raw||!Number.isInteger(w)||!Number.isInteger(h)||w<4||w>64||h<4||h>64||raw.length!==w*h*6)return null;
- const key=w+'x'+h+':'+raw;
+ const mask=t.Texture?'':t.FragmentWear?.Missing||'';
+ const key=w+'x'+h+':'+raw+':'+mask;
  let art=pixelArt.cache.get(key);
  if(!art){
   if(!/^[a-f0-9]+$/i.test(raw))return null;
   art=document.createElement('canvas');art.width=w;art.height=h;
   const cx=art.getContext('2d'),im=cx.createImageData(w,h);
   for(let i=0;i<w*h;i++){
-   for(let ch=0;ch<3;ch++)im.data[i*4+ch]=parseInt(raw.slice(i*6+ch*2,i*6+ch*2+2),16);
+   const b=Math.floor(i/8)*2, damaged=parseInt(mask.slice(b,b+2),16)&(1<<(i%8));
+   for(let ch=0;ch<3;ch++)im.data[i*4+ch]=damaged?[44,46,47][ch]:parseInt(raw.slice(i*6+ch*2,i*6+ch*2+2),16);
    im.data[i*4+3]=255;
   }
   cx.putImageData(im,0,0);
@@ -100,6 +102,16 @@ function pixelArt(c,t,x,y,extent,fit=false){
 }
 pixelArt.cache=new Map();
 
+function worldPosition(t){
+ const f=t.Flight;
+ if(!f||f.Ends<=f.Starts)return [t.X,t.Y];
+ const r=Math.min(1,Math.max(0,(Date.now()/1000-f.Starts)/(f.Ends-f.Starts)));
+ return [f.From[0]+r*(f.To[0]-f.From[0]),Math.max(40,f.From[1]+r*(f.To[1]-f.From[1])-4*r*(1-r)*(f.Roll?12:155))];
+}
+function worldWear(t){
+ const parts=t.Condition?.Parts||t.Condition||{};
+ return ['roof','walls','floor','entrance','supports','equipment'].reduce((n,k,i)=>n|((parts[k]<50?2:parts[k]<80?1:0)<<(2*i)),0);
+}
 function worldArtURL(t){
  const b=t.Building||t.Appearance;
  const structure=t.Structure||b?.Type;
@@ -107,6 +119,7 @@ function worldArtURL(t){
  if(structure)q.set('progress',t.Progress==null?100:Math.min(100,Math.floor(t.Progress/25)*25));
  if(b?.Tier)q.set('tier',b.Tier);
  if(b?.Variant)q.set('variant',b.Variant);
+ if(structure)q.set('wear',worldWear(t));
  q.set('art',artworkRevision);
  return '/world-art.png?'+q;
 }

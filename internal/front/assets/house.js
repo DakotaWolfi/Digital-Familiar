@@ -332,7 +332,7 @@ async function loadHouse(fill=false){
  const perks=h.Benefits;
  $('house-benefits').textContent=tr('Current benefits')+' · '+tr('Rest recovery')+' +'+perks.Recovery+' · '+tr('Decor slots')+' +'+perks.DecorSlots+(perks.Workshop?' · '+tr('Workshop access'):'');
  $('house-next').textContent=h.NextMaterials?tr('Next tier materials')+' · '+materialsSummary(h.NextMaterials)+' · '+tr('Rest recovery')+' +'+h.NextBenefits.Recovery+' · '+tr('Decor slots')+' +'+h.NextBenefits.DecorSlots+(h.NextBenefits.Workshop?' · '+tr('Workshop access'):''):tr('Highest tier reached');
- const sketch=buildingSprite(p);if(sketch)$('house-exterior').src=sketch.src;else $('house-exterior').src='/building.png?'+new URLSearchParams({kind:p.Kind,tier:p.Appearance?.Tier||1,variant:p.Appearance?.Variant||1});
+ const sketch=buildingSprite(p);if(sketch)$('house-exterior').src=sketch.src;else $('house-exterior').src='/building.png?'+new URLSearchParams({kind:p.Kind,tier:p.Appearance?.Tier||1,variant:p.Appearance?.Variant||1,wear:worldWear(p)});
  $('house-owner').textContent=tr('Owner')+' · '+(tr(p.OwnerLabel||'Unoccupied'));
  $('house-technical').textContent=p.ID+' · ('+p.X+', '+p.Y+')';
  $('house-condition').textContent=h.Overall+'%';$('house-level').textContent=h.Condition.Level;$('house-comfort').textContent=h.Comfort+'%';
@@ -434,7 +434,7 @@ if(houseID){
  setInterval(animateInterior,165);
 }
 
-const cleanupFields={Loose:'limit-loose',Materials:'limit-materials',Electronics:'limit-electronics',Food:'limit-food',Toys:'limit-toys',Decorations:'limit-decorations',Pixels:'limit-pixels',Buried:'limit-buried',Stored:'limit-stored',RetentionHours:'retention',SocialMinutes:'social-frequency',Automatic:'auto-cleanup',HideObjects:'hide-world'};
+const cleanupFields={Loose:'limit-loose',Materials:'limit-materials',Electronics:'limit-electronics',Food:'limit-food',Toys:'limit-toys',Decorations:'limit-decorations',Pixels:'limit-pixels',Buried:'limit-buried',Stored:'limit-stored',RetentionHours:'retention',SocialMinutes:'social-frequency',Automatic:'auto-cleanup',HideObjects:'hide-world',DisableLifecycleRecycling:'lifecycle-recycling'};
 const num=id=>Number($(id).value);
 function loadClutter(v){
  for(const [k,id] of Object.entries(cleanupFields)){

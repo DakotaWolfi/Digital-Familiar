@@ -254,13 +254,19 @@ func planCommunityDonation(d *Durable, f *Familiar, l *Life) bool {
 	}
 	l.Cooldown["community donation"] = now() + 180
 	var candidate Toy
+	reserve := map[string]int{}
+	for _, t := range d.Objects {
+		if t.House == depot.ID && t.State == "stored" {
+			reserve[t.Kind]++
+		}
+	}
 	loose := 0
 	for _, t := range d.Objects {
 		if t.Owner != "" || t.State != "available" || objectCategory(t.Kind) != "materials" || protectedObject(d, t) || residentReserve(d, t) || !eligibleHomeMaterial(d, t, f.ID) {
 			continue
 		}
 		loose++
-		if canStore(d, depot.ID, t) && len(contentsOf(d, t.ID)) == 0 && (candidate.ID == "" || t.ID < candidate.ID) {
+		if (requiredCycleMaterial(d, t.Kind) || reserve[t.Kind] < 2) && canStore(d, depot.ID, t) && len(contentsOf(d, t.ID)) == 0 && (candidate.ID == "" || t.ID < candidate.ID) {
 			candidate = t
 		}
 	}

@@ -42,6 +42,7 @@ func paintBalance(d *Durable) (balance Pigment) {
 }
 
 func setPaintBalance(d *Durable, balance Pigment) {
+	reconcileColours(d, balance)
 	for i, value := range balance {
 		d.Pigments[i], d.PigmentRemainder[i] = value/pigmentCoverage, value%pigmentCoverage
 	}

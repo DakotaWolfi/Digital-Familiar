@@ -37,7 +37,6 @@ func objectAccounting(d *Durable) ObjectAccounting {
 			v.StoredSlots += space.Stored
 			v.StoredLimit += space.Storage
 			v.BuildingStorageReserved += space.Reserved
-			v.BuildingStorageReserved += space.Reserved
 			v.Furniture += space.Furniture
 			addStoragePools(v.BuildingStorageCategories, space.Categories)
 		}

@@ -18,7 +18,7 @@ func placePixel(d *Durable, c Command, host string) (Toy, error) {
 	if n == 0 {
 		return t, errors.New("choose a fragment size from 4, 8, 16 or 32")
 	}
-	t = Toy{ID: id(), Kind: "pixel", X: c.X, Y: c.Y, Created: now(), PixelSize: n}.normal(host)
+	t = Toy{ID: id(), Kind: "pixel", X: c.X, Y: c.Y, Created: now(), PixelSize: n, FragmentWear: &FragmentWear{At: now()}}.normal(host)
 	switch c.Value {
 	case "pixel-generate":
 		t.Pixels = hex.EncodeToString(proceduralPixels(n, seedOf(t.ID, 0)))

@@ -33,6 +33,13 @@ func worldScene(d *Durable, f Familiar, host string) Scene {
 			}
 		}
 	}
+	if g, ok := d.Fetch[s.Session]; ok && g.Residents[g.Turn] != f.ID {
+		t := d.Objects[g.Ball]
+		if t.Flight != nil && (g.Mode == "chase" || g.Residents[g.Receiver] == f.ID) {
+			s.HasTarget = true
+			s.X, s.Y, s.TargetDisplay = t.Flight.To[0], t.Flight.To[1], t.Display
+		}
+	}
 	if w, ok := d.Work[f.ID]; ok {
 		s.Work = w.Project + "/" + w.Object + "/" + w.Phase
 		if w.Phase == "approach" || w.Phase == "transport" || w.Phase == "site" || w.Phase == "dig-approach" || w.Phase == "pixel-approach" || (w.Phase == "gift-carry" || w.Phase == "gift-ready" || w.Phase == "offered") || w.Phase == "visit-approach" || w.Phase == "visit-pickup" || w.Kind == "fetch" && w.Phase == "return" {
@@ -132,6 +139,7 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 			at := [2]int{130 + int(n%715), 310 + int(n/17%545)}
 			if t, ok := resourceDraw(d, resource, at, host, f.Name); ok {
 				d.LastDiscovery = now()
+				d.Cycle.Discoveries++
 				f.remember("discovery", "Found "+t.Name+" while exploring.", t.ID, "private")
 				return true
 			}
@@ -140,9 +148,7 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 	if kind == "pixel" {
 		return false // Fragments enter the world through the collection workflow.
 	}
-	if kind != "unknown" {
-		kind = discoveryKind(d, kind, n)
-	}
+	kind = discoveryKind(d, kind, n)
 	if kind == "" || expeditionResource(kind) || !canCreateObject(d, kind) {
 		return false
 	}
@@ -153,6 +159,7 @@ func discover(d *Durable, f *Familiar, host, environment string, preferred []str
 		return false
 	}
 	d.Objects[t.ID] = t
+	d.Cycle.Discoveries++
 	d.LastDiscovery = now()
 	return true
 }
@@ -310,6 +317,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 					interruptWork(d, f.ID)
 				} else {
 					delete(d.Objects, t.ID)
+					d.Cycle.MaterialsUsed++
 					delete(d.Work, f.ID)
 				}
 				l.Energy = boundNeed(l.Energy - 3)
@@ -513,7 +521,14 @@ func planConstruction(d *Durable, f *Familiar, l *Life, host, only string) bool 
 				candidates = append(candidates, key)
 			}
 		}
-		sort.Strings(candidates)
+		looseFirst := loosePressure(d) >= 75
+		sort.Slice(candidates, func(i, j int) bool {
+			a, b := d.Objects[candidates[i]], d.Objects[candidates[j]]
+			if looseFirst && (a.State == "available") != (b.State == "available") {
+				return a.State == "available"
+			}
+			return a.ID < b.ID
+		})
 		for _, key := range candidates {
 			if beginWork(d, f, l, d.Objects[key].normal(host), p.ID, "deliver") == nil {
 				return true
@@ -566,11 +581,14 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		return true
 	}
 	// Reserve a meal before anyone can tidy or offer the food as a gift.
-	if planMeal(d, f, l, host) || reconsiderArtwork(d, f, l) || organiseHouse(d, f, l) {
+	if planMeal(d, f, l, host) || planItemLifecycle(d, f, l) || organiseHouse(d, f, l) {
 		return true
 	}
 	if pid := d.HouseOccupants[f.ID]; pid != "" && now()-l.Since >= 12 && !contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) {
 		leaveHouse(d, f.ID)
+	}
+	if loosePressure(d) >= 75 && startTidy(d, f, l, host) {
+		return true
 	}
 	if socialInitiative(d, f, l, host) {
 		return true

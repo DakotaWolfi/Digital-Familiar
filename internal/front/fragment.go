@@ -27,9 +27,17 @@ func fragmentImage(t familiar.Toy) *image.NRGBA {
 	if err != nil {
 		return nil
 	}
+	var mask []byte
+	if t.FragmentWear != nil && t.Texture == "" {
+		mask, _ = hex.DecodeString(t.FragmentWear.Missing)
+	}
 	src := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for i := 0; i < w*h; i++ {
-		src.SetNRGBA(i%w, i/w, color.NRGBA{R: data[i*3], G: data[i*3+1], B: data[i*3+2], A: 255})
+		pixel := color.NRGBA{R: data[i*3], G: data[i*3+1], B: data[i*3+2], A: 255}
+		if i/8 < len(mask) && mask[i/8]&(1<<uint(i%8)) != 0 {
+			pixel = color.NRGBA{R: 44, G: 46, B: 47, A: 255}
+		}
+		src.SetNRGBA(i%w, i/w, pixel)
 	}
 	return src
 }
