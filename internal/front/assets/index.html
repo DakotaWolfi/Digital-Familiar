@@ -285,10 +285,20 @@
 <label>Maximum square canvas <select id="art-maximum"><option>64</option><option>128</option><option>256</option><option>512</option><option>1024</option></select></label>
 <label>Paint coverage factor <select id="art-coverage"><option>8</option><option>16</option><option>32</option><option>64</option></select></label>
 <button id="art-save">Save canvas settings</button>
+<h3>Artwork inference</h3>
+<label>Maximum output tokens <input id="art-inference-tokens" type="number" min="1" max="16384" step="1" required></label>
+<label>Artwork timeout (seconds) <input id="art-inference-timeout" type="number" min="1" max="600" step="1" required></label>
+<label>Maximum drawing operations <input id="art-inference-operations" type="number" min="1" max="24" step="1" required></label>
+<button id="art-inference-save">Save artwork inference settings</button>
 <label>Preview square canvas <select id="art-size"><option>64</option><option>128</option><option>256</option><option>512</option><option>1024</option></select></label>
 <label>Preview palette colour <input id="art-colour" type="color" value="#668ba0"></label>
 <div class="actions"><button id="art-procedural">Generate procedural preview</button><button id="art-model">Generate model preview</button><button id="art-discard">Discard preview</button></div>
 <output id="art-preview-report"></output>
+<details id="art-inference-debug" hidden>
+<summary>Artwork inference diagnostics</summary>
+<dl id="art-inference-report"></dl>
+<h3>Raw model response</h3><pre id="art-inference-raw"></pre>
+</details>
 <div id="art-preview"></div>
 <button id="desktop-supply-read">Inspect desktop supply</button>
 <pre id="desktop-supply-report"></pre>

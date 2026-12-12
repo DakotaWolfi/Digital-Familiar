@@ -20,6 +20,6 @@ The default paint coverage is 8 for compatibility. Choose 16, 32 or 64 under Set
 
 - [Runtime draft and downloadable verification](https://github.com/DakotaWolfi/Digital-Familiar/pull/29)
 - [Separate Travel Hub draft, schema migration and rollback](https://github.com/DakotaWolfi/Digital-Familiar/pull/28)
-- Check physical Windows 10/11 always-on-top off, Win+D, Explorer restart, drag and DPI. The native tray accepts a persistent global scale from 50% to 200%.
+- Check physical Windows 10/11 with Always on Top off and an ordinary app covering a familiar and its caption. Also check Win+D, Explorer restart, drag and DPI. The native tray accepts a persistent global scale from 50% to 200%.
 - Check Android physical Play Protect acceptance with the intended release signer and an upgraded APK. Hosted side-by-side verification builds have a disposable signer.
-- Check LM Studio against a real model. Automated checks cover model fallback and the isolated PNG preview. Preview generation never writes artwork, inventory, memories or reserves.
+- Check LM Studio against a real model. Automated Chat Completions fixtures cover a response slower than the configured conversation deadline, the independent artwork timeout, token exhaustion with and without visible JSON, reasoning metadata, coordinate arrays, filled shapes, and model and fallback previews. Preview generation never writes artwork, inventory, memories or reserves.

@@ -15,10 +15,10 @@ import (
 )
 
 type inferenceRequest struct {
-	Language        string `json:",omitempty"`
-	Drawing         bool   `json:"-"`
-	Structured      bool   `json:",omitempty"`
-	Concise         bool   `json:",omitempty"`
+	Language        string            `json:",omitempty"`
+	Artwork         *artworkInference `json:"-"`
+	Structured      bool              `json:",omitempty"`
+	Concise         bool              `json:",omitempty"`
 	Prompt, Persona string
 	Context         *conversationContext `json:",omitempty"`
 	Model           string               `json:",omitempty"`
@@ -88,6 +88,10 @@ func modelURL(c ModelConfig, path string) string {
 	return base + path
 }
 func modelHTTP(ctx context.Context, c ModelConfig, method, path string, body any, out any) error {
+	return modelHTTPResponse(ctx, c, method, path, body, out, false)
+}
+
+func modelHTTPResponse(ctx context.Context, c ModelConfig, method, path string, body any, out any, artwork bool) error {
 	if e := validateModel(c); e != nil {
 		return e
 	}
@@ -107,6 +111,10 @@ func modelHTTP(ctx context.Context, c ModelConfig, method, path string, body any
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	client := http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if artwork {
+		// The artwork request context owns the deadline from admission to body read.
+		client.Timeout = 0
+	}
 	res, e := client.Do(req)
 	if e != nil {
 		return errors.New("inference endpoint unreachable or timed out")
@@ -114,6 +122,22 @@ func modelHTTP(ctx context.Context, c ModelConfig, method, path string, body any
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("inference endpoint returned HTTP %d", res.StatusCode)
+	}
+	if artwork {
+		limited := &io.LimitedReader{R: res.Body, N: maxDrawingResponse + 1}
+		decoder := json.NewDecoder(limited)
+		err := decoder.Decode(out)
+		var extra json.RawMessage
+		if err == nil && decoder.Decode(&extra) != io.EOF {
+			err = errors.New("unexpected data after provider JSON")
+		}
+		if limited.N <= 0 {
+			return errors.New("artwork inference response exceeds the transport size limit")
+		}
+		if err != nil {
+			return errors.New("invalid artwork inference response envelope")
+		}
+		return nil
 	}
 	if e := decode(io.LimitReader(res.Body, 128*1024), out); e != nil {
 		return errors.New("invalid inference response")
@@ -126,19 +150,20 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 	if limit == 0 {
 		limit = 4096
 	}
-	if len(in.Prompt) > 4096 {
-		in.Prompt = bounded(in.Prompt, 1000)
-	}
-	in.Prompt = bounded(in.Prompt, min(1200, limit/4))
 	tokens := c.ReplyTokens
 	if tokens == 0 {
 		tokens = 96
 	}
-	if in.Drawing && c.ReplyTokens == 0 {
-		tokens = 512
-	}
-	if in.Concise {
-		tokens = min(tokens, 72)
+	if in.Artwork != nil {
+		tokens = in.Artwork.settings.OutputTokens
+	} else {
+		if len(in.Prompt) > 4096 {
+			in.Prompt = bounded(in.Prompt, 1000)
+		}
+		in.Prompt = bounded(in.Prompt, min(1200, limit/4))
+		if in.Concise {
+			tokens = min(tokens, 72)
+		}
 	}
 	model := c.Model
 	if in.Model != "" {
@@ -161,7 +186,7 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 		cloned := *in.Context
 		in.Context = &cloned
 		raw, _ := json.Marshal(in.Context)
-		for len(raw) > limit {
+		for in.Artwork == nil && len(raw) > limit {
 			v := in.Context
 			switch {
 			case len(v.Recent) > 0:
@@ -203,32 +228,62 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 	}
 	var a struct {
 		Response, Content string
-		Choices           []struct{ Message struct{ Content string } }
-		Count             int   `json:"eval_count"`
-		Duration          int64 `json:"eval_duration"`
-		Timings           struct {
+		Choices           []struct {
+			Message      struct{ Content string }
+			FinishReason string `json:"finish_reason"`
+		}
+		Count           *int   `json:"eval_count"`
+		PromptCount     *int   `json:"prompt_eval_count"`
+		Duration        int64  `json:"eval_duration"`
+		DoneReason      string `json:"done_reason"`
+		StopType        string `json:"stop_type"`
+		StoppedLimit    bool   `json:"stopped_limit"`
+		TokensPredicted *int   `json:"tokens_predicted"`
+		TokensEvaluated *int   `json:"tokens_evaluated"`
+		Timings         struct {
 			Rate float64 `json:"predicted_per_second"`
 		}
 		Usage struct {
-			Completion int `json:"completion_tokens"`
+			Completion *int `json:"completion_tokens"`
+			Prompt     *int `json:"prompt_tokens"`
+			Details    struct {
+				Reasoning *int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
 		}
 	}
+	if in.Artwork != nil {
+		in.Artwork.debug.RequestedTokens = tokens
+	}
 	t := time.Now()
-	if e := modelHTTP(ctx, c, "POST", path, body, &a); e != nil {
+	if e := modelHTTPResponse(ctx, c, "POST", path, body, &a, in.Artwork != nil); e != nil {
 		return "", 0, e
 	}
 	line, rate := a.Response, a.Timings.Rate
+	finish, generated, prompt := a.DoneReason, a.Count, a.PromptCount
+	if path == "/completion" {
+		finish, generated, prompt = a.StopType, a.TokensPredicted, a.TokensEvaluated
+		if a.StoppedLimit {
+			finish = "length"
+		}
+	}
 	if len(a.Choices) > 0 {
-		line = a.Choices[0].Message.Content
+		line, finish = a.Choices[0].Message.Content, a.Choices[0].FinishReason
+		generated, prompt = a.Usage.Completion, a.Usage.Prompt
 	}
 	if a.Content != "" {
 		line = a.Content
 	}
-	if a.Duration > 0 {
-		rate = float64(a.Count) * 1e9 / float64(a.Duration)
+	if a.Duration > 0 && a.Count != nil {
+		rate = float64(*a.Count) * 1e9 / float64(a.Duration)
 	}
-	if rate == 0 && a.Usage.Completion > 0 {
-		rate = float64(a.Usage.Completion) / max(.001, time.Since(t).Seconds())
+	if rate == 0 && generated != nil {
+		rate = float64(*generated) / max(.001, time.Since(t).Seconds())
+	}
+	if in.Artwork != nil {
+		debug := in.Artwork.debug
+		debug.GeneratedTokens, debug.PromptTokens, debug.ReasoningTokens = generated, prompt, a.Usage.Details.Reasoning
+		debug.FinishReason, debug.RawResponse = finish, line
+		return line, rate, nil
 	}
 	if strings.TrimSpace(line) == "" {
 		return "", 0, errors.New("empty inference response")
@@ -242,12 +297,7 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 		}
 		return line, rate, nil
 	}
-	if in.Drawing {
-		if len(line) > 8192 {
-			return "", 0, errors.New("drawing response exceeds size limit")
-		}
-		return strings.TrimSpace(line), rate, nil
-	}
+
 	return bounded(strings.TrimSpace(line), 700), rate, nil
 }
 func (h *Host) inferenceOptions(ctx context.Context, action string) (any, error) {

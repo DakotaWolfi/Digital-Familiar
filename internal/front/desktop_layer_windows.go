@@ -44,7 +44,7 @@ func (d *desk) updateDesktopLayer(force bool) {
 		return
 	}
 	d.layer = next
-	group := make([]uintptr, 0, len(d.pets)+len(d.toys)+1)
+	group := make([]uintptr, 0, len(d.pets)+len(d.toys)+len(d.bubbles)+1)
 	for win := range d.pets {
 		group = append(group, win)
 	}
@@ -53,6 +53,10 @@ func (d *desk) updateDesktopLayer(force bool) {
 	}
 	if next.mode == "pen" && d.pen != 0 {
 		group = append(group, d.pen)
+	}
+	// Owned captions stay above their familiar within the same desktop layer.
+	for win := range d.bubbles {
+		group = append(group, win)
 	}
 	if len(group) == 0 {
 		return

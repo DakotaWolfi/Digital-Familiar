@@ -423,7 +423,7 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 		alpha = uintptr(max(115, min(245, 115+int(elapsed)*130/300)))
 	}
 	api(user, "SetLayeredWindowAttributes", p.bubble, 0, alpha, 2)
-	api(user, "SetWindowPos", p.bubble, 0, uintptr(x), uintptr(y), uintptr(p.bw), uintptr(p.bh), 0x54)
+	api(user, "SetWindowPos", p.bubble, 0, uintptr(x), uintptr(y), uintptr(p.bw), uintptr(p.bh), 0x0254) // show without changing window or owner z-order
 }
 func readingTime(s string) int64 { return int64(max(5, min(28, 3+utf8.RuneCountInString(s)/15))) }
 func (d *desk) useDarkTheme() bool {

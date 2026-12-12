@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -14,6 +13,7 @@ type ArtPreview struct {
 	Cost               Pigment
 	GenerationMillis   int64
 	Source, Diagnostic string
+	Inference          *ArtworkInferenceDiagnostics `json:",omitempty"`
 }
 
 func (h *Host) canvasConfig(c Command) (CanvasSettings, error) {
@@ -58,35 +58,28 @@ func (h *Host) artPreview(ctx context.Context, c Command) (ArtPreview, error) {
 	draft := PaintingDraft{Width: c.X, Height: c.X, Coverage: c.Y}
 	cfg := Durable{PixelCollection: &PixelCollection{Colour: c.Name}}
 	plan := fallbackDrawing(&cfg, artist, l, draft)
+	var raw []byte
 	if c.Value == "model" {
+		out.Inference = &ArtworkInferenceDiagnostics{}
 		if artProviderEnabled(h.hostConfig().Model, artist) {
-			prompt := fmt.Sprintf("Design an original %dx%d picture. Return JSON {title,subject,description,palette,ops}. Palette is 2-8 RGB hex strings. Ops use {kind,colour,to,shape,points} with 0-based colours and x,y pairs. Use fill, gradient, rectangle, line, ellipse or polygon. Use favourite palette colour %s. Title and description should use your language.", c.X, c.X, fragmentPreference(pixelCollection(&cfg), artist, l))
-			req := h.requestFor(artist, prompt, true)
-			req.Drawing, req.Structured, req.Concise = true, true, false
-			result, err := h.serveInference(ctx, req, false)
+			var settings ArtworkInferenceSettings
+			h.DB.view(func(d *Durable) { settings = artworkInferenceSettings(d) })
+			favourite := fragmentPreference(pixelCollection(&cfg), artist, l)
+			proposed, pixels, err := h.generateDrawing(ctx, artist, draft, favourite, settings, out.Inference)
 			if err == nil {
-				var proposed DrawingPlan
-				proposed, err = parseDrawingPlan(result.Text)
-				if err == nil {
-					_, err = drawPainting(proposed, c.X, c.X)
-				}
-				if err == nil && languageMismatch(strings.TrimSpace(proposed.Title+" "+proposed.Description), artist.mind().Language, "") {
-					err = errors.New("response language did not match")
-				}
-				if err == nil {
-					plan, out.Source = proposed, "model"
-				}
-			}
-			if err != nil {
-				out.Diagnostic = "The model was unavailable or its drawing plan did not validate."
+				plan, raw, out.Source = proposed, pixels, "model"
 			}
 		} else {
-			out.Diagnostic = "Background inference is unavailable for this familiar."
+			out.Inference.FallbackReason = "Background inference is unavailable for this familiar."
 		}
+		out.Diagnostic = out.Inference.FallbackReason
 	}
-	raw, err := drawPainting(plan, c.X, c.X)
-	if err != nil {
-		return out, err
+	if raw == nil {
+		var err error
+		raw, err = drawPainting(plan, c.X, c.X)
+		if err != nil {
+			return out, err
+		}
 	}
 	picture, err := paintingPNG(raw, c.X, c.X)
 	if err != nil {

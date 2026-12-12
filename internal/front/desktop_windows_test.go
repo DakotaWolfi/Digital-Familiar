@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 	"time"
 	"unsafe"
@@ -90,19 +91,57 @@ func TestNativeDesktop(t *testing.T) {
 	if style&0x08080008 != 0x08080008 || style&0x20 != 0 {
 		t.Fatalf("default sprite input or layered/nonactivating/topmost styles incorrect: %#x", style)
 	}
-	// Exercise the live native preference while the same companion is present.
+	send(main, 0x111, 220, 0) // Keep the action caption visible through successive redraws.
+	var bubble uintptr
+	wait("visible companion caption", func() bool {
+		bubble = api(user, "FindWindowW", ptr(u("Familiar.Bubble")), 0)
+		return bubble != 0 && api(user, "IsWindowVisible", bubble) != 0
+	})
+	topmost := func(win uintptr) bool { return api(user, "GetWindowLongPtrW", win, ^uintptr(19))&exTopmost != 0 }
+	precedes := func(front, back uintptr) bool {
+		for win, i := api(user, "GetTopWindow", 0), 0; win != 0 && i < 4096; win, i = api(user, "GetWindow", win, 2), i+1 {
+			if win == front || win == back {
+				return win == front
+			}
+		}
+		return false
+	}
+	if !topmost(bubble) || !precedes(bubble, pet) {
+		t.Fatal("caption does not follow the topmost familiar")
+	}
+	runtime.LockOSThread()
+	cover := api(user, "CreateWindowExW", 0, ptr(u("STATIC")), ptr(u("Foreground test window")), 0x10cf0000,
+		20, 20, 500, 400, 0, 0, 0, 0)
+	if cover == 0 {
+		runtime.UnlockOSThread()
+		t.Fatal("could not create a covering test window")
+	}
+	closeCover := func() {
+		if cover != 0 {
+			api(user, "DestroyWindow", cover)
+			cover = 0
+			runtime.UnlockOSThread()
+		}
+	}
+	defer closeCover()
 	send(main, 0x111, 203, 0)
-	wait("desktop layer clears topmost without hiding the companion", func() bool {
+	wait("desktop layer lowers the companion and its caption behind the app", func() bool {
 		return find("Familiar.Pet", "Aster desktop check") == pet &&
-			api(user, "GetWindowLongPtrW", pet, ^uintptr(19))&exTopmost == 0 &&
+			!topmost(pet) && !topmost(bubble) && precedes(cover, bubble) && precedes(bubble, pet) &&
+			api(user, "IsWindowVisible", pet) != 0 && api(user, "IsWindowVisible", bubble) != 0
+	})
+	time.Sleep(300 * time.Millisecond)
+	if !precedes(cover, bubble) || !precedes(bubble, pet) {
+		t.Fatal("caption redraw changed its desktop layer")
+	}
+	send(main, 0x111, 203, 0)
+	wait("always-on-top restores both native overlays", func() bool {
+		return find("Familiar.Pet", "Aster desktop check") == pet &&
+			topmost(pet) && topmost(bubble) && precedes(bubble, pet) &&
 			api(user, "IsWindowVisible", pet) != 0
 	})
-	send(main, 0x111, 203, 0)
-	wait("always-on-top restores the topmost style", func() bool {
-		return find("Familiar.Pet", "Aster desktop check") == pet &&
-			api(user, "GetWindowLongPtrW", pet, ^uintptr(19))&exTopmost != 0 &&
-			api(user, "IsWindowVisible", pet) != 0
-	})
+	closeCover()
+	send(main, 0x111, 221, 0) // Restore the default changes-only caption.
 	// External hiding and native window destruction should reconcile against
 	// the local scene without a backend restart or an owner setting change.
 	api(user, "ShowWindow", pet, 0)

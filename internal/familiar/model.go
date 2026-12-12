@@ -117,6 +117,7 @@ type Durable struct {
 	PigmentBuildings map[string]PigmentReserve `json:",omitempty"`
 	PigmentRequests  map[string]PigmentRequest `json:",omitempty"`
 	CanvasSettings   *CanvasSettings           `json:",omitempty"`
+	ArtworkInference *ArtworkInferenceSettings `json:",omitempty"`
 	FragmentColours  map[string]int            `json:",omitempty"`
 	LastItemCycle    int64                     `json:",omitempty"`
 	Cycle            CycleStats                `json:",omitzero"`

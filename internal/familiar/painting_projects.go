@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 )
 
 const pigmentCoverage = 8
@@ -27,7 +28,8 @@ type PaintingDraft struct {
 	Budget               Pigment
 	Colours              map[string]int `json:",omitempty"`
 	PlanUntil, Next      int64
-	Plan                 *DrawingPlan `json:",omitempty"`
+	Inference            *ArtworkInferenceSettings `json:",omitempty"`
+	Plan                 *DrawingPlan              `json:",omitempty"`
 }
 
 func paintingDimensions(t Toy) (int, int) {
@@ -153,7 +155,9 @@ func startPainting(d *Durable, p Project, f *Familiar, l *Life, canvas Toy) {
 		balance[i] -= draft.Budget[i]
 	}
 	if artProviderEnabled(d.Config.Model, *f) {
-		draft.PlanUntil = now() + 50
+		settings := artworkInferenceSettings(d)
+		draft.Inference = &settings
+		draft.PlanUntil = now() + int64(settings.TimeoutSeconds)
 	}
 	interruptWork(d, f.ID)
 	canvas = d.Objects[canvas.ID]
@@ -404,26 +408,23 @@ func (h *Host) queuePaintingPlans() {
 }
 
 func (h *Host) planPainting(f Familiar, draft PaintingDraft) {
-	ctx, cancel := context.WithTimeout(h.ctx, h.chatTimeout())
-	defer cancel()
-	prompt := fmt.Sprintf("Plan an original drawing on a %dx%d RGB grid. Use this JSON: {title,subject,description,palette:[hexRRGGBB],ops:[{kind,colour,to,shape,points:[x,y,...]}]}. Use 2-8 ops: fill or gradient (no points; to is end palette index), line, rectangle, circle, ellipse, shape (diamond or leaf) take two corners, pixel one point, polygon 3-12 vertices. Colour and to are zero-based palette indices. Points are inside the grid. Title and description use your language. Available RGB channel budgets: %v. Painting experience: %d.", draft.Width, draft.Height, draft.Budget, f.life().Habits["paint"])
-	req := h.requestFor(f, prompt, true)
-	cfg := PixelCollection{}
-	h.DB.view(func(d *Durable) { cfg = pixelCollection(d) })
-	palette := fragmentPreference(cfg, f, f.life())
-	req.Prompt = strings.TrimSpace(req.Prompt) + " Favourite colour: " + palette + "."
-	req.Drawing, req.Structured, req.Concise = true, true, false
-	answer, e := h.serveInference(ctx, req, false)
-	var plan DrawingPlan
-	if e == nil {
-		plan, e = parseDrawingPlan(answer.Text)
-		if e == nil {
-			_, e = drawPainting(plan, draft.Width, draft.Height)
-		}
-		if e == nil && languageMismatch(plan.Title+". "+plan.Description, f.mind().Language, "") {
-			e = errors.New("artwork text did not match the familiar’s language")
-		}
+	remaining := time.Unix(draft.PlanUntil, 0).Sub(simulationClock())
+	if remaining <= 0 {
+		return
 	}
+	ctx, cancel := context.WithTimeout(h.ctx, remaining)
+	defer cancel()
+	var cfg PixelCollection
+	var settings ArtworkInferenceSettings
+	h.DB.view(func(d *Durable) {
+		cfg = pixelCollection(d)
+		settings = artworkInferenceSettings(d)
+	})
+	if draft.Inference != nil && draft.Inference.valid() {
+		settings = *draft.Inference
+	}
+	palette := fragmentPreference(cfg, f, f.life())
+	plan, _, e := h.generateDrawing(ctx, f, draft, palette, settings, &ArtworkInferenceDiagnostics{})
 	_ = h.DB.update(func(d *Durable) error {
 		current := d.PaintingDrafts[f.ID]
 		resident := d.Residents[f.ID]

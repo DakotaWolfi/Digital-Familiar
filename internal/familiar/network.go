@@ -485,6 +485,8 @@ func (h *Host) handleLocal(w http.ResponseWriter, r *http.Request) {
 		v, e = h.printIntegration(cmd)
 	case cmd.Action == "local-art-preview" && cmd.Via == "":
 		v, e = h.artPreview(r.Context(), cmd)
+	case cmd.Action == "local-art-inference-settings" && cmd.Via == "":
+		v, e = h.artworkInferenceConfig(cmd)
 	case cmd.Action == "local-canvas-settings" && cmd.Via == "":
 		v, e = h.canvasConfig(cmd)
 	case cmd.Action == "local-screen-sample" && cmd.Via == "":

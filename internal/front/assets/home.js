@@ -234,28 +234,82 @@ developerToggle.onchange=()=>{
  $('art-developer-controls').hidden=!developerToggle.checked;
  if(!developerToggle.checked)$('art-discard').click();
 };
+const artworkInferenceFields={
+ OutputTokens:$('art-inference-tokens'),
+ TimeoutSeconds:$('art-inference-timeout'),
+ MaxOperations:$('art-inference-operations')
+};
 $('art-tools').ontoggle=async()=>{
  if(!$('art-tools').open)return;
- const cfg=await call('local-canvas-settings');
- $('art-maximum').value=cfg.MaxSquare;$('art-coverage').value=cfg.Coverage;
+ try{
+  const [canvas,inference]=await Promise.all([call('local-canvas-settings'),call('local-art-inference-settings')]);
+  $('art-maximum').value=canvas.MaxSquare;$('art-coverage').value=canvas.Coverage;
+  for(const [field,input] of Object.entries(artworkInferenceFields))input.value=inference[field];
+ }catch(e){$('notice').textContent=tr(e.message);}
 };
 wire('art-save',async()=>{
  await call('local-canvas-settings',{Value:'save',Text:JSON.stringify({MaxSquare:Number($('art-maximum').value),Coverage:Number($('art-coverage').value)})});
  $('art-preview-report').textContent=tr('Canvas settings saved.');
 });
-let artworkPreviewSequence=0;
-for(const mode of ['procedural','model'])wire('art-'+mode,async()=>{
- const sequence=++artworkPreviewSequence;
- $('art-preview-report').textContent=tr('Generating preview…');
- const result=await call('local-art-preview',{Value:mode,ID:focus||'',X:Number($('art-size').value),Y:Number($('art-coverage').value),Name:$('art-colour').value.slice(1)});
- if(sequence!==artworkPreviewSequence)return;
- const t=result.Artwork, extent=Math.min(t.PixelSize,Math.max(128,window.innerWidth-60));
- const picture=inventoryIcon(t,extent);
- picture.alt=t.Name;
- $('art-preview').replaceChildren(picture,node('p',t.ArtDescription));
- $('art-preview-report').textContent=[t.Name,t.PixelSize+' × '+t.PixelHeight,result.GenerationMillis+' ms',result.Source,tr(result.Diagnostic||''),'RGB · '+result.Cost.join(' / ')].filter(Boolean).join(' · ');
+wire('art-inference-save',async()=>{
+ const entries=Object.entries(artworkInferenceFields);
+ for(const [,input] of entries)if(!input.reportValidity())return;
+ const settings=Object.fromEntries(entries.map(([field,input])=>[field,input.valueAsNumber]));
+ await call('local-art-inference-settings',{Value:'save',Text:JSON.stringify(settings)});
+ $('notice').textContent=tr('Artwork inference settings saved.');
 });
-wire('art-discard',()=>{artworkPreviewSequence++;$('art-preview').replaceChildren();$('art-preview-report').textContent='';});
+function renderArtworkDiagnostics(info){
+ $('art-inference-debug').hidden=!info;
+ $('art-inference-raw').textContent=info?.RawResponse||'';
+ $('art-inference-report').replaceChildren();
+ if(!info)return;
+ for(const [label,value] of [
+  ['Requested output tokens',info.RequestedTokens||null],['Generated tokens',info.GeneratedTokens],
+  ['Prompt tokens',info.PromptTokens],['Reasoning tokens',info.ReasoningTokens],
+  ['Finish reason',info.FinishReason],['Inference time',info.ElapsedMillis+' ms'],
+  ['Truncated JSON',tr(info.Truncated?'Yes':'No')],['Validation error',info.ValidationError],
+  ['Procedural fallback reason',info.FallbackReason]
+ ]){
+  const field=node('dd');
+  field.textContent=value==null||value===''?'—':String(value);
+  $('art-inference-report').append(node('dt',label),field);
+ }
+}
+let activeArtworkPreview;
+for(const mode of ['procedural','model'])wire('art-'+mode,async()=>{
+ const controller=new AbortController();
+ const other=$('art-'+(mode==='model'?'procedural':'model'));
+ other.disabled=true;
+ activeArtworkPreview=controller;
+ renderArtworkDiagnostics();
+ $('art-preview').replaceChildren();
+ $('art-preview-report').textContent=tr('Generating preview…');
+ try{
+  const result=await call('local-art-preview',{Value:mode,ID:focus||'',X:Number($('art-size').value),Y:Number($('art-coverage').value),Name:$('art-colour').value.slice(1)},controller.signal);
+  if(controller.signal.aborted)return;
+  const t=result.Artwork, extent=Math.min(t.PixelSize,Math.max(128,window.innerWidth-60));
+  const picture=inventoryIcon(t,extent);
+  picture.alt=t.Name;
+  $('art-preview').replaceChildren(picture,node('p',t.ArtDescription));
+  const source=result.Source==='model'?'LLM artwork':mode==='model'?'Procedural fallback':'Procedural artwork';
+  $('art-preview-report').textContent=[t.Name,t.PixelSize+' × '+t.PixelHeight,result.GenerationMillis+' ms',tr(source),tr(result.Diagnostic||''),'RGB · '+result.Cost.join(' / ')].filter(Boolean).join(' · ');
+  renderArtworkDiagnostics(result.Inference);
+ }catch(e){
+  if(!controller.signal.aborted){
+   $('art-preview-report').textContent='';
+   throw e;
+  }
+ }finally{
+  activeArtworkPreview=undefined;
+  other.disabled=false;
+ }
+});
+wire('art-discard',()=>{
+ activeArtworkPreview?.abort();
+ $('art-preview').replaceChildren();
+ $('art-preview-report').textContent='';
+ renderArtworkDiagnostics();
+});
 wire('desktop-supply-read',async()=>{
  const report=await call('world',{Value:'desktop-supply',ID:focus||''});
  $('desktop-supply-report').textContent=JSON.stringify(report,null,2);

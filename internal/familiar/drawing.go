@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"io"
 	"slices"
@@ -28,14 +29,85 @@ func validCanvas(w, h int) bool {
 	return w == h && slices.Contains([]int{64, 128, 256, 512, 1024}, w) || w == 16 && h == 16 || w == 32 && h == 32 || w == 48 && h == 32 || w == 64 && h == 48
 }
 
+// Accept either a flat coordinate list or a list of [x,y] pairs.
+func (op *DrawingOp) UnmarshalJSON(raw []byte) error {
+	type drawingOp DrawingOp
+	var input struct {
+		drawingOp
+		Points json.RawMessage
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return err
+	}
+	*op = DrawingOp(input.drawingOp)
+	if len(input.Points) != 0 {
+		var flat []*int
+		if err := json.Unmarshal(input.Points, &flat); err == nil {
+			for _, coordinate := range flat {
+				if coordinate == nil {
+					return errors.New("points must be integer coordinates")
+				}
+				op.Points = append(op.Points, *coordinate)
+			}
+		} else {
+			var pairs [][]*int
+			if err := json.Unmarshal(input.Points, &pairs); err != nil {
+				return errors.New("points must be integer coordinates or [x,y] pairs")
+			}
+			for _, pair := range pairs {
+				if len(pair) != 2 || pair[0] == nil || pair[1] == nil {
+					return errors.New("each point must contain exactly two integers")
+				}
+				op.Points = append(op.Points, *pair[0], *pair[1])
+			}
+		}
+	}
+	if op.Kind == "fill" {
+		switch op.Shape {
+		case "rectangle", "circle", "ellipse", "polygon":
+			op.Kind, op.Shape = op.Shape, ""
+		case "diamond", "leaf":
+			op.Kind = "shape"
+		case "":
+		default:
+			return errors.New("unknown fill shape")
+		}
+	}
+	return nil
+}
+
+var errTruncatedDrawing = errors.New("truncated drawing JSON")
+
 func parseDrawingPlan(text string) (DrawingPlan, error) {
 	var plan DrawingPlan
-	if len(text) == 0 || len(text) > 8192 {
+	if len(text) > maxDrawingResponse {
 		return plan, errors.New("drawing plan exceeds size limit")
+	}
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "<think>") {
+		_, remaining, complete := strings.Cut(text, "</think>")
+		if !complete {
+			return plan, fmt.Errorf("%w: unfinished reasoning block", errTruncatedDrawing)
+		}
+		text = strings.TrimSpace(remaining)
+	}
+	if strings.HasPrefix(text, "```") {
+		header, body, complete := strings.Cut(text, "\n")
+		if complete && (strings.TrimSpace(header) == "```json" || strings.TrimSpace(header) == "```") {
+			text = strings.TrimSpace(strings.TrimSuffix(body, "```"))
+		}
+	}
+	if text == "" {
+		return plan, errors.New("provider returned no drawing JSON")
 	}
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&plan); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return plan, fmt.Errorf("%w: incomplete JSON object", errTruncatedDrawing)
+		}
 		return plan, err
 	}
 	var extra any
@@ -48,7 +120,7 @@ func parseDrawingPlan(text string) (DrawingPlan, error) {
 func drawPainting(plan DrawingPlan, width, height int) ([]byte, error) {
 	if !validCanvas(width, height) || plan.Title == "" || plan.Subject == "" || plan.Description == "" ||
 		bounded(plan.Title, 56) != plan.Title || bounded(plan.Subject, 60) != plan.Subject || bounded(plan.Description, 160) != plan.Description ||
-		len(plan.Palette) < 1 || len(plan.Palette) > 12 || len(plan.Ops) < 1 || len(plan.Ops) > 24 {
+		len(plan.Palette) < 1 || len(plan.Palette) > 12 || len(plan.Ops) < 1 || len(plan.Ops) > maxDrawingOperations {
 		return nil, errors.New("invalid drawing plan")
 	}
 	palette := make([][3]byte, len(plan.Palette))
