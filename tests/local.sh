@@ -52,6 +52,8 @@ curl --noproxy '*' --fail --silent "$url/health.php" | python3 -c 'import json,s
 "${mysql[@]}" travel_v047 < database/002-visitor-experiences.sql
 "${mysql[@]}" travel_v047 < database/002-visitor-experiences.sql
 curl --noproxy '*' --fail --silent "$url/health.php" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["travel_ready"] and v["visitor_experiences"]'
+"${mysql[@]}" travel_v047 < database/003-connections.sql
+"${mysql[@]}" travel_v047 < database/003-connections.sql
 python3 tests/test-portal.py "$url" "$df_temp/fixture.json" --mysql "$df_mysql_bin"
 if [ "$#" -gt 0 ]; then
     python3 tests/test-portal.py "$url" "$df_temp/fixture.json" --prepare-only "$df_temp/owners.json"

@@ -1,9 +1,12 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/connections.php';
 
 final class Hub
 {
+    use Connections;
+
     private int $now;
     private array $optionalTables=[];
 
@@ -105,6 +108,7 @@ final class Hub
             $op=$a['op'] ?? '';
             if ($op==='register') { return $this->register($a,$token); }
             if ($op==='enroll') { return $this->enroll($a,$token); }
+            if ($op==='pair-device') { return $this->redeemDeviceCode($a,$token); }
             $host=$this->hostSecret($token);
             if (!$host || $host['revoked']) { reject(401,'host-authentication-required'); }
             return match($op) {
@@ -145,29 +149,33 @@ final class Hub
     {
         $o=$this->owner($token);
         if (!$o) { reject(401,'owner-authentication-required'); }
+        return $this->enrollHost($a,$o['id']);
+    }
+    private function enrollHost(array $a,string $household): array
+    {
         $id=ident($a['host'] ?? null,64);
         $label=label($a['label'] ?? null);
         $secret=$this->hash(ident($a['host_key'] ?? null,64));
         $realm=ident($a['realm'] ?? null,64);
-        $known=$this->one('SELECT realm_fingerprint FROM households WHERE id=?',[$o['id']])['realm_fingerprint'];
+        $known=$this->one('SELECT realm_fingerprint FROM households WHERE id=?',[$household])['realm_fingerprint'];
         if ($known===null) {
             if ($this->one('SELECT id FROM households WHERE realm_fingerprint=?',[$realm])) { reject(409,'household-already-bound'); }
-            $this->write('UPDATE households SET realm_fingerprint=? WHERE id=?',[$realm,$o['id']]);
+            $this->write('UPDATE households SET realm_fingerprint=? WHERE id=?',[$realm,$household]);
         } elseif (!hash_equals($known,$realm)) {
             reject(409,'pair-household-hosts-first');
         }
         $old=$this->one('SELECT household,secret,revoked FROM hosts WHERE id=?',[$id]);
         if ($old) {
-            if ($old['household']!==$o['id'] || !hash_equals($old['secret'],$secret) || $old['revoked']) {
+            if ($old['household']!==$household || !hash_equals($old['secret'],$secret) || $old['revoked']) {
                 reject(409,'host-already-enrolled');
             }
         } else {
-            $count=(int)$this->one('SELECT COUNT(*) AS n FROM hosts WHERE household=? AND revoked=0',[$o['id']])['n'];
+            $count=(int)$this->one('SELECT COUNT(*) AS n FROM hosts WHERE household=? AND revoked=0',[$household])['n'];
             if ($count>=24) { reject(409,'host-limit'); }
-            $this->write('INSERT INTO hosts(id,household,label,secret) VALUES(?,?,?,?)',[$id,$o['id'],$label,$secret]);
-            $this->audit($o['id'],'enrolled',$id);
+            $this->write('INSERT INTO hosts(id,household,label,secret) VALUES(?,?,?,?)',[$id,$household,$label,$secret]);
+            $this->audit($household,'enrolled',$id);
         }
-        return ['household'=>$o['id']];
+        return ['household'=>$household];
     }
     private function publish(array $host,array $a): array
     {
@@ -211,7 +219,9 @@ final class Hub
         $house=$this->one('SELECT visibility,capacity FROM households WHERE id=?',[$destination]);
         if (!$house || (int)$house['capacity']===0 || $house['visibility']==='private') { return null; }
         $rule=$this->one('SELECT rule FROM permissions WHERE destination=? AND origin=?',[$destination,$origin])['rule'] ?? '';
-        if ($rule==='block' || $rule!=='invite' && $house['visibility']!=='public' && !($house['visibility']==='friends' && $rule==='friend')) { return null; }
+        $friend=$rule==='friend' || $this->relatedAsFriends($destination,$origin);
+        if ($rule==='block' || $this->hasOptionalTable('household_friends') && $this->friendshipBlocked($destination,$origin) ||
+            $rule!=='invite' && $house['visibility']!=='public' && !($house['visibility']==='friends' && $friend)) { return null; }
         return $house;
     }
     private function admits(array $dest,string $origin): bool
@@ -225,13 +235,18 @@ final class Hub
     }
     private function directory(string $origin): array
     {
+        $friendSQL=$this->hasOptionalTable('household_friends') ?
+            " OR f.visibility='friends' AND EXISTS (SELECT 1 FROM household_friends r
+                WHERE r.a=LEAST(f.id,?) AND r.b=GREATEST(f.id,?) AND r.state='accepted')" : '';
+        $args=[$origin,$origin,$this->now-80];
+        if ($friendSQL!=='') { $args[]=$origin; $args[]=$origin; }
         $potential=$this->all("SELECT h.id,h.label,h.household,h.seen,h.free_slots,h.accepting,h.revoked,
             f.label AS household_label,f.minutes,f.social FROM hosts h JOIN households f ON h.household=f.id
             LEFT JOIN permissions p ON p.destination=f.id AND p.origin=?
             WHERE h.household<>? AND h.accepting=1 AND h.revoked=0 AND h.seen>? AND
               (f.visibility='public' OR f.visibility='friends' AND p.rule='friend' OR
-              f.visibility IN ('friends','invitation') AND p.rule='invite')
-            ORDER BY f.label,h.label LIMIT 100",[$origin,$origin,$this->now-80]);
+              f.visibility IN ('friends','invitation') AND p.rule='invite' $friendSQL)
+            ORDER BY f.label,h.label LIMIT 100",$args);
         $result=[];
         foreach ($potential as $host) {
             if ($this->admits($host,$origin)) {
@@ -585,7 +600,15 @@ final class Hub
             }
             $o=$this->one('SELECT id,label,visibility,capacity,minutes,social,souvenirs FROM households WHERE id=?',[$id]);
             if (!$o) { reject(401,'owner-authentication-required'); }
+            $code='';
             switch($op) {
+                case 'pair-code':
+                    $code=$this->makeDeviceCode($id,$action);
+                    break;
+                case 'friend-code': case 'friend-request': case 'friend-accept': case 'friend-decline':
+                case 'friend-cancel': case 'friend-remove': case 'friend-block': case 'friend-unblock':
+                    $this->manageFriend($id,$op,$action);
+                    break;
                 case 'settings':
                     $access=$action['visibility'] ?? '';
                     if (!in_array($access,['private','invitation','friends','public'],true)) { reject(400,'invalid-admission'); }
@@ -644,9 +667,9 @@ final class Hub
                 FROM hosts h $join WHERE h.household=? ORDER BY h.label",[$id]);
             $owned=$this->all('SELECT * FROM trips WHERE owner=? ORDER BY state=\'done\',last_sync DESC LIMIT 80',[$id]);
             $guests=$this->all("SELECT * FROM trips WHERE destination_household=? AND state IN ('queued','visiting') ORDER BY last_sync DESC LIMIT 48",[$id]);
-            return ['owner'=>$o,'hosts'=>$h,'owned'=>array_map(fn($t)=>$this->safeTrip($t,true),$owned),
+            return ['owner'=>$o,'code'=>$code,'hosts'=>$h,'owned'=>array_map(fn($t)=>$this->safeTrip($t,true),$owned),
                 'guests'=>array_map(fn($t)=>$this->safeTrip($t,false),$guests),'directory'=>$this->directory($id),
-                'permissions'=>$this->all('SELECT origin,rule FROM permissions WHERE destination=? ORDER BY origin',[$id]),'now'=>$this->now];
+                'permissions'=>$this->all('SELECT origin,rule FROM permissions WHERE destination=? ORDER BY origin',[$id]),'now'=>$this->now]+$this->friendsView($id);
         });
     }
 }

@@ -117,6 +117,44 @@ def main():
     assert p.api(token_hex(32), "poll", status=401)["error"] == "host-authentication-required"
     assert p.api(owner_b, "enroll", status=409, host=source, host_key=token_hex(32), label="Copied", realm=realm_b)["error"] == "host-already-enrolled"
 
+    # Two independent devices use host-specific one-use codes. No portal
+    # owner credential, host key or LAN private key is copied to them.
+    for name in ("Desktop", "Phone"):
+        host, key = token_hex(32), token_hex(32)
+        page = web_a.form("pair-code", host=host)
+        code = re.search(r"It expires in ten minutes.</p><code>([a-f0-9]{64})</code>", page)[1]
+        payload = dict(host=host, host_key=key, label=name, realm=realm_a)
+        assert p.api(code, "pair-device", status=403, **(payload | {"host": token_hex(32)}))["error"] == "device-code-unavailable"
+        assert p.api(code, "pair-device", status=409, **(payload | {"realm": realm_b}))["error"] == "pair-household-hosts-first"
+        assert p.api(code, "pair-device", **payload)["household"] == a
+        assert p.api(code, "pair-device", **payload)["household"] == a
+        assert p.api(code, "pair-device", status=403, **(payload | {"host_key": token_hex(32)}))["error"] == "device-code-unavailable"
+        assert host in p.api(ka, "directory")["homes"]
+        web_a.form("revoke", host=host)
+        assert p.api(key, "poll", status=401)["error"] == "host-authentication-required"
+    expired_host=token_hex(32)
+    page=web_a.form("pair-code",host=expired_host)
+    expired=re.search(r"It expires in ten minutes.</p><code>([a-f0-9]{64})</code>",page)[1]
+    subprocess.run([args.mysql,"--no-defaults","-h127.0.0.1",f"-P{config['db_port']}","-uroot",
+                    config["db_name"],"-e",f"UPDATE device_pairings SET expires=0 WHERE host='{expired_host}'"],check=True)
+    assert p.api(expired,"pair-device",status=403,host=expired_host,host_key=token_hex(32),label="Expired",realm=realm_a)["error"]=="device-code-unavailable"
+    code=re.search(r"Your friend code <code>([a-f0-9]{32})</code>",web_b.form("friend-code"))[1]
+    web_b.form("permission", household=a, rule="clear")
+    web_b.form("settings", label="Fixture B",visibility="friends",capacity="2",minutes="30",social="on",souvenirs="on")
+    web_a.form("friend-request",code=code)
+    web_a.form("friend-request",code=code)
+    assert not p.api(ka,"directory")["destinations"]
+    web_a.form("friend-accept",status=409,household=b)
+    web_b.form("friend-accept",household=a)
+    assert p.api(ka,"directory")["destinations"][0]["host"]==destination
+    web_b.form("friend-block",household=a)
+    assert not p.api(ka,"directory")["destinations"]
+    web_a.form("friend-request",status=404,code=code)
+    web_b.form("friend-unblock",household=a)
+    web_a.form("friend-request",status=409,code=code)
+    web_b.form("permission",household=a,rule="invite")
+    web_b.form("settings", label="Fixture B",visibility="invitation",capacity="2",minutes="30",social="on",souvenirs="on")
+
     id_, fid = token_hex(16), token_hex(16)
     snapshot = base64.b64encode(token_bytes(96)).decode()
     appearance = {"name": "Ada", "species": "fox", "appearance": "silver wolf", "palette": {"base": "#228877"}}

@@ -2,6 +2,8 @@ name: Verify Travel Portal
 on:
   push:
     branches: [feature/travel-portal-v047, travel-portal]
+  pull_request:
+    branches: [travel-portal]
   workflow_dispatch:
 permissions:
   contents: read
