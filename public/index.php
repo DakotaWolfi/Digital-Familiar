@@ -89,7 +89,7 @@ try {
 <h3>Recent audit events</h3><ul><?php foreach ($view['audit'] ?? [] as $v): ?><li><?= e(date_utc($v['stamp'])) ?> · <?= e($v['action']) ?> · <?= e($v['subject']) ?></li><?php endforeach ?></ul>
 </section>
 <?php elseif(isset($view['owner'])): $house=$view['owner']; ?>
-<section><h2><?= e($house['label']) ?></h2><p>Household ID <code><?= e($house['id']) ?></code></p><p>In a v0.4.7 Digital Familiar dashboard, open Global Travel Hub, enter this portal URL and enroll each host with your household key.</p>
+<section><h2><?= e($house['label']) ?></h2><p>Household ID <code><?= e($house['id']) ?></code></p><p>Enroll the first host with your household key. For another device, pair it into the same local household, then use a device code below.</p>
 <form method="post"><?php hidden('settings') ?>
 <label>Household name <input name="label" required maxlength="80" value="<?= e($house['label']) ?>"></label>
 <label>Visitor admission <select name="visibility"><?php foreach (['private','invitation','friends','public'] as $option): ?><option <?= $option===$house['visibility']?'selected':'' ?>><?= e($option) ?></option><?php endforeach ?></select></label>
@@ -100,6 +100,25 @@ try {
 <form method="post"><?php hidden('permission') ?><label>Other household ID <input name="household" required pattern="[a-f0-9]{32}"></label>
 <label>Permission <select name="rule"><option>friend</option><option>invite</option><option>block</option><option>clear</option></select></label><button>Save permission</button></form>
 <ul><?php foreach ($view['permissions'] as $v): ?><li><code><?= e($v['origin']) ?></code> · <?= e($v['rule']) ?></li><?php endforeach ?></ul></section>
+<?php if ($view['connections'] ?? false): ?>
+<section><h2>Connect a device</h2>
+<form method="post"><?php hidden('pair-code') ?><label>New device ID <input name="host" required pattern="[a-f0-9]{64}"></label><button>Create device code</button></form>
+<?php if (!empty($view['code'])): ?><p>Paste this in the new device’s Global Travel settings. It expires in ten minutes.</p><code><?= e($view['code']) ?></code><?php endif ?>
+</section>
+<section><h2>Household friendships</h2>
+<?php if ($view['friend_code']): ?><p>Your friend code <code><?= e($view['friend_code']) ?></code></p><?php endif ?>
+<form method="post"><?php hidden('friend-code') ?><button><?= $view['friend_code']?'Replace friend code':'Create friend code' ?></button></form>
+<form method="post"><?php hidden('friend-request') ?><label>Friend’s code <input name="code" required pattern="[a-f0-9]{32}"></label><button>Request friendship</button></form>
+<ul><?php foreach ($view['friendships'] as $friend):
+  $actions=$friend['state']==='accepted' ? ['friend-remove'=>'Remove friend'] : ($friend['sender']===$house['id']
+    ? ['friend-cancel'=>'Cancel request'] : ['friend-accept'=>'Accept request','friend-decline'=>'Decline request']);
+  $actions['friend-block']='Block household'; ?>
+<li><?= e($friend['label']) ?> · <?= e($friend['state']==='accepted'?'Friends':($friend['sender']===$house['id']?'Outgoing request':'Incoming request')) ?>
+<?php foreach ($actions as $action=>$text): ?><form method="post"><?php hidden($action) ?><input type="hidden" name="household" value="<?= e($friend['id']) ?>"><button><?= e($text) ?></button></form><?php endforeach ?>
+</li><?php endforeach ?></ul>
+<?php foreach ($view['blocks'] as $block): ?><form method="post"><?php hidden('friend-unblock') ?><input type="hidden" name="household" value="<?= e($block['origin']) ?>"><button>Unblock <?= e($block['origin']) ?></button></form><?php endforeach ?>
+</section>
+<?php endif ?>
 <section><h2>Enrolled hosts</h2><ul><?php foreach ($view['hosts'] as $h): ?>
 <li><strong><?= e($h['label']) ?></strong> · <?= $h['revoked']?'Revoked':((int)$h['seen']>$view['now']-80?'Online':'Offline') ?> · <?= e(date_utc($h['seen'])) ?><br><code><?= e($h['id']) ?></code>
 <?php $free=max(0,(int)$h['free_slots']-(int)$h['assigned']);
