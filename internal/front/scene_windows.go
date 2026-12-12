@@ -321,6 +321,10 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	if p.bubble == 0 {
 		return
 	}
+	if api(user, "IsWindowVisible", p.win) == 0 {
+		api(user, "ShowWindow", p.bubble, 0)
+		return
+	}
 	mode := d.settings.TextMode
 	if mode == "" {
 		mode = "changes"
