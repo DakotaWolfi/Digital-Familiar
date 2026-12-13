@@ -239,12 +239,45 @@ const artworkInferenceFields={
  TimeoutSeconds:$('art-inference-timeout'),
  MaxOperations:$('art-inference-operations')
 };
+const artworkModelInput=$('art-inference-model');
+const artworkPromptInput=$('art-inference-system');
+let artworkDefaultPrompt;
+function artworkTuning(){
+ if(artworkDefaultPrompt===undefined)throw Error('Artwork inference settings are loading.');
+ const entries=Object.entries(artworkInferenceFields);
+ for(const [,input] of entries)if(!input.reportValidity())return;
+ return {
+  ...Object.fromEntries(entries.map(([field,input])=>[field,input.valueAsNumber])),
+  Model:artworkModelInput.value.trim(),
+  SystemPrompt:artworkPromptInput.value===artworkDefaultPrompt?'':artworkPromptInput.value
+ };
+}
+const discoveredArtworkModels=$('art-inference-models');
+discoveredArtworkModels.onchange=()=>{
+ if(discoveredArtworkModels.value)artworkModelInput.value=discoveredArtworkModels.value;
+};
+artworkModelInput.oninput=()=>{discoveredArtworkModels.value=artworkModelInput.value;};
+wire('art-inference-discover',async()=>{
+ const models=await call('local-art-inference-models');
+ discoveredArtworkModels.replaceChildren();
+ option(discoveredArtworkModels,'',tr('Choose a discovered model'));
+ for(const model of models)option(discoveredArtworkModels,model,model);
+ discoveredArtworkModels.value=models.includes(artworkModelInput.value)?artworkModelInput.value:'';
+ discoveredArtworkModels.disabled=!models.length;
+ if(!models.length)$('notice').textContent=tr('The provider returned no compatible model IDs.');
+});
+wire('art-inference-reset',()=>{if(artworkDefaultPrompt!==undefined)artworkPromptInput.value=artworkDefaultPrompt;});
 $('art-tools').ontoggle=async()=>{
  if(!$('art-tools').open)return;
  try{
   const [canvas,inference]=await Promise.all([call('local-canvas-settings'),call('local-art-inference-settings')]);
   $('art-maximum').value=canvas.MaxSquare;$('art-coverage').value=canvas.Coverage;
-  for(const [field,input] of Object.entries(artworkInferenceFields))input.value=inference[field];
+  if(artworkDefaultPrompt===undefined){
+   for(const [field,input] of Object.entries(artworkInferenceFields))input.value=inference[field];
+   artworkDefaultPrompt=inference.DefaultSystemPrompt;
+   artworkModelInput.value=inference.Model||'';
+   artworkPromptInput.value=inference.SystemPrompt||artworkDefaultPrompt;
+  }
  }catch(e){$('notice').textContent=tr(e.message);}
 };
 wire('art-save',async()=>{
@@ -252,9 +285,8 @@ wire('art-save',async()=>{
  $('art-preview-report').textContent=tr('Canvas settings saved.');
 });
 wire('art-inference-save',async()=>{
- const entries=Object.entries(artworkInferenceFields);
- for(const [,input] of entries)if(!input.reportValidity())return;
- const settings=Object.fromEntries(entries.map(([field,input])=>[field,input.valueAsNumber]));
+ const settings=artworkTuning();
+ if(!settings)return;
  await call('local-art-inference-settings',{Value:'save',Text:JSON.stringify(settings)});
  $('notice').textContent=tr('Artwork inference settings saved.');
 });
@@ -262,9 +294,17 @@ function renderArtworkDiagnostics(info){
  $('art-inference-debug').hidden=!info;
  $('art-inference-raw').textContent=info?.RawResponse||'';
  $('art-inference-report').replaceChildren();
+ const prompt=$('art-inference-prompt');
+ prompt.replaceChildren();
  if(!info)return;
+ const roles={system:'System message',user:'User message',prompt:'Prompt'};
+ for(const message of info.EffectivePrompt||[]){
+  const content=node('pre');
+  content.textContent=message.content;
+  prompt.append(node('h4',roles[message.role]||message.role),content);
+ }
  for(const [label,value] of [
-  ['Requested output tokens',info.RequestedTokens||null],['Generated tokens',info.GeneratedTokens],
+  ['Model ID',info.Model],['Requested output tokens',info.RequestedTokens||null],['Generated tokens',info.GeneratedTokens],
   ['Prompt tokens',info.PromptTokens],['Reasoning tokens',info.ReasoningTokens],
   ['Finish reason',info.FinishReason],['Inference time',info.ElapsedMillis+' ms'],
   ['Truncated JSON',tr(info.Truncated?'Yes':'No')],['Validation error',info.ValidationError],
@@ -275,17 +315,25 @@ function renderArtworkDiagnostics(info){
   $('art-inference-report').append(node('dt',label),field);
  }
 }
-let activeArtworkPreview;
-for(const mode of ['procedural','model'])wire('art-'+mode,async()=>{
+let activeArtworkPreview,lastArtworkPreview;
+const artworkPreviewButtons=['art-procedural','art-model','art-regenerate'];
+async function generateArtworkPreview(parameters){
+ const mode=parameters.Value;
+ const request={...parameters};
+ if(mode==='model'){
+  const tuning=artworkTuning();
+  if(!tuning)return;
+  request.Text=JSON.stringify(tuning);
+ }
+ lastArtworkPreview=parameters;
  const controller=new AbortController();
- const other=$('art-'+(mode==='model'?'procedural':'model'));
- other.disabled=true;
+ for(const button of artworkPreviewButtons)$(button).disabled=true;
  activeArtworkPreview=controller;
  renderArtworkDiagnostics();
  $('art-preview').replaceChildren();
  $('art-preview-report').textContent=tr('Generating preview…');
  try{
-  const result=await call('local-art-preview',{Value:mode,ID:focus||'',X:Number($('art-size').value),Y:Number($('art-coverage').value),Name:$('art-colour').value.slice(1)},controller.signal);
+  const result=await call('local-art-preview',request,controller.signal);
   if(controller.signal.aborted)return;
   const t=result.Artwork, extent=Math.min(t.PixelSize,Math.max(128,window.innerWidth-60));
   const picture=inventoryIcon(t,extent);
@@ -301,9 +349,13 @@ for(const mode of ['procedural','model'])wire('art-'+mode,async()=>{
   }
  }finally{
   activeArtworkPreview=undefined;
-  other.disabled=false;
+  for(const button of artworkPreviewButtons)$(button).disabled=false;
  }
-});
+}
+for(const mode of ['procedural','model'])wire('art-'+mode,()=>generateArtworkPreview({
+ Value:mode,ID:focus||'',X:Number($('art-size').value),Y:Number($('art-coverage').value),Name:$('art-colour').value.slice(1)
+}));
+wire('art-regenerate',()=>generateArtworkPreview(lastArtworkPreview));
 wire('art-discard',()=>{
  activeArtworkPreview?.abort();
  $('art-preview').replaceChildren();

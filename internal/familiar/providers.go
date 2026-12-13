@@ -213,7 +213,14 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 			instruction += "\nSetting data:\n" + string(raw)
 		}
 	}
-	messages := []map[string]string{{"role": "system", "content": instruction}, {"role": "user", "content": in.Prompt}}
+	if in.Artwork != nil {
+		in.Prompt = in.Prompt + "\n\n" + instruction
+		instruction = in.Artwork.settings.SystemPrompt
+		if instruction == "" {
+			instruction = defaultArtworkSystemPrompt
+		}
+	}
+	messages := []inferenceMessage{{Role: "system", Content: instruction}, {Role: "user", Content: in.Prompt}}
 	path := "/v1/chat/completions"
 	body := map[string]any{"model": model, "messages": messages, "stream": false, "max_tokens": tokens}
 	switch c.Engine {
@@ -223,7 +230,9 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 	case "llama.cpp":
 		if model == "" {
 			path = "/completion"
-			body = map[string]any{"prompt": instruction + "\n" + in.Prompt, "n_predict": tokens, "stream": false}
+			prompt := instruction + "\n" + in.Prompt
+			body = map[string]any{"prompt": prompt, "n_predict": tokens, "stream": false}
+			messages = []inferenceMessage{{Role: "prompt", Content: prompt}}
 		}
 	}
 	var a struct {
@@ -252,7 +261,9 @@ func (localHTTP) Generate(ctx context.Context, c ModelConfig, in inferenceReques
 		}
 	}
 	if in.Artwork != nil {
-		in.Artwork.debug.RequestedTokens = tokens
+		debug := in.Artwork.debug
+		debug.RequestedTokens, debug.Model = tokens, model
+		debug.EffectivePrompt = messages
 	}
 	t := time.Now()
 	if e := modelHTTPResponse(ctx, c, "POST", path, body, &a, in.Artwork != nil); e != nil {
@@ -307,27 +318,51 @@ func (h *Host) inferenceOptions(ctx context.Context, action string) (any, error)
 	if action == "inference-test" {
 		return h.serveInference(ctx, inferenceRequest{Prompt: "Reply with a short greeting.", Persona: "a friendly familiar"}, false)
 	}
+	names, err := listInferenceModels(ctx, c.Model)
+	for i, name := range names {
+		names[i] = bounded(name, 120)
+	}
+	return names, err
+}
+
+func (h *Host) artworkInferenceModels(ctx context.Context) ([]string, error) {
+	ctx, stop := context.WithTimeout(ctx, 8*time.Second)
+	defer stop()
+	names, err := listInferenceModels(ctx, h.hostConfig().Model)
+	seen := map[string]bool{}
+	filtered := names[:0]
+	for _, name := range names {
+		if validArtworkModelID(name) && !seen[name] {
+			filtered = append(filtered, name)
+			seen[name] = true
+		}
+	}
+	return filtered, err
+}
+
+func listInferenceModels(ctx context.Context, c ModelConfig) ([]string, error) {
 	path := "/v1/models"
-	if c.Model.Engine == "ollama" {
+	if c.Engine == "ollama" {
 		path = "/api/tags"
 	}
 	var v struct {
 		Data   []struct{ ID string }
 		Models []struct{ Name string }
 	}
-	if e := modelHTTP(ctx, c.Model, "GET", path, nil, &v); e != nil {
+	if e := modelHTTP(ctx, c, "GET", path, nil, &v); e != nil {
 		return nil, e
 	}
 	names := []string{}
-	for _, x := range v.Data {
-		if x.ID != "" && len(names) < 256 {
-			names = append(names, bounded(x.ID, 120))
+	add := func(name string) {
+		if name != "" && len(names) < 256 {
+			names = append(names, name)
 		}
 	}
+	for _, x := range v.Data {
+		add(x.ID)
+	}
 	for _, x := range v.Models {
-		if x.Name != "" && len(names) < 256 {
-			names = append(names, bounded(x.Name, 120))
-		}
+		add(x.Name)
 	}
 	return names, nil
 }

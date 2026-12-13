@@ -15,14 +15,19 @@ const studioDrawing = `{"title":"Sunlight","subject":"Sky","description":"I like
 
 type studioRequest struct {
 	Tokens   int `json:"max_tokens"`
-	Messages []struct{ Role, Content string }
+	Model    string
+	Messages []inferenceMessage
 }
 
 func TestArtworkInferenceLMStudioCompatibility(t *testing.T) {
 	h := steppedMachine(t, "Studio", "desktop")
-	requests := make(chan studioRequest, 2)
+	requests := make(chan studioRequest, 3)
 	fullDrawing := " \n" + studioDrawing + strings.Repeat(" ", 140*1024)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"studio/art"},{"id":"studio/chat"}]}`)
+			return
+		}
 		var req studioRequest
 		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&req) != nil {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
@@ -43,6 +48,13 @@ func TestArtworkInferenceLMStudioCompatibility(t *testing.T) {
 			ReplyTokens: 512, TimeoutSeconds: 1, ContextBytes: 1024}
 		return nil
 	}))
+	models, err := h.artworkInferenceModels(context.Background())
+	require(t, err)
+	if strings.Join(models, ",") != "studio/art,studio/chat" {
+		t.Fatalf("unexpected artwork model discovery: %v", models)
+	}
+	_, err = h.artworkInferenceConfig(Command{Value: "save", Text: `{"OutputTokens":4096,"TimeoutSeconds":180,"MaxOperations":16,"Model":"studio/art","SystemPrompt":"Make a distinctive silhouette."}`})
+	require(t, err)
 	out, err := h.artPreview(context.Background(), Command{Value: "model", X: 64, Y: 8})
 	require(t, err)
 	d := out.Inference
@@ -58,10 +70,28 @@ func TestArtworkInferenceLMStudioCompatibility(t *testing.T) {
 		!strings.Contains(req.Messages[1].Content, "1–16 operations") {
 		t.Fatalf("artwork inference used a conversation cap: %+v", req)
 	}
+	if req.Model != "studio/art" || d.Model != req.Model || req.Messages[0].Content != "Make a distinctive silhouette." ||
+		len(d.EffectivePrompt) != 2 || d.EffectivePrompt[0] != req.Messages[0] || d.EffectivePrompt[1] != req.Messages[1] {
+		t.Fatalf("artwork model or effective prompt did not match the provider request: %+v", req)
+	}
+	out, err = h.artPreview(context.Background(), Command{Value: "model", X: 64, Y: 8,
+		Text: `{"OutputTokens":4096,"TimeoutSeconds":180,"MaxOperations":8,"Model":"studio/manual","SystemPrompt":""}`})
+	require(t, err)
+	req = <-requests
+	if out.Source != "model" || req.Model != "studio/manual" || req.Messages[0].Content != defaultArtworkSystemPrompt ||
+		!strings.Contains(req.Messages[1].Content, "1–8 operations") {
+		t.Fatalf("preview-only model and reset prompt were not applied: %+v", req)
+	}
+	cfg, err := h.artworkInferenceConfig(Command{})
+	require(t, err)
+	if cfg.Model != "studio/art" || cfg.SystemPrompt != "Make a distinctive silhouette." || cfg.MaxOperations != 16 {
+		t.Fatalf("preview changed saved artwork settings: %+v", cfg)
+	}
 	chat, err := h.serveInference(context.Background(), inferenceRequest{Prompt: strings.Repeat("test ", 500)}, false)
 	require(t, err)
 	req = <-requests
-	if req.Tokens != 512 || len(req.Messages[1].Content) > 256 || chat.Text != "Hello!" {
+	if req.Tokens != 512 || req.Model != "reasoning-test" || len(req.Messages[1].Content) > 256 || chat.Text != "Hello!" ||
+		strings.Contains(req.Messages[0].Content, cfg.SystemPrompt) {
 		t.Fatal("artwork settings changed normal conversation limits")
 	}
 }
@@ -152,7 +182,8 @@ func TestAutonomousPaintingSnapshotsArtworkInferenceSettings(t *testing.T) {
 	artist := born(t, h, "Cedar")
 	gallery := completeHouse(t, h, artist, "community gallery", 500, 700)
 	canvas := supply(t, h, "cloth", gallery.X, gallery.Y)
-	settings := ArtworkInferenceSettings{OutputTokens: 8192, TimeoutSeconds: 600, MaxOperations: 24}
+	settings := ArtworkInferenceSettings{OutputTokens: 8192, TimeoutSeconds: 600, MaxOperations: 24,
+		Model: "studio/art", SystemPrompt: "Paint a woodland scene."}
 	require(t, h.DB.update(func(d *Durable) error {
 		d.Pigments = Pigment{1000, 1000, 1000}
 		d.Config.Model = ModelConfig{Engine: "lm-studio", URL: "http://127.0.0.1:1234/v1", Background: true, TimeoutSeconds: 1}
@@ -167,7 +198,7 @@ func TestAutonomousPaintingSnapshotsArtworkInferenceSettings(t *testing.T) {
 	clock.Add(55)
 	cfg, err := h.artworkInferenceConfig(Command{Value: "save", Text: `{"OutputTokens":4096,"TimeoutSeconds":180,"MaxOperations":16}`})
 	require(t, err)
-	if cfg != (ArtworkInferenceSettings{4096, 180, 16}) {
+	if cfg.ArtworkInferenceSettings != (ArtworkInferenceSettings{OutputTokens: 4096, TimeoutSeconds: 180, MaxOperations: 16}) {
 		t.Fatal("new artwork settings were not saved")
 	}
 	h.DB.view(func(d *Durable) {

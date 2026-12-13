@@ -7,13 +7,17 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const maxDrawingOperations = 24
 const maxDrawingResponse = 2 * 1024 * 1024
+const defaultArtworkSystemPrompt = "You are a pixel artist. Compose a clear focal subject with a readable silhouette, intentional contrast and a palette that suits the familiar. Use layering and negative space to give the scene depth. Make each drawing operation contribute to the composition."
 
 type ArtworkInferenceSettings struct {
 	OutputTokens, TimeoutSeconds, MaxOperations int
+	Model, SystemPrompt                         string `json:",omitempty"`
 }
 
 func artworkInferenceSettings(d *Durable) ArtworkInferenceSettings {
@@ -33,19 +37,59 @@ func (s ArtworkInferenceSettings) timeout() time.Duration {
 	return time.Duration(s.TimeoutSeconds) * time.Second
 }
 
-func (h *Host) artworkInferenceConfig(c Command) (ArtworkInferenceSettings, error) {
+func decodeArtworkInferenceSettings(raw string) (ArtworkInferenceSettings, error) {
 	var cfg ArtworkInferenceSettings
-	if c.Value == "" {
-		h.DB.view(func(d *Durable) { cfg = artworkInferenceSettings(d) })
-		return cfg, nil
-	}
-	if c.Value != "save" || json.Unmarshal([]byte(c.Text), &cfg) != nil || !cfg.valid() {
+	if json.Unmarshal([]byte(raw), &cfg) != nil || !cfg.valid() {
 		return cfg, errors.New("artwork inference needs 1–16384 output tokens, 1–600 seconds and 1–24 operations")
 	}
-	return cfg, h.DB.update(func(d *Durable) error { d.ArtworkInference = &cfg; return nil })
+	cfg.Model = strings.TrimSpace(cfg.Model)
+	if !validArtworkModelID(cfg.Model) {
+		return cfg, errors.New("artwork model ID must be at most 120 bytes with no control characters")
+	}
+	if utf8.RuneCountInString(cfg.SystemPrompt) > 4096 || strings.ContainsRune(cfg.SystemPrompt, 0) {
+		return cfg, errors.New("artwork system prompt must be at most 4096 characters and contain no NUL")
+	}
+	if strings.TrimSpace(cfg.SystemPrompt) == "" || cfg.SystemPrompt == defaultArtworkSystemPrompt {
+		cfg.SystemPrompt = ""
+	}
+	return cfg, nil
+}
+
+func validArtworkModelID(id string) bool {
+	return len(id) <= 120 && strings.IndexFunc(id, unicode.IsControl) == -1
+}
+
+type artworkInferencePanel struct {
+	ArtworkInferenceSettings
+	DefaultSystemPrompt string
+}
+
+func (h *Host) artworkInferenceConfig(c Command) (artworkInferencePanel, error) {
+	panel := artworkInferencePanel{DefaultSystemPrompt: defaultArtworkSystemPrompt}
+	switch c.Value {
+	case "":
+		h.DB.view(func(d *Durable) { panel.ArtworkInferenceSettings = artworkInferenceSettings(d) })
+		return panel, nil
+	case "save":
+		cfg, err := decodeArtworkInferenceSettings(c.Text)
+		if err != nil {
+			return panel, err
+		}
+		panel.ArtworkInferenceSettings = cfg
+		return panel, h.DB.update(func(d *Durable) error { d.ArtworkInference = &cfg; return nil })
+	default:
+		return panel, errors.New("unknown artwork inference settings action")
+	}
+}
+
+type inferenceMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
 }
 
 type ArtworkInferenceDiagnostics struct {
+	Model           string
+	EffectivePrompt []inferenceMessage `json:",omitempty"`
 	RequestedTokens int
 	GeneratedTokens *int `json:",omitempty"`
 	PromptTokens    *int `json:",omitempty"`
@@ -67,7 +111,7 @@ func (h *Host) generateDrawing(ctx context.Context, artist Familiar, draft Paint
 	ctx, cancel := context.WithTimeout(ctx, settings.timeout())
 	defer cancel()
 	prompt := fmt.Sprintf(`Design an original painting on a %d×%d RGB canvas as this familiar. Return exactly one complete JSON object, with no commentary or markdown. Example (choose your own scene):
-{"title":"Evening","subject":"A lake","description":"I remembered the quiet shore.","palette":["204060","91aec4"],"ops":[{"kind":"fill","colour":0},{"kind":"line","colour":1,"points":[0,0,15,15]}]}
+{"title":"Evening","subject":"A lake","description":"I remembered the quiet shore.","palette":["204060","91aec4"],"ops":[{"kind":"fill","colour":0}]}
 Use 1–12 six-digit RGB hex colours without #. "colour" and "to" are zero-based palette indices. Use 1–%d operations in back-to-front order. Coordinates are integer x,y pairs in [0,%d] × [0,%d]. "points" is a flat list [x1,y1,x2,y2,...].
 Operations and their required fields (besides "kind" and "colour"):
 - fill paints the entire canvas and takes no points. Use rectangle, ellipse or polygon to fill an area.
@@ -82,6 +126,9 @@ Favourite colour: %s. Painting experience: %d.`, draft.Width, draft.Height, sett
 		prompt += fmt.Sprintf(" Available RGB channel budgets: %v at paint coverage %d.", draft.Budget, draft.Coverage)
 	}
 	req := h.requestFor(artist, prompt, true)
+	if settings.Model != "" {
+		req.Model = settings.Model
+	}
 	req.Artwork, req.Structured, req.Concise = &artworkInference{settings, debug}, true, false
 	start := time.Now()
 	answer, err := h.serveInference(ctx, req, false)

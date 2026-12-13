@@ -36,6 +36,18 @@ func (h *Host) artPreview(ctx context.Context, c Command) (ArtPreview, error) {
 		(c.Value != "procedural" && c.Value != "model") {
 		return out, errors.New("choose a supported square size, coverage and preview mode")
 	}
+	var settings ArtworkInferenceSettings
+	if c.Value == "model" {
+		if c.Text != "" {
+			var err error
+			settings, err = decodeArtworkInferenceSettings(c.Text)
+			if err != nil {
+				return out, err
+			}
+		} else {
+			h.DB.view(func(d *Durable) { settings = artworkInferenceSettings(d) })
+		}
+	}
 	if c.Name != "" {
 		var cfg Durable
 		if _, err := pixelCollectConfig(&cfg, fmt.Sprintf(`{"Source":"procedural","Size":8,"Interval":30,"Colour":%q}`, c.Name)); err != nil {
@@ -62,8 +74,6 @@ func (h *Host) artPreview(ctx context.Context, c Command) (ArtPreview, error) {
 	if c.Value == "model" {
 		out.Inference = &ArtworkInferenceDiagnostics{}
 		if artProviderEnabled(h.hostConfig().Model, artist) {
-			var settings ArtworkInferenceSettings
-			h.DB.view(func(d *Durable) { settings = artworkInferenceSettings(d) })
 			favourite := fragmentPreference(pixelCollection(&cfg), artist, l)
 			proposed, pixels, err := h.generateDrawing(ctx, artist, draft, favourite, settings, out.Inference)
 			if err == nil {
