@@ -4,6 +4,9 @@
 import argparse
 import contextlib
 import http.client
+from http.cookiejar import CookieJar
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, Request, build_opener
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -374,6 +377,18 @@ def exercise_dashboard(args, home, guest, keys, url, proxy):
     print("Chromium dashboard verified JavaScript loading, enrolment, hosting, directory, departure, recall and durable return.")
 
 
+def device_code(url, owner_key, host_id):
+    portal=build_opener(HTTPCookieProcessor(CookieJar()))
+    def submit(action, **fields):
+        with portal.open(url + "/",timeout=8) as page:
+            csrf=re.search(r'name="csrf" value="([a-f0-9]{64})"',page.read().decode())[1]
+        with portal.open(Request(url+"/",urlencode(dict(csrf=csrf,action=action,**fields)).encode()),timeout=8) as response:
+            return response.read().decode()
+    submit("login",key=owner_key)
+    html=submit("pair-code",host=host_id)
+    return re.search(r"It expires in ten minutes.</p><code>([a-f0-9]{64})</code>",html)[1]
+
+
 def run(args):
     keys = json.loads(args.keys.read_text())
     with tempfile.TemporaryDirectory(prefix="df-global-fixture-") as root, contextlib.ExitStack() as close:
@@ -402,7 +417,12 @@ def run(args):
         else:
             enroll = ((home, "owner_a"), (alt, "owner_a"), (guest, "owner_b"))
         for host, name in enroll:
-            host.api("global-enroll", Target=url, Text=keys[name])
+            if args.device_pairing and host is alt:
+                code=device_code(f"http://127.0.0.1:{args.php_port}",keys[name],host.id)
+                enrolled=host.api("global-pair-device", Target=url, Text=code)
+                assert enrolled["Household"]==home.api("global-status")["Household"]
+            else:
+                host.api("global-enroll", Target=url, Text=keys[name])
             sync(host)
         guest.api("global-settings", Value="hosting", Reserve=True)
         sync(guest)
@@ -550,6 +570,7 @@ def main():
     p.add_argument("--keys", required=True, type=Path)
     p.add_argument("--php-port", type=int, default=48047)
     p.add_argument("--dashboard", action="store_true")
+    p.add_argument("--device-pairing",action="store_true")
     p.add_argument("--chromium")
     p.add_argument("--mysql", default="mysql")
     p.add_argument("--mysql-port", type=int, default=43306)

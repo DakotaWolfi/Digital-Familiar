@@ -133,7 +133,7 @@ func tileTexture(p Project) string {
 	return fmt.Sprintf("%d:%s", size, hex.EncodeToString(pixels))
 }
 
-func stripPixel(t *Toy) { t.Pixels, t.Texture = "", "" }
+func stripPixel(t *Toy) { t.Pixels, t.Texture, t.PaintPNG = "", "", nil }
 func stripPixelSummary(s *Summary) {
 	for i := range s.Objects {
 		stripPixel(&s.Objects[i])

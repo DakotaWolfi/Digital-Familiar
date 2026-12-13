@@ -16,9 +16,10 @@ const (
 
 // FragmentWear holds a lost-pixel mask. Pixels always retains the original RGB.
 type FragmentWear struct {
-	Missing string `json:",omitempty"`
-	At      int64
-	Debt    int64 `json:",omitempty"`
+	Missing   string `json:",omitempty"`
+	FirstSeen int64  `json:",omitempty"`
+	At        int64
+	Debt      int64 `json:",omitempty"`
 }
 
 type FragmentCondition struct {
@@ -62,7 +63,14 @@ func fragmentCondition(d *Durable, t Toy) (FragmentCondition, error) {
 		}
 	}
 	for colour, n := range v.Needed {
-		v.Repairable += min(n, d.FragmentColours[colour])
+		have := d.FragmentColours[colour]
+		if t.House != "" && canUsePigments(d, t.Owner, t.House) {
+			have += d.PigmentBuildings[t.House].Colours[colour]
+		}
+		if t.Owner != "" {
+			have += pigmentReserve(d, "personal/"+t.Owner).Colours[colour]
+		}
+		v.Repairable += min(n, have)
 	}
 	v.Integrity = 100 * v.Intact / n
 	return v, nil
@@ -78,6 +86,27 @@ func restoreFragment(d *Durable, t Toy, actor string) (Toy, error) {
 		t.House != "" && !houseAccess(d.Projects[t.House], actor) {
 		return t, errors.New("choose an idle fragment you may restore")
 	}
+	for _, scope := range []string{t.House, "personal/" + actor} {
+		if scope == "" || !canUsePigments(d, actor, scope) {
+			continue
+		}
+		pool := reserveWithDrafts(d, scope)
+		if len(pool.FragmentColours) == 0 {
+			continue
+		}
+		fixed, err := restoreFragmentFrom(&pool, t)
+		if err == nil {
+			if err = setPigmentReserve(d, scope, reserveResult(&pool)); err != nil {
+				return t, err
+			}
+			d.Cycle.RestoredPixels += pool.Cycle.RestoredPixels
+			return fixed, nil
+		}
+	}
+	return restoreFragmentFrom(d, t)
+}
+
+func restoreFragmentFrom(d *Durable, t Toy) (Toy, error) {
 	rgb, mask, err := fragmentRaster(t)
 	if err != nil {
 		return t, err
@@ -132,10 +161,14 @@ func ageFragment(t Toy, rate int64, current int64) Toy {
 		return t
 	}
 	if t.FragmentWear == nil {
-		t.FragmentWear = &FragmentWear{At: current}
+		t.FragmentWear = &FragmentWear{At: current, FirstSeen: current}
 		return t
 	}
 	wear := *t.FragmentWear
+	if wear.FirstSeen == 0 {
+		wear.FirstSeen = wear.At
+		t.FragmentWear = &wear
+	}
 	if current <= wear.At {
 		return t
 	}
@@ -234,10 +267,8 @@ func recoverExactColours(d *Durable, t Toy) {
 	if d.FragmentColours == nil {
 		d.FragmentColours = map[string]int{}
 	}
-	total := 0
-	for _, n := range d.FragmentColours {
-		total += n
-	}
+	total, kinds := capacityExactColours(d)
+
 	for i := range len(rgb) / 3 {
 		if total >= maxColourPixels {
 			break
@@ -246,10 +277,11 @@ func recoverExactColours(d *Durable, t Toy) {
 			continue
 		}
 		key := hex.EncodeToString(rgb[i*3 : i*3+3])
-		if d.FragmentColours[key] == 0 && len(d.FragmentColours) >= maxColourKinds {
+		if !kinds[key] && len(kinds) >= maxColourKinds {
 			continue
 		}
 		d.FragmentColours[key]++
+		kinds[key] = true
 		total++
 	}
 }

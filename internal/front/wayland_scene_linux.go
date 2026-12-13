@@ -281,7 +281,7 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 			continue
 		}
 		n := max(18, size*3/8)
-		if (v.Kind == "pixel" || v.Kind == "painting") && v.PixelSize > 0 {
+		if (v.Kind == "pixel" || v.Kind == "painting") && v.PixelSize > 0 && v.PixelSize <= 64 {
 			n = v.PixelSize * max(1, n/v.PixelSize)
 		}
 		if v.Structure {
@@ -293,7 +293,7 @@ func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.T
 		}
 		box := itemBox(a[i].point(x, y, float64(n)), n).Sub(tl)
 		sprite := itemImage(n)
-		if illustrated && v.Kind != "pixel" && v.Pixels == "" && (v.Texture == "" || v.Building != nil) {
+		if illustrated && v.Kind != "pixel" && v.Pixels == "" && len(v.PaintPNG) == 0 && (v.Texture == "" || v.Building != nil) {
 			sprite.illustrated(image.Rect(0, 0, n, n), objectFrame(v), true)
 			if v.Texture != "" {
 				if src := fragmentImage(v); src != nil {

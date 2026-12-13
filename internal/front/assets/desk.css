@@ -102,7 +102,7 @@ fieldset{min-width:0;border:1px solid var(--divider);border-radius:6px}
 [data-view="list"] .inventory-card{grid-template-columns:48px minmax(0,1fr) minmax(75px,auto) 2.8em;grid-template-rows:auto;align-items:center;text-align:left;justify-items:start}
 [data-view="list"] .inventory-kind{align-self:center}
 [data-view="list"] .inventory-quantity{position:static;justify-self:end}
-.fragment-image,.artwork-tiles canvas{image-rendering:pixelated;max-width:100%;height:auto}
+.fragment-image,.artwork-tiles img,.artwork-tiles canvas{image-rendering:pixelated;max-width:100%;height:auto}
 .gallery-card button,.open-building,#world-open-house{min-height:44px}
 .gallery-card label{margin:0;text-align:left;font-size:.88rem}
 .artwork-tiles{display:grid;grid-template-columns:repeat(var(--tile-columns,2),minmax(0,max-content));gap:2px;max-width:100%;margin-bottom:10px}
@@ -184,3 +184,6 @@ main:has(#home-navigation){max-width:1180px;display:grid;grid-template-columns:1
  #home-navigation{grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
  #home-navigation a{min-height:44px}
 }
+
+#artwork-preview.actual-size{display:block;overflow:auto;max-width:calc(100vw - 76px);max-height:65vh}
+#artwork-preview.actual-size img{max-width:none;height:auto}

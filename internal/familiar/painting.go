@@ -134,7 +134,8 @@ func planGalleryPainting(d *Durable, f *Familiar, l *Life, host string) bool {
 			return false
 		}
 		var cloth Toy
-		if d.Pigments[0]+d.Pigments[1]+d.Pigments[2] >= 8*channelUnit && !paintReservations(d, p.ID) &&
+		owned := pigmentReserve(d, p.ID).Balance
+		if (d.Pigments[0]+d.Pigments[1]+d.Pigments[2] >= 8*channelUnit || owned[0]+owned[1]+owned[2] >= pigmentCoverage*8*channelUnit) && !paintReservations(d, p.ID) &&
 			artworkRoom(d, p) && canStore(d, p.ID, Toy{Kind: "painting"}) && len(d.Objects) < worldObjectLimit {
 			for _, t := range d.Objects {
 				if t.Kind == "cloth" && eligibleHomeMaterial(d, t, f.ID) && t.SupplyFor == "" &&

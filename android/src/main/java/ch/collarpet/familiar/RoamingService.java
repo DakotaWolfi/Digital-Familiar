@@ -414,6 +414,26 @@ public final class RoamingService extends Service {
         }
         private void updateCarriedArt(JSONObject carry) {
             String pixels=carry==null?"":carry.optString("Pixels");
+            String png=carry==null?"":carry.optString("PaintPNG");
+            if (!png.isEmpty()) {
+                if (png.equals(carriedRGB)) return;
+                carriedRGB=png;
+                carriedArt=null;
+                if (png.length()<=175000) {
+                    try {
+                        byte[] packed=android.util.Base64.decode(png,android.util.Base64.DEFAULT);
+                        android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();
+                        options.inJustDecodeBounds=true;
+                        android.graphics.BitmapFactory.decodeByteArray(packed,0,packed.length,options);
+                        if (options.outWidth==carry.optInt("PixelSize") && options.outHeight==carry.optInt("PixelHeight") &&
+                            options.outWidth>0 && options.outHeight>0 && options.outWidth<=1024 && options.outHeight<=1024) {
+                            carriedArt=android.graphics.BitmapFactory.decodeByteArray(packed,0,packed.length);
+                        }
+                    } catch (IllegalArgumentException invalid) {carriedArt=null;}
+                }
+                invalidate();
+                return;
+            }
             if (pixels.equals(carriedRGB)) return;
             carriedRGB=pixels;
             carriedArt=null;
@@ -439,7 +459,12 @@ public final class RoamingService extends Service {
             canvas.restore();
             if (carriedArt!=null) {
                 int scale=Math.max(1,Math.min(getWidth()/carriedArt.getWidth(),getHeight()/carriedArt.getHeight())/3);
+                int limit=Math.max(1,Math.min(getWidth(),getHeight())/3);
                 int w=carriedArt.getWidth()*scale,h=carriedArt.getHeight()*scale;
+                if (Math.max(w,h)>limit) {
+                    int longest=Math.max(w,h);
+                    w=Math.max(1,w*limit/longest);h=Math.max(1,h*limit/longest);
+                }
                 int x=right?Math.max(0,getWidth()-w):0,y=Math.max(0,getHeight()-h);
                 target.set(x,y,x+w,y+h);
                 paint.setFilterBitmap(false);

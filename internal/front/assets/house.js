@@ -173,7 +173,7 @@ function maintenanceSummary(v){
 function knownResidentName(id){return currentHouse?.Residents?.find(f=>f.ID===id)?.Name||petName(id)}
 function showHouseItem(id){
  const item=itemsInside().find(t=>t.ID===id);
- $('item-pixel').hidden=!item?.Pixels;
+ $('item-pixel').hidden=!(item?.Pixels||item?.PaintPNG);
  $('item-pixel').textContent=tr(item?.Kind==='painting'?'Show painting':'Show pixel fragment');
  paintStackControls(item);
  const locationLinks=$('inspection-location');

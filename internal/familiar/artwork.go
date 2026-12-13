@@ -57,7 +57,7 @@ func artworkCommand(d *Durable, p Project, c Command) (any, error) {
 			protectedArtMaterial(t) || fragmentDisplayed(d, t.ID) {
 			return nil, errors.New("choose an available painting and a gallery with display space")
 		}
-		raw, err := hex.DecodeString(t.Pixels)
+		raw, err := paintingRGB(t)
 		w, h := paintingDimensions(t)
 		if err != nil || !validCanvas(w, h) || len(raw) != 3*w*h {
 			return nil, errors.New("invalid painting image")

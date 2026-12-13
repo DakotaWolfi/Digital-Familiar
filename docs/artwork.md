@@ -14,6 +14,17 @@ A familiar can paint at home or in an enabled community gallery. A painting uses
 
 For model-assisted art, configure LM Studio or a compatible inference provider in **Settings**, enable background inference, and keep it enabled for that familiar. A non-loopback configured provider receives private memories only if private context sharing is enabled. The model supplies a bounded drawing plan, title, and description in the familiar’s language. Digital Familiar validates and paints the plan locally. If the provider is unavailable or its output is unusable, the familiar uses a local drawing plan.
 
+
+## Tune model-assisted paintings
+
+Open **Settings → Developer tools**, then enable painting previews. **Discover provider models** lists models from the configured LM Studio or compatible endpoint. Pick a discovered ID or enter one manually. Leave the ID blank to use the familiar’s model preference or the host’s default.
+
+Edit the artwork system prompt to steer composition, then use **Reset artwork prompt to default** to restore the built-in text. Digital Familiar adds the familiar’s language and context and sends the drawing schema and canvas bounds separately. Output tokens, timeout and drawing operations default to 4096, 180 seconds and 16. The available ranges are 1–16384 tokens, 1–600 seconds and 1–24 operations.
+
+Previews use the tuning fields as soon as you edit them. **Regenerate last preview** keeps the last artist, canvas size, paint coverage, palette colour and preview mode while applying the current tuning. **Save artwork inference settings** stores the settings on the host for future previews and new autonomous projects. Conversation settings and artwork projects already underway keep their existing configuration.
+
+Expand **Artwork inference diagnostics** to inspect the exact system and user messages sent to the provider, the requested model and tokens, reported usage and finish reason, elapsed time, raw response, and any validation or procedural fallback reason. Prompt diagnostics can include the familiar’s context. Discarding the preview cancels any pending request and clears its diagnostics. Previews use no household materials.
+
 ## Application controls
 
 Use **Settings → Application controls** for an ordinary restart or local stop. These controls keep residents, possessions, and projects in place. Outstanding transfers can block shutdown until they settle. The Windows desktop frontend also has a separate restart. On Android and on supervised Linux installations, use the application or service supervisor for process lifecycle.

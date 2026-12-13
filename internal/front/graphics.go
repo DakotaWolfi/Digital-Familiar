@@ -56,7 +56,7 @@ func uploadedPixel(b []byte, c color.NRGBA) {
 }
 
 func objectFrame(t familiar.Toy) artFrame {
-	if t.Kind == "pixel" || t.Pixels != "" {
+	if t.Kind == "pixel" || t.Pixels != "" || len(t.PaintPNG) != 0 {
 		if img := fragmentImage(t); img != nil {
 			return artFrame{image: img}
 		}

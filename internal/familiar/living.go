@@ -49,6 +49,8 @@ type Toy struct {
 	Pinned                                    bool     `json:",omitempty"`
 	Gift                                      bool     `json:",omitempty"`
 	Favourite                                 bool     `json:",omitempty"`
+	PaintPNG                                  []byte   `json:",omitempty"`
+	PaintCoverage                             int      `json:",omitempty"`
 	PixelHeight                               int      `json:",omitempty"`
 	PaintInvestment                           *Pigment `json:",omitempty"`
 	ArtDescription                            string   `json:",omitempty"`

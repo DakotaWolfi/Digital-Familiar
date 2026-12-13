@@ -21,7 +21,7 @@ func (d *desk) penOwner() uintptr {
 }
 func (d *desk) toySize(win uintptr, t familiar.Toy) int {
 	n := max(18, scalePet(win)*3/10)
-	if (t.Kind == "pixel" || t.Kind == "painting") && t.PixelSize > 0 {
+	if (t.Kind == "pixel" || t.Kind == "painting") && t.PixelSize > 0 && t.PixelSize <= 64 {
 		n = t.PixelSize * max(1, n/t.PixelSize)
 	}
 	if t.Structure {
@@ -322,7 +322,7 @@ func buildingSpriteBox(box rect, t familiar.Toy, raised bool) rect {
 }
 
 func (d *desk) illustratesToy(t familiar.Toy) bool {
-	return d.local.Graphics != "" && d.local.Graphics != "classic" && t.Kind != "pixel" && t.Pixels == "" && (t.Texture == "" || t.Building != nil)
+	return d.local.Graphics != "" && d.local.Graphics != "classic" && t.Kind != "pixel" && t.Pixels == "" && len(t.PaintPNG) == 0 && (t.Texture == "" || t.Building != nil)
 }
 
 func paintObject(dc uintptr, box rect, t familiar.Toy) {

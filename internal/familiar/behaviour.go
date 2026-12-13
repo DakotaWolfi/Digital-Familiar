@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -274,6 +275,9 @@ func (h *Host) serveInference(ctx context.Context, in inferenceRequest, remote b
 	if c.Model.Engine == "" || (remote && !c.Model.Provide) {
 		return Answer{}, errors.New("inference service disabled")
 	}
+	if in.Artwork != nil && (remote || !c.Model.Background || !loopbackModel(c.Model.URL) && !c.Model.SharePrivateContext) {
+		return Answer{}, errors.New("background artwork inference is unavailable")
+	}
 	if len(in.Prompt) > 8192 || len(in.Persona) > 256 {
 		return Answer{}, errors.New("inference request too long")
 	}
@@ -288,15 +292,26 @@ func (h *Host) serveInference(ctx context.Context, in inferenceRequest, remote b
 	h.busy++
 	h.busyMu.Unlock()
 	defer func() { h.busyMu.Lock(); h.busy--; h.busyMu.Unlock() }()
-	ctx, stop := context.WithTimeout(ctx, h.chatTimeout())
-	defer stop()
+	if in.Artwork == nil {
+		timeout := time.Duration(c.Model.TimeoutSeconds) * time.Second
+		if timeout == 0 {
+			timeout = 12 * time.Second
+		}
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, timeout)
+		defer stop()
+	}
 	s, rate, e := (localHTTP{}).Generate(ctx, c.Model, in)
+	if in.Artwork != nil && ctx.Err() != nil {
+		h.Probe.rate(0)
+		return Answer{}, fmt.Errorf("artwork inference: %w", ctx.Err())
+	}
 	if e != nil {
 		h.Probe.rate(0)
 		return Answer{}, e
 	}
 	h.Probe.rate(rate)
-	if c.Model.Accelerated {
+	if c.Model.Accelerated && in.Artwork == nil {
 		observed := gpuActive(ctx, c.Model)
 		h.Probe.mu.Lock()
 		h.Probe.hw.ModelGPUActive = observed

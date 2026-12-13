@@ -29,6 +29,7 @@ type HouseView struct {
 	Mosaic                 *MosaicDraft `json:",omitempty"`
 	DisplaySlots           int
 	Pigments               Pigment
+	BuildingPigments       PigmentReserve
 	PigmentRemainder       Pigment
 	Recycling              map[string]RecyclingEligibility
 	Painting               *PaintingProgress `json:",omitempty"`
@@ -83,6 +84,9 @@ func houseAccess(p Project, fid string) bool {
 	return isHouse(p) && fid != "" && (communal(p) || p.Owner == fid || p.Shared && contains(p.Helpers, fid) || p.Kind == "shelter" && contains(p.Helpers, fid))
 }
 func houseHasContents(d *Durable, pid string) bool {
+	if reserve := d.PigmentBuildings[pid]; reserve.Balance != (Pigment{}) || len(reserve.Colours) > 0 {
+		return true
+	}
 	if d.Projects[pid].Improvement != nil || d.Projects[pid].Deferred != nil {
 		return true
 	}
@@ -195,6 +199,7 @@ func (h *Host) houseView(pid string) (HouseView, error) {
 		}
 		v.Space, v.Artwork, v.Furniture = houseSpace(d, p, ""), houseArt(d, p.ID), furnitureInfo
 		v.DisplaySlots = displayLimit(p)
+		v.BuildingPigments = pigmentReserve(d, pid)
 		v.Pigments, v.PigmentRemainder, v.PaintingPending = d.Pigments, d.PigmentRemainder, paintReservations(d, pid)
 		for fid, draft := range d.PaintingDrafts {
 			if draft.House == pid {

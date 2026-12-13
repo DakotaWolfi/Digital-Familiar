@@ -61,3 +61,10 @@ func screenSampleRegions(at image.Point, display image.Rectangle, excluded []ima
 	}
 	return regions
 }
+
+func desktopScale(percent int) int {
+	if percent < 50 || percent > 200 {
+		return 100
+	}
+	return percent
+}

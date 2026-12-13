@@ -22,7 +22,11 @@ func scalePet(win uintptr) int {
 			dpi = v
 		}
 	}
-	return max(48, int(80*dpi/96))
+	percent := 100
+	if app != nil {
+		percent = desktopScale(app.settings.DesktopScale)
+	}
+	return max(24, int(80*dpi/96)*percent/100)
 }
 func (d *desk) petAction(p *companion, verb string) {
 	fid := p.f.ID
@@ -317,6 +321,10 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	if p.bubble == 0 {
 		return
 	}
+	if api(user, "IsWindowVisible", p.win) == 0 {
+		api(user, "ShowWindow", p.bubble, 0)
+		return
+	}
 	mode := d.settings.TextMode
 	if mode == "" {
 		mode = "changes"
@@ -419,7 +427,7 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 		alpha = uintptr(max(115, min(245, 115+int(elapsed)*130/300)))
 	}
 	api(user, "SetLayeredWindowAttributes", p.bubble, 0, alpha, 2)
-	api(user, "SetWindowPos", p.bubble, 0, uintptr(x), uintptr(y), uintptr(p.bw), uintptr(p.bh), 0x54)
+	api(user, "SetWindowPos", p.bubble, 0, uintptr(x), uintptr(y), uintptr(p.bw), uintptr(p.bh), 0x0254) // show without changing window or owner z-order
 }
 func readingTime(s string) int64 { return int64(max(5, min(28, 3+utf8.RuneCountInString(s)/15))) }
 func (d *desk) useDarkTheme() bool {

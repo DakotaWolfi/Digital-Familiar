@@ -171,7 +171,7 @@ func (h *Host) globalTravel(ctx context.Context, c Command) (any, error) {
 	if retry := time.Unix(0, h.globalRetryUntil.Load()); time.Now().Before(retry) {
 		return nil, hubRateLimited{retry}
 	}
-	if c.Action == "global-enroll" {
+	if c.Action == "global-enroll" || c.Action == "global-pair-device" {
 		return h.enrollHub(ctx, c)
 	}
 	link := h.hubLink()
