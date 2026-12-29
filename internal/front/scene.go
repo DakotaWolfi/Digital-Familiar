@@ -33,6 +33,10 @@ func init() {
 	if e = json.Unmarshal(b, &poses); e != nil {
 		panic(e)
 	}
+	// Hunting poses reuse the closest classic sprites.
+	for name, sprite := range map[string]string{"stalking": "slow walking", "wiggling": "play bow"} {
+		poses.Aliases[name] = sprite
+	}
 	b, e = assets.ReadFile("assets/wolves.png")
 	if e != nil {
 		panic(e)
@@ -83,6 +87,8 @@ type motion struct {
 	Previous                           string
 	PreviousFrame, Mix                 int
 	Since, Next, ArtTime               float64
+	ArtSince, ArtBeforeSince           float64
+	ArtBefore                          string
 	FaceRight                          bool
 	GaitScale                          float64
 	WasMoving                          bool
@@ -180,6 +186,10 @@ func (m *motion) putDown(at spot, f familiar.Resident, now float64) {
 func (m *motion) setPose(state string, now float64) {
 	m.ArtTime = now
 	if m.Pose != state {
+		// Related poses share one drawing, so its stride continues unbroken.
+		if m.ArtSince == 0 || animalAction(m.Pose) != animalAction(state) {
+			m.ArtBefore, m.ArtBeforeSince, m.ArtSince = m.Pose, m.ArtSince, now
+		}
 		m.Previous, m.PreviousFrame = m.Pose, m.Frame
 		m.Pose = state
 		m.Since = now
@@ -188,7 +198,7 @@ func (m *motion) setPose(state string, now float64) {
 	if m.Mix == 16 {
 		m.Previous = ""
 	}
-	def := poses.States[m.Pose]
+	def := poses.States[poseOf(m.Pose, "")]
 	m.Frame = int((now-m.Since)*1000/float64(def.MS)*max(.6, m.GaitScale)) % def.Frames
 	if m.Frame < 0 {
 		m.Frame = 0
@@ -415,7 +425,7 @@ var coverage = [16]int{0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}
 
 func (m motion) source(x, y int) (pose, int) {
 	if m.Previous != "" && coverage[(y%4)*4+x%4] >= m.Mix {
-		return poses.States[m.Previous], m.PreviousFrame
+		return poses.States[poseOf(m.Previous, "")], m.PreviousFrame
 	}
 	return poses.States[poseOf(m.Pose, "")], m.Frame
 }

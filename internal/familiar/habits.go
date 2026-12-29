@@ -110,7 +110,8 @@ func eatFood(d *Durable, f *Familiar, l *Life, t Toy) {
 	}
 	delete(d.Objects, t.ID)
 	delete(d.Work, f.ID)
-	l.Appetite = boundNeed(l.Appetite - 42)
+	d.Cycle.MealsEaten++
+	l.Appetite = boundNeed(l.Appetite - mealSize(t.Kind))
 	l.Energy = boundNeed(l.Energy + 5)
 	if l.FoodLikes == nil {
 		l.FoodLikes = map[string]int{}
@@ -321,25 +322,28 @@ func planMeal(d *Durable, f *Familiar, l *Life, host string) bool {
 	if !habitatSettings(d).Feeding || contains([]string{"sleeping", "resting"}, f.Schedule.Activity) {
 		return false
 	}
-	l.Appetite = boundNeed(l.Appetite + 3)
-	if l.Appetite < 45 {
+	advanceAppetite(l)
+	noticeHunger(f, l)
+	if l.Appetite < hungry {
 		return false
 	}
 	var best Toy
 	foodScore := func(k string) int { return l.FoodLikes[k]*4 + int(seedOf(f.ID+"/food/"+k, 0)%6) }
 	for _, t := range d.Objects {
-		if !food(t.Kind) || t.Pinned || t.Favourite || t.Gift || t.Hidden || t.Locked || t.Actor != "" || t.ReservedFor != "" || t.SupplyFor != "" || (t.Owner != "" && t.Owner != f.ID && !t.Shared) {
-			continue
-		}
-		inOccupiedHouse := t.State == "stored" && t.House == d.HouseOccupants[f.ID] && houseAccess(d.Projects[t.House], f.ID)
-		if t.State != "available" && !inOccupiedHouse {
+		if !edibleBy(d, *f, t) {
 			continue
 		}
 		if best.ID == "" || foodScore(t.Kind) > foodScore(best.Kind) || foodScore(t.Kind) == foodScore(best.Kind) && t.ID < best.ID {
 			best = t
 		}
 	}
-	return best.ID != "" && beginWork(d, f, l, best.normal(host), "", "eat") == nil
+	if best.ID == "" {
+		return false
+	}
+	if best.House != "" && best.House != d.HouseOccupants[f.ID] {
+		leaveHouse(d, f.ID)
+	}
+	return beginWork(d, f, l, best.normal(host), "", "eat") == nil
 }
 
 func autoHabits(d *Durable, f *Familiar, l *Life) bool {

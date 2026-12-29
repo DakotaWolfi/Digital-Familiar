@@ -615,6 +615,7 @@ func (h *Host) world(c Command) (any, error) {
 			if e := placeResident(d, &f, c); e != nil {
 				return e
 			}
+			resentScruff(&f, &l)
 		case "build":
 			if !posValid(c.X, c.Y) {
 				return errors.New("invalid project position")

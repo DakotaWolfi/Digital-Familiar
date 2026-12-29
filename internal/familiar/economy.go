@@ -66,6 +66,9 @@ func usefulDigFind(d *Durable, kind string) bool {
 }
 
 func discoveryKind(d *Durable, kind string, seed uint32) string {
+	if kind == "unknown" && !usefulUnknown(d) {
+		return ""
+	}
 	reserves := householdReserve(d)
 	if _, ok := reserves[kind]; !ok {
 		n := householdKind(d, kind)

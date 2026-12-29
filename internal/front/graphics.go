@@ -9,9 +9,18 @@ import (
 )
 
 func artMotion(f familiar.Resident, m motion, mode string, reduced bool) artFrame {
+	return artMotionAt(f, m, mode, reduced, 0, 0)
+}
+
+// artMotionAt can draw at the exact desktop cell size, which avoids resampling
+// the finished sprite, and can swing a carried familiar around its scruff.
+func artMotionAt(f familiar.Resident, m motion, mode string, reduced bool, native, swing int) artFrame {
 	size, phases, interval := 64, 4, 125*time.Millisecond
 	if mode == "full" {
-		size, phases, interval = 128, 10, 52*time.Millisecond
+		size, phases, interval = 128, 14, 42*time.Millisecond
+		if native > 0 {
+			size = native
+		}
 	}
 	state := m.Pose
 	switch {
@@ -26,14 +35,17 @@ func artMotion(f familiar.Resident, m motion, mode string, reduced bool) artFram
 	// The native position and elapsed phase are already owned by the desktop
 	// motion model. Illustrated frames never choose a target or change state.
 	duration := interval.Seconds()
-	if animalAction(state) == "idle" || animalAction(state) == "sleep" || animalAction(state) == "rest" {
+	if animalAction(state) == "idle" || animalAction(state) == "sleep" || animalAction(state) == "rest" || animalAction(state) == "purr" || animalAction(state) == "sit" {
 		duration *= 4
 	}
 	frame := 0
 	if !reduced {
-		frame = int(max(0, m.ArtTime-m.Since)/duration) % phases
+		frame = int(max(0, m.ArtTime-m.ArtSince)/duration) % phases
 	}
-	return illustratedFrame(f, state, frame, phases, size)
+	if animalAction(state) != "held" {
+		swing = 0
+	}
+	return swungFrame(f, state, frame, phases, size, swing)
 }
 
 func (f artFrame) at(x, y, size int, right bool) color.NRGBA {
@@ -55,6 +67,22 @@ func uploadedPixel(b []byte, c color.NRGBA) {
 	b[3] = c.A
 }
 
+// overlayPixel draws over an uploaded, premultiplied BGRA pixel.
+func overlayPixel(b []byte, c color.NRGBA) {
+	a := uint16(c.A)
+	for i, v := range [...]uint8{c.B, c.G, c.R, 255} {
+		b[i] = uint8((uint16(v)*a + uint16(b[i])*(255-a)) / 255)
+	}
+}
+
+func strokedPose(f familiar.Resident) string {
+	switch animalAction(f.Activity) {
+	case "sleep", "rest":
+		return poseOf(f.Activity, "")
+	}
+	return "being petted"
+}
+
 func objectFrame(t familiar.Toy) artFrame {
 	if t.Kind == "pixel" || t.Pixels != "" {
 		if img := fragmentImage(t); img != nil {
@@ -69,7 +97,7 @@ func artworkFPS(mode string, configured int) int {
 	case "eco":
 		return min(8, configured)
 	case "full":
-		return min(24, configured)
+		return min(30, configured)
 	default:
 		return configured
 	}

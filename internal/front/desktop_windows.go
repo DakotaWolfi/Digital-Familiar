@@ -95,6 +95,7 @@ type prefs struct {
 	Movement                                   float64
 	Companions, ClickThrough, Top, Quiet, Look bool
 	FPS                                        int
+	NoHunt                                     bool `json:",omitempty"`
 }
 type companion struct {
 	reducedMotion                       bool
@@ -107,6 +108,9 @@ type companion struct {
 	lines                               []string
 	changed, leaving                    time.Time
 	petAt                               time.Time
+	held                                dangle
+	fond                                fondness
+	hunting                             hunt
 	f                                   familiar.Resident
 	win                                 uintptr
 	x, y, screen                        int
@@ -400,6 +404,10 @@ func (d *desk) action(id int) {
 		d.save()
 		d.updateDesktopLayer(true)
 		return
+	case 248:
+		d.settings.NoHunt = !d.settings.NoHunt
+		d.save()
+		return
 	case 204:
 		d.settings.Quiet = !d.settings.Quiet
 	case 205:
@@ -535,6 +543,7 @@ func (d *desk) popup(tray bool) {
 	add(203, "Always on top", p.Top)
 	add(204, "Distraction-free", p.Quiet)
 	add(205, "Look toward cursor", p.Look)
+	add(248, "Hunt the cursor sometimes", !p.NoHunt)
 	add(213, "Adaptive animation frequency", p.FPS == 0)
 	add(206, "6 frames per second", p.FPS == 6)
 	add(207, "18 frames per second", p.FPS == 18)

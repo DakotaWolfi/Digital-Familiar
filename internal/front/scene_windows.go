@@ -35,10 +35,47 @@ func (d *desk) petAction(p *companion, verb string) {
 		d.post(result{pet: fid, speech: speech})
 	}()
 }
+
+// petTouch reports a stroke or a catch. Unlike a menu choice it stays silent
+// when the familiar has nothing to say, so earlier words remain readable.
+func (d *desk) petTouch(p *companion, verb string) {
+	fid := p.f.ID
+	go func() {
+		var speech string
+		if d.request(familiar.Command{Action: "engage", ID: fid, Value: verb}, &speech) == nil && speech != "" {
+			d.post(result{pet: fid, speech: speech})
+		}
+	}()
+}
+
+// touching is true when the pointer is on the fur and no other window covers it.
+func (d *desk) touching(p *companion, at point) bool {
+	if !p.opaque(int(at.X)-p.x, int(at.Y)-p.y) {
+		return false
+	}
+	return d.settings.ClickThrough || api(user, "WindowFromPoint", uintptr(uint32(at.X))|uintptr(uint32(at.Y))<<32) == p.win
+}
+
+func (d *desk) hunts(p *companion, w world, cursor spot, clock, dt float64) bool {
+	blocked := d.settings.NoHunt || p.reducedMotion || d.local.WorldPaused || d.drag.win != 0 || !p.leaving.IsZero() || leftHeld()
+	for _, other := range d.pets {
+		blocked = blocked || other != p && other.hunting.stage != ""
+	}
+	active, caught := p.hunting.step(&p.motion, p.f, w, quarry{cursor, float64(p.size), blocked}, clock, dt)
+	if caught {
+		d.petTouch(p, "pounce")
+	}
+	return active
+}
+
+func (p *companion) look() artBlend {
+	return blendMotion(p.f, p.motion, p.artMode, p.reducedMotion, p.size, p.held.swing(p.motion.FaceRight))
+}
+
 func (d *desk) petMenu(p *companion) {
 	m := api(user, "CreatePopupMenu")
 	defer api(user, "DestroyMenu", m)
-	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…", "Hide this familiar", "Send to pen"}
+	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…", "Hide this familiar", "Send to pen", "Give a snack"}
 	if p.f.Guest != nil {
 		entries = []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Inspect visitor"}
 	}
@@ -51,6 +88,15 @@ func (d *desk) petMenu(p *companion) {
 	switch selection {
 	case 1, 2, 3, 4, 5:
 		d.petAction(p, []string{"pet", "play", "attention", "follow", "rest"}[selection-1])
+	case 13:
+		fid := p.f.ID
+		go func() {
+			r := result{message: "The snack is on its way."}
+			if e := d.request(familiar.Command{Action: "world", ID: fid, Value: "feed", Name: "treat"}, nil); e != nil {
+				r = result{pet: fid, speech: e.Error()}
+			}
+			d.post(r)
+		}()
 	case 11:
 		d.togglePet(p.f.ID)
 	case 12:
@@ -195,7 +241,7 @@ func paintIllustratedPet(dc uintptr, p *companion) bool {
 	previous := api(gdi, "SelectObject", mem, dib)
 	defer api(gdi, "SelectObject", mem, previous)
 	pixels := unsafe.Slice((*byte)(data), s*s*4)
-	frame := artMotion(p.f, p.motion, p.artMode, p.reducedMotion)
+	frame := p.look()
 	for y := 0; y < s; y++ {
 		for x := 0; x < s; x++ {
 			uploadedPixel(pixels[4*(y*s+x):], frame.at(x, y, s, p.motion.FaceRight))
@@ -210,6 +256,20 @@ func paintIllustratedPet(dc uintptr, p *companion) bool {
 				c := carried.at(x-int(b.L), y-int(b.T), n, true)
 				if c.A > 0 {
 					uploadedPixel(pixels[4*(y*s+x):], c)
+				}
+			}
+		}
+	}
+	if p.fond.active && p.held.began == 0 {
+		phase := heartPhases / 3
+		if !p.reducedMotion {
+			phase = int(p.motion.ArtTime*14) % heartPhases
+		}
+		love := artFrame{image: hearts(s, phase)}
+		for y := 0; y < s*2/3; y++ {
+			for x := 0; x < s; x++ {
+				if c := love.at(x, y, s, p.motion.FaceRight); c.A > 0 {
+					overlayPixel(pixels[4*(y*s+x):], c)
 				}
 			}
 		}
@@ -253,9 +313,8 @@ func (d *desk) animate() {
 	for _, p := range d.pets {
 		others[p.f.ID] = p.motion.Pos
 	}
-	var pt point
-	api(user, "GetCursorPos", ptr(&pt))
-	cursor := spot{float64(pt.X), float64(pt.Y)}
+	cursor := mouseAt()
+	pt := point{int32(cursor.X), int32(cursor.Y)}
 	d.bubbleBoxes = d.bubbleBoxes[:0]
 	ordered := make([]*companion, 0, len(d.pets))
 	for _, p := range d.pets {
@@ -293,15 +352,28 @@ func (d *desk) animate() {
 		}
 		w := world{Screens: screens, DisplayNames: names, Others: others, Cursor: &cursor, Toys: toys, Size: float64(s), Rate: d.settings.Movement}
 		held := d.drag.win == p.win
+		over := !held && p.leaving.IsZero() && d.touching(p, pt)
+		if p.fond.feel(over, cursor, float64(s), clock, dt) && p.f.Guest == nil && !d.local.WorldPaused {
+			d.petTouch(p, "stroke")
+		}
+		if held || !p.leaving.IsZero() {
+			p.fond.stop()
+		}
 		if held && d.drag.gesture.dragging {
 			p.motion.setPose(heldPose(p.f), clock)
+		} else if !held && p.fond.active {
+			p.hunting.stop(&p.motion, p.f, clock)
+			p.motion.reconcile(w)
+			p.motion.WasMoving = false
+			p.motion.setPose(strokedPose(p.f), clock)
+		} else if !held && d.hunts(p, w, cursor, clock, dt) {
 		} else if !held && (!d.local.WorldPaused || clock < p.motion.SettleUntil) {
 			p.motion.step(p.f, w, clock, dt)
 		} else {
 			p.motion.reconcile(w)
 		}
 
-		if !held && d.settings.Look && !d.local.WorldPaused && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
+		if !held && p.hunting.stage == "" && d.settings.Look && !d.local.WorldPaused && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
 			delta := int(pt.X) - (p.x + s/2)
 			if (delta < -12 || delta > 12) && p.motion.FaceRight != (delta > 0) && clock >= p.motion.Turned {
 				p.motion.FaceRight = delta > 0
@@ -476,7 +548,7 @@ func (p *companion) carryRect() rect {
 	n := s / 4
 	mx, my := p.motion.anchor("mouth")
 	if p.artMode != "classic" && p.artMode != "" {
-		at := artMouth(artMotion(p.f, p.motion, p.artMode, p.reducedMotion), p.size, p.motion.FaceRight)
+		at := artMouth(p.look().now, p.size, p.motion.FaceRight)
 		mx, my = 32*at.X/p.size, 32*at.Y/p.size
 	}
 	x := max(0, min(s-n, int32(mx)*s/32-n/2))
@@ -485,7 +557,7 @@ func (p *companion) carryRect() rect {
 }
 func (p *companion) opaque(x, y int) bool {
 	if p.artMode != "classic" && p.artMode != "" {
-		if artMotion(p.f, p.motion, p.artMode, p.reducedMotion).at(x, y, p.size, p.motion.FaceRight).A > 20 {
+		if p.look().touchable(x, y, p.size, p.motion.FaceRight) {
 			return true
 		}
 	} else if p.motion.opaqueSpecies(x, y, p.size, p.f.Species) {
