@@ -185,6 +185,7 @@ var companionArt = struct {
 	sync.Mutex
 	frames map[artKey]artFrame
 	order  []artKey
+	bytes  int
 }{frames: make(map[artKey]artFrame)}
 
 func illustratedFrame(f familiar.Resident, activity string, phase, phases, size int) artFrame {
@@ -205,9 +206,12 @@ func swungFrame(f familiar.Resident, activity string, phase, phases, size, swing
 	if existing, ok := companionArt.frames[key]; ok {
 		return existing
 	}
-	if len(companionArt.order) == 360 {
-		delete(companionArt.frames, companionArt.order[0])
+	companionArt.bytes += 4 * size * size
+	for len(companionArt.order) > 0 && (len(companionArt.order) >= 360 || companionArt.bytes > 48<<20) {
+		oldest := companionArt.order[0]
+		delete(companionArt.frames, oldest)
 		companionArt.order = companionArt.order[1:]
+		companionArt.bytes -= 4 * oldest.size * oldest.size
 	}
 	companionArt.frames[key] = frame
 	companionArt.order = append(companionArt.order, key)

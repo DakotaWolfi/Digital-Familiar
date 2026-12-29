@@ -111,9 +111,21 @@ async function saveGraphics(){
  catch(e){quality.value=graphicsMode;motion.checked=graphicsReduced;output.textContent=tr(e.message);}
  finally{quality.disabled=motion.disabled=false;}
 }
+let scaleTimer=0,scaleBusy=0;
+function showScale(percent){$('desktop-scale').value=percent;$('desktop-scale-value').textContent=percent+'%';}
+$('desktop-scale').oninput=()=>{
+ const wanted=+$('desktop-scale').value;showScale(wanted);clearTimeout(scaleTimer);scaleBusy++;
+ const ticket=scaleBusy;
+ scaleTimer=setTimeout(async()=>{
+  const output=$('appearance-feedback');
+  try{await call('desktop-scale',{X:wanted});if(local)local.Scale=wanted;output.textContent=tr('Desktop size saved.');}
+  catch(e){showScale(local?.Scale||100);output.textContent=tr(e.message);}
+  finally{if(ticket===scaleBusy)scaleBusy=0;}
+ },200);
+};
 $('graphics-quality').onchange=saveGraphics;
 $('graphics-motion').onchange=saveGraphics;
-async function refresh(){await localeReady;[local,fleet]=await Promise.all([call('status'),call('fleet')]);if(local.Theme&&loadTheme()!==local.Theme){localStorage.setItem(themeKey,local.Theme);applyTheme();}applyGraphics(local.Graphics,local.ReducedMotion);$('graphics-quality').value=graphicsMode;$('graphics-motion').checked=graphicsReduced;if(!$('interface-language').dataset.edited)$('interface-language').value=local.Language||'en';if((local.Language||'en')!==uiLanguage)await initLocale(local.Language);$('host').textContent=local.Host.Name+' · '+local.Current+' '+tr(local.Current===1?'local resident':'local residents')+' · '+(local.Draining?tr('Arrivals paused'):local.Available+' '+tr('slots available'));renderCards();const devices=$('devices');devices.replaceChildren();
+async function refresh(){await localeReady;[local,fleet]=await Promise.all([call('status'),call('fleet')]);if(local.Theme&&loadTheme()!==local.Theme){localStorage.setItem(themeKey,local.Theme);applyTheme();}applyGraphics(local.Graphics,local.ReducedMotion);$('graphics-quality').value=graphicsMode;$('graphics-motion').checked=graphicsReduced;if(!scaleBusy)showScale(local.Scale||100);if(!$('interface-language').dataset.edited)$('interface-language').value=local.Language||'en';if((local.Language||'en')!==uiLanguage)await initLocale(local.Language);$('host').textContent=local.Host.Name+' · '+local.Current+' '+tr(local.Current===1?'local resident':'local residents')+' · '+(local.Draining?tr('Arrivals paused'):local.Available+' '+tr('slots available'));renderCards();const devices=$('devices');devices.replaceChildren();
  for(const s of fleet.Online){const hw=s.Hardware;devices.append(node('div',s.Host.Name+' · '+s.Host.Role+' · '+s.Current+'/'+s.Capacity+' residents · '+s.Available+' free · '+hw.Arch+' · '+hw.FreeRAMMiB+' MiB available · tier '+s.Performance.Tier+(hw.BatteryPercent>=0?' · '+hw.BatteryPercent+'% battery':''),'device'))}
  for(const v of fleet.Offline||[])devices.append(node('div',v.Name+' · '+tr('offline'),'device'));
  $('individual').hidden=!focus;$('overview').hidden=!!focus;if($('worldview')?.open)window.workspace?.().catch(()=>{});

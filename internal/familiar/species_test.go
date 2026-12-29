@@ -21,6 +21,19 @@ func TestSpeciesTravelAndPersistence(t *testing.T) {
 	if s := home.Summary(); s.Graphics != "full" || !s.ReducedMotion {
 		t.Fatal("graphics settings were not saved")
 	}
+	if home.Summary().Scale != 100 {
+		t.Fatal("an existing store changed size")
+	}
+	_, err = home.Do(t.Context(), Command{Action: "desktop-scale", X: 160})
+	require(t, err)
+	for _, bad := range []int{0, 49, 251} {
+		if _, err = home.Do(t.Context(), Command{Action: "desktop-scale", X: bad}); err == nil {
+			t.Fatalf("accepted %d percent", bad)
+		}
+	}
+	if home.Summary().Scale != 160 {
+		t.Fatal("desktop size was not saved")
+	}
 	for _, kind := range Species {
 		t.Run(kind, func(t *testing.T) {
 			f, err := home.create("Familiar "+kind, kind)

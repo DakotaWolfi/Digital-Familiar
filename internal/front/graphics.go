@@ -19,8 +19,10 @@ func artMotionAt(f familiar.Resident, m motion, mode string, reduced bool, nativ
 	if mode == "full" {
 		size, phases, interval = 128, 14, 42*time.Millisecond
 		if native > 0 {
-			size = native
+			size = min(native, 256)
 		}
+	} else if native > 96 {
+		size = 128 // Enlarged eco artwork stays readable.
 	}
 	state := m.Pose
 	switch {

@@ -842,6 +842,11 @@ func (h *Host) Do(ctx context.Context, c Command) (any, error) {
 			}
 			return nil
 		})
+	case "desktop-scale":
+		if c.X < minScale || c.X > maxScale {
+			return nil, errors.New("choose a desktop size between 50 and 250 percent")
+		}
+		return nil, h.DB.update(func(d *Durable) error { d.Config.Scale = c.X; return nil })
 	case "interface-theme":
 		if !contains([]string{"system", "light", "dark"}, c.Value) {
 			return nil, errors.New("choose a valid interface theme")

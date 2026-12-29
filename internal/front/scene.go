@@ -275,6 +275,12 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 	if w.Rate > 0 {
 		speed *= w.Rate
 	}
+	// Longer legs cover more ground, so paws keep their grip at any size.
+	ratio := 1.0
+	if size > 0 {
+		ratio = size / 80
+	}
+	speed *= ratio
 	moving := false
 	var target spot
 	dest := m.Monitor
@@ -387,7 +393,8 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 		if m.travel(a, size, now, dt, speed) {
 			walking = true
 			actual := distance(previous, m.Pos) / max(.001, dt)
-			m.GaitScale = max(.65, min(1.45, actual/max(20, speed)))
+			m.GaitScale = max(.65, min(1.45, actual/max(20*ratio, speed)))
+			actual /= ratio
 			switch {
 			case f.Scene.Carry != nil:
 				state = "carrying object"
@@ -395,7 +402,7 @@ func (m *motion) step(f familiar.Resident, w world, now, dt float64) {
 				state = "starting"
 			case now < m.Turned-.34:
 				state = "turning"
-			case activity == "playing" && f.Species == "cat" && actual >= 50 && distance(m.Pos, m.Target) < 85:
+			case activity == "playing" && f.Species == "cat" && actual >= 50 && distance(m.Pos, m.Target) < 85*ratio:
 				state = "pouncing"
 			case activity == "running":
 				state = "running"

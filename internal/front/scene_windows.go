@@ -14,7 +14,15 @@ import (
 	"unsafe"
 )
 
+// scalePet applies the owner's size setting to the display's natural size.
 func scalePet(win uintptr) int {
+	percent := 100
+	if app != nil && app.local.Scale > 0 {
+		percent = app.local.Scale
+	}
+	return max(32, naturalSize(win)*percent/100)
+}
+func naturalSize(win uintptr) int {
 	proc := user.NewProc("GetDpiForWindow")
 	dpi := uintptr(96)
 	if proc.Find() == nil {
@@ -345,7 +353,12 @@ func (d *desk) animate() {
 		if s < 16 {
 			continue
 		}
-		p.size = s
+		if p.size > 0 && p.size != s && d.drag.win != p.win {
+			// Resize around the paws instead of the window corner.
+			p.motion.Pos.X += float64(p.size-s) / 2
+			p.motion.Pos.Y += float64(p.size - s)
+		}
+		p.size, p.text = s, naturalSize(p.win)
 		if !p.petAt.IsZero() && now.After(p.petAt) {
 			p.petAt = time.Time{}
 			d.petAction(p, "pet")
@@ -435,14 +448,14 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	}
 	a := areas[p.motion.Monitor%len(areas)]
 	work := rect{int32(a.Left), int32(a.Top), int32(a.Right), int32(a.Bottom)}
-	width := min(int(work.R-work.L)-12, 4*p.size)
-	pad := max(4, p.size/13)
-	if label != p.label || p.layoutWidth != width || p.fontSize != p.size {
+	width := min(int(work.R-work.L)-12, 4*p.text)
+	pad := max(4, p.text/13)
+	if label != p.label || p.layoutWidth != width || p.fontSize != p.text {
 		if p.font != 0 {
 			api(gdi, "DeleteObject", p.font)
 		}
-		p.fontSize = p.size
-		p.font = api(gdi, "CreateFontW", uintptr(-int32(max(12, p.size/5))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr(u("Segoe UI")))
+		p.fontSize = p.text
+		p.font = api(gdi, "CreateFontW", uintptr(-int32(max(12, p.text/5))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr(u("Segoe UI")))
 		dc := api(user, "GetDC", p.bubble)
 		old := api(gdi, "SelectObject", dc, p.font)
 		measure := func(s string) int {
@@ -452,7 +465,7 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 			return int(extent.X)
 		}
 		p.lines = wrapText(label, max(1, width-pad*2), measure)
-		lineH := max(15, p.size/4)
+		lineH := max(15, p.text/4)
 		if len(p.lines)*lineH+2*pad > min(int(work.B-work.T)/2, 8*lineH) {
 			capacity := max(1, min(8, (int(work.B-work.T)/2-2*pad)/lineH))
 			p.lines = p.lines[:min(capacity, len(p.lines))]
@@ -524,10 +537,10 @@ func (d *desk) paintBubble(hwnd uintptr, p *companion) {
 	defer api(gdi, "SelectObject", dc, old)
 	api(gdi, "SetBkMode", dc, 1)
 	api(gdi, "SetTextColor", dc, ink)
-	pad := max(4, p.size/13)
+	pad := max(4, p.text/13)
 	for i, s := range p.lines {
 		b := syscall.StringToUTF16(strings.ReplaceAll(s, "\x00", ""))
-		api(gdi, "TextOutW", dc, uintptr(pad), uintptr(pad+i*max(15, p.size/4)), ptr(&b[0]), uintptr(len(b)-1))
+		api(gdi, "TextOutW", dc, uintptr(pad), uintptr(pad+i*max(15, p.text/4)), ptr(&b[0]), uintptr(len(b)-1))
 	}
 }
 func (d *desk) removePet(p *companion) {

@@ -158,3 +158,27 @@ func TestHuntMissesAndRespectsLimits(t *testing.T) {
 		}
 	}
 }
+
+// A paw on the ground carries the body, so it slides back under a familiar
+// walking right. Only a lifted paw may travel forward.
+func TestPawsPushForward(t *testing.T) {
+	for _, action := range []string{"walk", "run", "stalk"} {
+		stance := animalArt("wolf").stance()
+		const phases = 48
+		for paw := range 4 {
+			var planted, lifted float32
+			for i := range phases {
+				at := posedAnimal(animalArt("wolf"), artKey{action: action, phase: i, phases: phases}).paws[paw]
+				next := posedAnimal(animalArt("wolf"), artKey{action: action, phase: (i + 1) % phases, phases: phases}).paws[paw]
+				if at.y < stance.paws[paw].y-.5 && next.y < stance.paws[paw].y-.5 {
+					lifted += next.x - at.x
+				} else if at.y == stance.paws[paw].y && next.y == at.y {
+					planted += next.x - at.x
+				}
+			}
+			if planted >= 0 || lifted <= 0 {
+				t.Fatalf("%s paw %d walks backwards: planted %.1f, lifted %.1f", action, paw, planted, lifted)
+			}
+		}
+	}
+}

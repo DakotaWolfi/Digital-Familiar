@@ -83,7 +83,7 @@ func posedAnimal(a animalDesign, k artKey) animalPose {
 			stride = 6
 		}
 		for i, beat := range beats {
-			forward, lift := gaitStep(-turn, beat, stride)
+			forward, lift := gaitStep(turn, beat, stride)
 			p.paws[i] = p.paws[i].add(pt(forward, -lift))
 		}
 		p.closed = false

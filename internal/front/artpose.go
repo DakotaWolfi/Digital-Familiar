@@ -8,7 +8,7 @@ import (
 // gaitStep gives a paw its place in the stride: planted while the body passes
 // over it, lifted while it swings forward.
 func gaitStep(cycle, offset float64, stride float32) (forward, lift float32) {
-	a := 2 * math.Pi * (cycle + offset)
+	a := 2 * math.Pi * (cycle - offset)
 	return float32(math.Cos(a)) * stride, float32(max(0, -math.Sin(a))) * stride * .62
 }
 

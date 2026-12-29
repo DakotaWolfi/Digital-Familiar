@@ -184,6 +184,21 @@ func TestScruffStrokeAndHuntOnPrivateDesktop(t *testing.T) {
 	if onFur() {
 		t.Fatal("the hunter is covering the pointer")
 	}
+
+	// Resizing keeps the paws where they were.
+	p.hunting.stop(&p.motion, p.f, clockNow())
+	p.motion.Pos = spot{700, 500}
+	frame()
+	small, paws := p.size, p.y+p.size
+	for _, percent := range []int{200, 50, 100} {
+		d.local.Scale = percent
+		frame()
+		var box rect
+		api(user, "GetWindowRect", p.win, ptr(&box))
+		if want := max(32, small*percent/100); p.size != want || int(box.R-box.L) != want || distance(spot{0, float64(p.y + p.size)}, spot{0, float64(paws)}) > 4 {
+			t.Fatalf("%d%%: size %d, window %v, paws moved from %d to %d", percent, p.size, box, paws, p.y+p.size)
+		}
+	}
 	for _, v := range d.pets {
 		d.removePet(v)
 	}

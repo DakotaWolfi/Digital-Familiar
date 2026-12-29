@@ -52,7 +52,7 @@ func (d *desk) startPointer(win uintptr, double bool) {
 	}
 	s := float64(r.R - r.L)
 	threshold := float64(max(4, int(api(user, "GetSystemMetrics", 68)), int(api(user, "GetSystemMetrics", 69))))
-	threshold = max(threshold, threshold*float64(scalePet(win))/80)
+	threshold = max(threshold, threshold*float64(naturalSize(win))/80)
 	p := mouseAt()
 	d.drag = desktopDrag{win: win, gesture: newPointer(p, spot{float64(r.L), float64(r.T)}, s, threshold), physical: leftHeld(), double: double}
 	if pet := d.pets[win]; pet != nil {

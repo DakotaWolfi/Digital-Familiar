@@ -183,7 +183,7 @@ func (o *overlay) stepPets(ds []familiar.DisplayInfo, t time.Time, dt float64) {
 		}
 		active[f.ID] = true
 		m := o.motions[f.ID]
-		size := float64(o.prefs.Size)
+		size := float64(o.spriteSize())
 		if m == nil {
 			m = &motion{Pos: a[0].point(125+len(o.motions)%5*150, 920, size), Display: names[0], FaceRight: true}
 			o.motions[f.ID] = m
@@ -217,6 +217,14 @@ func (o *overlay) stepPets(ds []familiar.DisplayInfo, t time.Time, dt float64) {
 		}
 	}
 }
+// spriteSize combines this device's sprite size with the dashboard's scale.
+func (o *overlay) spriteSize() int {
+	if o.summary.Scale <= 0 {
+		return o.prefs.Size
+	}
+	return max(16, o.prefs.Size*o.summary.Scale/100)
+}
+
 func (o *overlay) paint(t time.Time, dt float64) error {
 	ds := o.displays()
 	o.stepPets(ds, t, dt)
@@ -232,7 +240,7 @@ func (o *overlay) paint(t time.Time, dt float64) error {
 }
 func (o *overlay) paintOutput(out *wlOutput, ds []familiar.DisplayInfo, t time.Time) error {
 	tl := image.Pt(int(out.pos.X), int(out.pos.Y))
-	size := o.prefs.Size
+	size := o.spriteSize()
 	mode := o.summary.Graphics
 	illustrated := mode == "eco" || mode == "full"
 	drawn := false
