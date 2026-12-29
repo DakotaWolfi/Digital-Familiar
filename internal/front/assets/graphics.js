@@ -8,7 +8,7 @@ const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
 let graphicsMode='classic',graphicsReduced=false;
 function reducedMotion(){return graphicsReduced||motionPreference.matches;}
 const graphicalAssets=new Map();
-const artworkRevision=4;
+const artworkRevision=5;
 
 function applyGraphics(mode,reduced){
  const next=['eco','full'].includes(mode)?mode:'classic';

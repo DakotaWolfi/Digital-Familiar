@@ -686,7 +686,7 @@ func (g *animalRig) collar(p animalPose, worn familiar.Collar, neck float32) {
 	if c.style == "" || c.style == "none" {
 		return
 	}
-	middle := p.chest.to(p.head, .5)
+	middle := p.chest.to(p.head, .32)
 	dx, dy := p.head.x-p.chest.x, p.head.y-p.chest.y
 	length := max(1, float32(math.Hypot(float64(dx), float64(dy))))
 	side := pt(-dy/length, dx/length)
@@ -698,9 +698,9 @@ func (g *animalRig) collar(p animalPose, worn familiar.Collar, neck float32) {
 			g.dab(i, c, v*g.painted[i])
 		}
 	}
-	band(g.ink, 3.3, 0)
-	band(c.primary, 2.4, 0)
-	band(c.secondary, .75, .9)
+	band(g.ink, 4.3, 0)
+	band(c.primary, 3.4, 0)
+	band(c.secondary, .75, 2)
 	if c.style == "cyber" || c.style == "studded" {
 		dot := c.glow
 		if c.style == "studded" {

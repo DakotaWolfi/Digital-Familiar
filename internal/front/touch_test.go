@@ -1,6 +1,7 @@
 package front
 
 import (
+	"image/color"
 	"math"
 	"testing"
 
@@ -179,6 +180,27 @@ func TestPawsPushForward(t *testing.T) {
 			if planted >= 0 || lifted <= 0 {
 				t.Fatalf("%s paw %d walks backwards: planted %.1f, lifted %.1f", action, paw, planted, lifted)
 			}
+		}
+	}
+}
+
+// Owners pick exact collar and coat colours; both must survive small portraits.
+func TestChosenColoursShowOnSmallPortraits(t *testing.T) {
+	collar, coat := color.NRGBA{255, 0, 153, 255}, color.NRGBA{18, 75, 175, 255}
+	for _, species := range familiar.Species {
+		f := familiar.Resident{Species: species, Collar: familiar.Collar{Style: "classic", Tag: "heart", Primary: "#ff0099", Secondary: "#665577", Buckle: "#eac577", Glow: "#66e4db"}}
+		for i := range f.Palette {
+			f.Palette[i] = "#124baf"
+		}
+		count := map[color.NRGBA]int{}
+		art := illustratedFrame(f, "standing", 0, 1, 64).image
+		for y := range 64 {
+			for x := range 64 {
+				count[art.NRGBAAt(x, y)]++
+			}
+		}
+		if count[collar] < 4 || count[coat] < 40 {
+			t.Errorf("%s: %d collar and %d coat pixels keep the chosen colour", species, count[collar], count[coat])
 		}
 	}
 }
