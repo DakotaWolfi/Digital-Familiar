@@ -283,7 +283,9 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 				interruptWork(d, f.ID)
 				return
 			}
+			communalMeal := food(t.Kind) && (t.Owner == "" || t.Shared)
 			t = storageOwner(p, t, f.ID)
+			t.Shared = t.Shared || communalMeal
 			t.Touched = now()
 			d.Objects[t.ID] = t
 			delete(d.Work, f.ID)
@@ -351,8 +353,7 @@ func applyTask(d *Durable, f *Familiar, l *Life, w Work, host string) {
 			return
 		}
 		if t.Kind == "unknown" {
-			choices := []string{"stone", "metal", "crystal", "component", "board"}
-			t.Kind = choices[seedOf(t.ID, 0)%uint32(len(choices))]
+			t.Kind = identifyFind(d, t)
 			t.Name = ""
 			t = t.normal(host)
 			f.remember("discovery", "Identified an unknown find as "+t.Name+".", t.ID, "private")
@@ -571,6 +572,9 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		}
 		return true
 	}
+	if l.Appetite >= famished && (planMeal(d, f, l, host) || planPantry(d, f, l, host)) {
+		return true
+	}
 	if planExpeditionSearch(d, f, l, host) {
 		return true
 	}
@@ -581,7 +585,16 @@ func worldTick(d *Durable, f *Familiar, l *Life, host string) bool {
 		return true
 	}
 	// Reserve a meal before anyone can tidy or offer the food as a gift.
-	if planMeal(d, f, l, host) || planItemLifecycle(d, f, l) || organiseHouse(d, f, l) {
+	if planMeal(d, f, l, host) || planPantry(d, f, l, host) {
+		return true
+	}
+	if planItemLifecycle(d, f, l) {
+		if collectionPressure(d).Overall >= 75 {
+			l.Cooldown["item care"] = min(l.Cooldown["item care"], now()+900)
+		}
+		return true
+	}
+	if organiseHouse(d, f, l) {
 		return true
 	}
 	if pid := d.HouseOccupants[f.ID]; pid != "" && now()-l.Since >= 12 && !contains([]string{"sleeping", "resting", "eating"}, f.Schedule.Activity) {

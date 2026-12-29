@@ -8,7 +8,7 @@ const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
 let graphicsMode='classic',graphicsReduced=false;
 function reducedMotion(){return graphicsReduced||motionPreference.matches;}
 const graphicalAssets=new Map();
-const artworkRevision=4;
+const artworkRevision=5;
 
 function applyGraphics(mode,reduced){
  const next=['eco','full'].includes(mode)?mode:'classic';
@@ -33,13 +33,14 @@ function graphicsImage(url,ready){
 
 const artActions={
  walk:['starting','turning','slow walking','walking','exploring','following','approaching','settling','arriving'],
- run:['trotting','running','pouncing','jumping'],
+ run:['trotting','running','jumping'],
+ eat:['eating'],stalk:['stalking'],wiggle:['wiggling'],pounce:['pouncing'],purr:['being petted','petted'],
  carry:['carrying object','carrying'],
  sit:['sitting','observing','stopping'],
  rest:['rest','resting','lying','lying down'],
  sleep:['sleep','sleeping'],
- held:['held','carried','held sleepy','being carried','picked up'],
- happy:['being petted','petted','happy','excited','affectionate'],
+ held:['held','carried','held sleepy','held cautious','being carried','picked up'],
+ happy:['happy','excited','affectionate'],
  play:['playing','play'],
  greet:['greeting','talking','socialising','socializing','waving'],
  collect:['collecting','digging','inspecting object','gathering'],
@@ -62,7 +63,7 @@ function drawIllustrated(c,f,state,ts,x,y,size,ready){
  const img=graphicsImage(url,ready);
  if(!img)return false;
  const phases=steady?1:graphicsMode==='full'?10:4;
- const step=['idle','rest','sleep','sit'].includes(activityArt[state]||'idle')?4:1;
+ const step=['idle','rest','sleep','sit','purr'].includes(activityArt[state]||'idle')?4:1;
  const frame=Math.floor(ts/(graphicsMode==='full'?52:125)/step)%phases;
  c.imageSmoothingEnabled=true;
  const native=img.naturalHeight;

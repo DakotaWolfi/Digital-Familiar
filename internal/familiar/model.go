@@ -95,6 +95,7 @@ type Config struct {
 	Theme                                                                                   string          `json:",omitempty"`
 	Graphics                                                                                string          `json:",omitempty"`
 	ReducedMotion                                                                           bool            `json:",omitempty"`
+	Scale                                                                                   int             `json:",omitempty"` // percent; 0 means 100
 	Habitat                                                                                 string          `json:",omitempty"`
 	Desktop                                                                                 *DesktopHabitat `json:",omitempty"`
 	Language                                                                                string          `json:",omitempty"`
@@ -204,6 +205,7 @@ type Summary struct {
 	Theme                                                                                                string `json:",omitempty"`
 	Graphics                                                                                             string `json:",omitempty"`
 	ReducedMotion                                                                                        bool   `json:",omitempty"`
+	Scale                                                                                                int
 	Identity                                                                                             HostIdentity
 	HostRevocations                                                                                      []HostRevocation `json:",omitempty"`
 	HabitatResources                                                                                     []ResourceOffer  `json:",omitempty"`

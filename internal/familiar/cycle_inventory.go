@@ -5,6 +5,7 @@ import "sort"
 type CycleStats struct {
 	Discoveries, RecycledToys, RecycledFragments, RestoredPixels, RepairedToys, FinishedGames int64
 	MaterialsUsed, HouseRepairs, PixelFinds, CaughtThrows, MissedThrows                       int64
+	MealsServed, MealsEaten, SuppliesTraded                                                   int64
 }
 
 type CollectionPressure struct {

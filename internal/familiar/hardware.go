@@ -161,6 +161,9 @@ func validateConfig(c Config) error {
 	if c.Graphics != "" && !ValidGraphics(c.Graphics) {
 		return errors.New("Choose Classic, Illustrated Eco, or Illustrated Full.")
 	}
+	if c.Scale != 0 && (c.Scale < minScale || c.Scale > maxScale) {
+		return errors.New("choose a desktop size between 50 and 250 percent")
+	}
 	if !contains([]string{"", "en", "de"}, c.Language) {
 		return errors.New("unsupported interface language")
 	}

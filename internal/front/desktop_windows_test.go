@@ -175,8 +175,11 @@ func TestNativeDesktop(t *testing.T) {
 		return pet != 0 && api(user, "GetWindowRect", pet, ptr(&dropped)) != 0 && dropped.L > r.L && dropped.T < r.T && position() != oldPosition
 	})
 	time.Sleep(time.Duration(api(user, "GetDoubleClickTime")+160) * time.Millisecond)
-	if affection() != oldAffection {
+	// Hanging by the scruff may cost a little affection, but never earns any.
+	if after := affection(); after > oldAffection {
 		t.Fatal("drag triggered petting")
+	} else {
+		oldAffection = after
 	}
 	setMouse(dropped.L+(dropped.R-dropped.L)/2, dropped.T+(dropped.B-dropped.T)*3/5)
 	send(pet, 0x201, 1, 0)

@@ -17,15 +17,17 @@ type desktopDrag struct {
 	physical, double bool
 	pos              spot
 	screen           int
-	lastHold         time.Time
+	lastHold, began  time.Time
+	protested        bool
 }
 
-func mouseAt() spot {
+// The pointer is replaceable so tests never have to move the real one.
+var mouseAt = func() spot {
 	var p point
 	api(user, "GetCursorPos", ptr(&p))
 	return spot{float64(p.X), float64(p.Y)}
 }
-func leftHeld() bool {
+var leftHeld = func() bool {
 	key := uintptr(1)
 	if api(user, "GetSystemMetrics", 23) != 0 {
 		key = 2
@@ -50,7 +52,7 @@ func (d *desk) startPointer(win uintptr, double bool) {
 	}
 	s := float64(r.R - r.L)
 	threshold := float64(max(4, int(api(user, "GetSystemMetrics", 68)), int(api(user, "GetSystemMetrics", 69))))
-	threshold = max(threshold, threshold*float64(scalePet(win))/80)
+	threshold = max(threshold, threshold*float64(naturalSize(win))/80)
 	p := mouseAt()
 	d.drag = desktopDrag{win: win, gesture: newPointer(p, spot{float64(r.L), float64(r.T)}, s, threshold), physical: leftHeld(), double: double}
 	if pet := d.pets[win]; pet != nil {
@@ -147,8 +149,17 @@ func (d *desk) movePointer(cursor spot) {
 		d.endPointer(false)
 		return
 	}
-	g.pos = a.clamp(g.gesture.topLeft(cursor, float64(size)), float64(size))
 	first := g.lastHold.IsZero()
+	corner := g.gesture.topLeft(cursor, float64(size))
+	if p != nil && p.artMode != "classic" {
+		clock := clockNow()
+		if first {
+			p.held = newDangle(cursor, g.gesture.anchor, clock)
+		}
+		p.held.step(cursor, float64(size), clock)
+		corner = p.held.topLeft(cursor, float64(size), p.motion.FaceRight, clock)
+	}
+	g.pos = a.clamp(corner, float64(size))
 	if first {
 		api(user, "SetWindowPos", g.win, 0, 0, 0, 0, 0, 0x13)
 	}
@@ -156,6 +167,14 @@ func (d *desk) movePointer(cursor spot) {
 		p.petAt = time.Time{}
 		if first && heldPose(p.f) == "held sleepy" {
 			p.words, p.until = "Hm?", time.Now().Add(1500*time.Millisecond)
+		}
+		if first {
+			g.began = time.Now()
+			p.hunting.stop(&p.motion, p.f, clockNow())
+			p.fond.stop()
+		} else if !g.protested && time.Since(g.began) > 1300*time.Millisecond {
+			g.protested = true
+			p.words, p.until = d.tr([]string{"Hey! Not the scruff!", "Put me down, please…"}[g.began.Unix()%2]), time.Now().Add(3*time.Second)
 		}
 		if first || time.Since(g.lastHold) > 2*time.Second {
 			d.queuePetPlace(familiar.Command{ID: p.f.ID, Value: "desktop-hold"})
@@ -179,6 +198,7 @@ func (d *desk) endPointer(commit bool) {
 		return
 	}
 	d.drag = desktopDrag{}
+	defer d.stackScene()
 	api(user, "KillTimer", d.main, 2)
 	if api(user, "GetCapture") == g.win {
 		api(user, "ReleaseCapture")
@@ -209,6 +229,8 @@ func (d *desk) endPointer(commit bool) {
 		commit = false
 	}
 	if p != nil {
+		p.held = dangle{}
+		p.fond.release(mouseAt())
 		if commit {
 			g.screen = min(g.screen, len(areas)-1)
 			a := areas[g.screen]

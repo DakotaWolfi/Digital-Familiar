@@ -183,6 +183,7 @@ func advanceItemCycle(d *Durable) {
 		return
 	}
 	d.LastItemCycle = current
+	settleKeepsakes(d)
 	for id, t := range d.Objects {
 		rate := int64(16)
 		if t.House != "" || t.State == "stored" {

@@ -183,7 +183,7 @@ func TestIllustratedBuildingStagesAndTypes(t *testing.T) {
 func TestIllustratedCompanionFramesFitDesktopCell(t *testing.T) {
 	for _, kind := range familiar.Species {
 		f := familiar.Resident{Species: kind}
-		for _, activity := range []string{"standing", "walking", "running", "resting", "sleeping", "carried"} {
+		for _, activity := range []string{"standing", "walking", "running", "resting", "sleeping", "carried", "sitting", "greeting", "eating", "being petted", "playing", "happy", "stalking", "wiggling", "pouncing", "digging"} {
 			for phase := range 10 {
 				frame := illustratedFrame(f, activity, phase, 10, 128)
 				for i := range 128 {
@@ -199,9 +199,10 @@ func TestIllustratedCompanionFramesFitDesktopCell(t *testing.T) {
 
 func TestWolfTailWagsAroundFixedRoot(t *testing.T) {
 	root := pt(44, 55)
-	for _, action := range []string{"idle", "walk", "run", "sleep", "greet", "held"} {
-		a := wolfTailSpine(root, 107, -1, 39, action)
-		b := wolfTailSpine(root, 107, 1, 39, action)
+	for _, action := range []string{"idle", "walk", "run", "rest", "greet", "held"} {
+		p := posedAnimal(animalArt("wolf"), artKey{action: action, phases: 14})
+		a := tailSpine(root, 107, -1, 39, p.tailLift, p.tailCurl, p.tailWag)
+		b := tailSpine(root, 107, 1, 39, p.tailLift, p.tailCurl, p.tailWag)
 		if a[0] != root || b[0] != root || a[len(a)-1] == b[len(b)-1] {
 			t.Fatalf("%s did not wag around the fixed root", action)
 		}

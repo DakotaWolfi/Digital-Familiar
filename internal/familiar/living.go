@@ -18,6 +18,7 @@ type Life struct {
 	SocialStatus                                          string         `json:",omitempty"`
 	Call                                                  *ExteriorExit  `json:",omitempty"`
 	Appetite                                              int            `json:",omitempty"`
+	HungerAt                                              int64          `json:",omitempty"`
 	FoodLikes                                             map[string]int `json:",omitempty"`
 	AfterApproach                                         string         `json:",omitempty"`
 	Energy, Interest, Affection                           int
@@ -338,6 +339,9 @@ func (h *Host) inspect(f Familiar) Inspection {
 	return Inspection{WorldPaused: s.WorldPaused, Familiar: f, Life: f.life(), Residence: s.Host, Performance: s.Performance, Budget: budget, StateBytes: len(raw), Objects: s.Objects, LocalResidents: s.Companions()}
 }
 func (h *Host) engage(c Command) (string, error) {
+	if c.Value == "stroke" || c.Value == "pounce" {
+		return h.touch(c)
+	}
 	var reply string
 	e := h.DB.update(func(d *Durable) error {
 		f, ok := d.Residents[c.ID]

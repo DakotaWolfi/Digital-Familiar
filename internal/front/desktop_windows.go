@@ -95,6 +95,7 @@ type prefs struct {
 	Movement                                   float64
 	Companions, ClickThrough, Top, Quiet, Look bool
 	FPS                                        int
+	NoHunt                                     bool `json:",omitempty"`
 }
 type companion struct {
 	reducedMotion                       bool
@@ -107,6 +108,10 @@ type companion struct {
 	lines                               []string
 	changed, leaving                    time.Time
 	petAt                               time.Time
+	text                                int
+	held                                dangle
+	fond                                fondness
+	hunting                             hunt
 	f                                   familiar.Resident
 	win                                 uintptr
 	x, y, screen                        int
@@ -400,6 +405,13 @@ func (d *desk) action(id int) {
 		d.save()
 		d.updateDesktopLayer(true)
 		return
+	case 249:
+		d.webPage("", "page=settings")
+		return
+	case 248:
+		d.settings.NoHunt = !d.settings.NoHunt
+		d.save()
+		return
 	case 204:
 		d.settings.Quiet = !d.settings.Quiet
 	case 205:
@@ -535,6 +547,8 @@ func (d *desk) popup(tray bool) {
 	add(203, "Always on top", p.Top)
 	add(204, "Distraction-free", p.Quiet)
 	add(205, "Look toward cursor", p.Look)
+	add(248, "Hunt the cursor sometimes", !p.NoHunt)
+	add(249, "Size on the desktop…", false)
 	add(213, "Adaptive animation frequency", p.FPS == 0)
 	add(206, "6 frames per second", p.FPS == 6)
 	add(207, "18 frames per second", p.FPS == 18)
@@ -671,7 +685,7 @@ func (d *desk) applyScene(state familiar.Summary) {
 		d.balloon(fmt.Sprintf("%d residents on %s", d.local.Current, d.local.Host.Name))
 	}
 	d.syncPets()
-	if old.Graphics != d.local.Graphics {
+	if old.Graphics != d.local.Graphics || old.Scale != d.local.Scale {
 		for win := range d.toys {
 			api(user, "InvalidateRect", win, 0, 0)
 		}
@@ -978,7 +992,7 @@ var windowCB = syscall.NewCallback(func(hwnd, m, w, l uintptr) uintptr {
 		if hwnd == d.main && hwnd != 0 {
 			switch m {
 			case 0x111:
-				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 248)) {
+				if w>>16 == 0 && ((w&0xffff >= 101 && w&0xffff <= 107) || (w&0xffff >= 200 && w&0xffff <= 249)) {
 					d.action(int(w & 0xffff))
 				}
 				return 0

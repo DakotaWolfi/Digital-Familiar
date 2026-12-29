@@ -80,6 +80,16 @@ func ValidGraphics(value string) bool {
 	return value == "classic" || value == "eco" || value == "full"
 }
 
+const minScale, maxScale = 50, 250
+
+// DesktopScale is the size of familiars and objects on the desktop in percent.
+func (c Config) DesktopScale() int {
+	if c.Scale == 0 {
+		return 100
+	}
+	return max(minScale, min(maxScale, c.Scale))
+}
+
 func (c Config) GraphicsMode() string {
 	if c.Graphics == "" {
 		return "classic"

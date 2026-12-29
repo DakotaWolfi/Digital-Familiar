@@ -132,7 +132,7 @@ func (o *overlay) press() {
 	if m == nil {
 		return
 	}
-	o.drag = &wlDrag{ID: h.id, out: o.current, start: *m, gesture: newPointer(o.cursor, m.Pos, float64(o.prefs.Size), 5)}
+	o.drag = &wlDrag{ID: h.id, out: o.current, start: *m, gesture: newPointer(o.cursor, m.Pos, float64(o.spriteSize()), 5)}
 }
 func (o *overlay) dragMotion() {
 	d := o.drag
@@ -162,7 +162,7 @@ func (o *overlay) dragMotion() {
 	}
 	i := viewportFor(a, o.cursor)
 	m.Display = names[i]
-	m.Pos = a[i].clamp(d.gesture.topLeft(o.cursor, float64(o.prefs.Size)), float64(o.prefs.Size))
+	m.Pos = a[i].clamp(d.gesture.topLeft(o.cursor, float64(o.spriteSize())), float64(o.spriteSize()))
 }
 func (o *overlay) cancelDrag() {
 	if d := o.drag; d != nil {
@@ -193,7 +193,7 @@ func (o *overlay) release() {
 		return
 	}
 	i := (world{Screens: a, DisplayNames: names}).display(m.Display)
-	x, y := a[i].normalized(m.Pos, float64(o.prefs.Size))
+	x, y := a[i].normalized(m.Pos, float64(o.spriteSize()))
 	m.putDown(m.Pos, f, float64(time.Now().UnixMilli())/1000)
 	o.queue(familiar.Command{Action: "world", Value: "desktop-place", ID: d.ID, Name: names[i], X: x, Y: y})
 }
@@ -257,7 +257,7 @@ func (o *overlay) menuAction(m *overlayMenu, slot int) {
 			return
 		}
 		i := viewportFor(a, m.here)
-		engage.X, engage.Y = a[i].normalized(m.here, float64(o.prefs.Size))
+		engage.X, engage.Y = a[i].normalized(m.here, float64(o.spriteSize()))
 		engage.Value, engage.Name = "call", names[i]
 	case 2:
 		worldCmd.Value, worldCmd.Name = "feed", "cookie"

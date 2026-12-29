@@ -14,7 +14,15 @@ import (
 	"unsafe"
 )
 
+// scalePet applies the owner's size setting to the display's natural size.
 func scalePet(win uintptr) int {
+	percent := 100
+	if app != nil && app.local.Scale > 0 {
+		percent = app.local.Scale
+	}
+	return max(32, naturalSize(win)*percent/100)
+}
+func naturalSize(win uintptr) int {
 	proc := user.NewProc("GetDpiForWindow")
 	dpi := uintptr(96)
 	if proc.Find() == nil {
@@ -35,10 +43,47 @@ func (d *desk) petAction(p *companion, verb string) {
 		d.post(result{pet: fid, speech: speech})
 	}()
 }
+
+// petTouch reports a stroke or a catch. Unlike a menu choice it stays silent
+// when the familiar has nothing to say, so earlier words remain readable.
+func (d *desk) petTouch(p *companion, verb string) {
+	fid := p.f.ID
+	go func() {
+		var speech string
+		if d.request(familiar.Command{Action: "engage", ID: fid, Value: verb}, &speech) == nil && speech != "" {
+			d.post(result{pet: fid, speech: speech})
+		}
+	}()
+}
+
+// touching is true when the pointer is on the fur and no other window covers it.
+func (d *desk) touching(p *companion, at point) bool {
+	if !p.opaque(int(at.X)-p.x, int(at.Y)-p.y) {
+		return false
+	}
+	return d.settings.ClickThrough || api(user, "WindowFromPoint", uintptr(uint32(at.X))|uintptr(uint32(at.Y))<<32) == p.win
+}
+
+func (d *desk) hunts(p *companion, w world, cursor spot, clock, dt float64) bool {
+	blocked := d.settings.NoHunt || p.reducedMotion || d.local.WorldPaused || d.drag.win != 0 || !p.leaving.IsZero() || leftHeld()
+	for _, other := range d.pets {
+		blocked = blocked || other != p && other.hunting.stage != ""
+	}
+	active, caught := p.hunting.step(&p.motion, p.f, w, quarry{cursor, float64(p.size), blocked}, clock, dt)
+	if caught {
+		d.petTouch(p, "pounce")
+	}
+	return active
+}
+
+func (p *companion) look() artBlend {
+	return blendMotion(p.f, p.motion, p.artMode, p.reducedMotion, p.size, p.held.swing(p.motion.FaceRight))
+}
+
 func (d *desk) petMenu(p *companion) {
 	m := api(user, "CreatePopupMenu")
 	defer api(user, "DestroyMenu", m)
-	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…", "Hide this familiar", "Send to pen"}
+	entries := []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Talk, toys and memories…", "Migrate…", "Return Home", "Familiar settings…", "Rename familiar…", "Hide this familiar", "Send to pen", "Give a snack"}
 	if p.f.Guest != nil {
 		entries = []string{"Pet", "Play", "Give attention", "Follow cursor", "Let it rest", "Inspect visitor"}
 	}
@@ -51,6 +96,15 @@ func (d *desk) petMenu(p *companion) {
 	switch selection {
 	case 1, 2, 3, 4, 5:
 		d.petAction(p, []string{"pet", "play", "attention", "follow", "rest"}[selection-1])
+	case 13:
+		fid := p.f.ID
+		go func() {
+			r := result{message: "The snack is on its way."}
+			if e := d.request(familiar.Command{Action: "world", ID: fid, Value: "feed", Name: "treat"}, nil); e != nil {
+				r = result{pet: fid, speech: e.Error()}
+			}
+			d.post(r)
+		}()
 	case 11:
 		d.togglePet(p.f.ID)
 	case 12:
@@ -195,7 +249,7 @@ func paintIllustratedPet(dc uintptr, p *companion) bool {
 	previous := api(gdi, "SelectObject", mem, dib)
 	defer api(gdi, "SelectObject", mem, previous)
 	pixels := unsafe.Slice((*byte)(data), s*s*4)
-	frame := artMotion(p.f, p.motion, p.artMode, p.reducedMotion)
+	frame := p.look()
 	for y := 0; y < s; y++ {
 		for x := 0; x < s; x++ {
 			uploadedPixel(pixels[4*(y*s+x):], frame.at(x, y, s, p.motion.FaceRight))
@@ -210,6 +264,20 @@ func paintIllustratedPet(dc uintptr, p *companion) bool {
 				c := carried.at(x-int(b.L), y-int(b.T), n, true)
 				if c.A > 0 {
 					uploadedPixel(pixels[4*(y*s+x):], c)
+				}
+			}
+		}
+	}
+	if p.fond.active && p.held.began == 0 {
+		phase := heartPhases / 3
+		if !p.reducedMotion {
+			phase = int(p.motion.ArtTime*14) % heartPhases
+		}
+		love := artFrame{image: hearts(s, phase)}
+		for y := 0; y < s*2/3; y++ {
+			for x := 0; x < s; x++ {
+				if c := love.at(x, y, s, p.motion.FaceRight); c.A > 0 {
+					overlayPixel(pixels[4*(y*s+x):], c)
 				}
 			}
 		}
@@ -236,6 +304,7 @@ func (d *desk) animate() {
 		}
 	}
 	if time.Since(d.lastPoll) > 2*time.Second {
+		d.stackScene()
 		d.poll()
 	}
 	now := time.Now()
@@ -253,9 +322,8 @@ func (d *desk) animate() {
 	for _, p := range d.pets {
 		others[p.f.ID] = p.motion.Pos
 	}
-	var pt point
-	api(user, "GetCursorPos", ptr(&pt))
-	cursor := spot{float64(pt.X), float64(pt.Y)}
+	cursor := mouseAt()
+	pt := point{int32(cursor.X), int32(cursor.Y)}
 	d.bubbleBoxes = d.bubbleBoxes[:0]
 	ordered := make([]*companion, 0, len(d.pets))
 	for _, p := range d.pets {
@@ -286,22 +354,40 @@ func (d *desk) animate() {
 		if s < 16 {
 			continue
 		}
-		p.size = s
+		if p.size > 0 && p.size != s && d.drag.win != p.win {
+			// Resize around the paws instead of the window corner.
+			p.motion.Pos.X += float64(p.size-s) / 2
+			p.motion.Pos.Y += float64(p.size - s)
+		}
+		p.size, p.text = s, naturalSize(p.win)
 		if !p.petAt.IsZero() && now.After(p.petAt) {
 			p.petAt = time.Time{}
 			d.petAction(p, "pet")
 		}
 		w := world{Screens: screens, DisplayNames: names, Others: others, Cursor: &cursor, Toys: toys, Size: float64(s), Rate: d.settings.Movement}
 		held := d.drag.win == p.win
+		over := !held && p.leaving.IsZero() && d.touching(p, pt)
+		if p.fond.feel(over, cursor, float64(s), clock, dt) && p.f.Guest == nil && !d.local.WorldPaused {
+			d.petTouch(p, "stroke")
+		}
+		if held || !p.leaving.IsZero() {
+			p.fond.stop()
+		}
 		if held && d.drag.gesture.dragging {
 			p.motion.setPose(heldPose(p.f), clock)
+		} else if !held && p.fond.active {
+			p.hunting.stop(&p.motion, p.f, clock)
+			p.motion.reconcile(w)
+			p.motion.WasMoving = false
+			p.motion.setPose(strokedPose(p.f), clock)
+		} else if !held && d.hunts(p, w, cursor, clock, dt) {
 		} else if !held && (!d.local.WorldPaused || clock < p.motion.SettleUntil) {
 			p.motion.step(p.f, w, clock, dt)
 		} else {
 			p.motion.reconcile(w)
 		}
 
-		if !held && d.settings.Look && !d.local.WorldPaused && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
+		if !held && p.hunting.stage == "" && d.settings.Look && !d.local.WorldPaused && (p.motion.Pose == "standing" || p.motion.Pose == "looking around") {
 			delta := int(pt.X) - (p.x + s/2)
 			if (delta < -12 || delta > 12) && p.motion.FaceRight != (delta > 0) && clock >= p.motion.Turned {
 				p.motion.FaceRight = delta > 0
@@ -363,14 +449,14 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 	}
 	a := areas[p.motion.Monitor%len(areas)]
 	work := rect{int32(a.Left), int32(a.Top), int32(a.Right), int32(a.Bottom)}
-	width := min(int(work.R-work.L)-12, 4*p.size)
-	pad := max(4, p.size/13)
-	if label != p.label || p.layoutWidth != width || p.fontSize != p.size {
+	width := min(int(work.R-work.L)-12, 4*p.text)
+	pad := max(4, p.text/13)
+	if label != p.label || p.layoutWidth != width || p.fontSize != p.text {
 		if p.font != 0 {
 			api(gdi, "DeleteObject", p.font)
 		}
-		p.fontSize = p.size
-		p.font = api(gdi, "CreateFontW", uintptr(-int32(max(12, p.size/5))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr(u("Segoe UI")))
+		p.fontSize = p.text
+		p.font = api(gdi, "CreateFontW", uintptr(-int32(max(12, p.text/5))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr(u("Segoe UI")))
 		dc := api(user, "GetDC", p.bubble)
 		old := api(gdi, "SelectObject", dc, p.font)
 		measure := func(s string) int {
@@ -380,7 +466,7 @@ func (d *desk) bubble(p *companion, hover bool, now time.Time) {
 			return int(extent.X)
 		}
 		p.lines = wrapText(label, max(1, width-pad*2), measure)
-		lineH := max(15, p.size/4)
+		lineH := max(15, p.text/4)
 		if len(p.lines)*lineH+2*pad > min(int(work.B-work.T)/2, 8*lineH) {
 			capacity := max(1, min(8, (int(work.B-work.T)/2-2*pad)/lineH))
 			p.lines = p.lines[:min(capacity, len(p.lines))]
@@ -452,10 +538,10 @@ func (d *desk) paintBubble(hwnd uintptr, p *companion) {
 	defer api(gdi, "SelectObject", dc, old)
 	api(gdi, "SetBkMode", dc, 1)
 	api(gdi, "SetTextColor", dc, ink)
-	pad := max(4, p.size/13)
+	pad := max(4, p.text/13)
 	for i, s := range p.lines {
 		b := syscall.StringToUTF16(strings.ReplaceAll(s, "\x00", ""))
-		api(gdi, "TextOutW", dc, uintptr(pad), uintptr(pad+i*max(15, p.size/4)), ptr(&b[0]), uintptr(len(b)-1))
+		api(gdi, "TextOutW", dc, uintptr(pad), uintptr(pad+i*max(15, p.text/4)), ptr(&b[0]), uintptr(len(b)-1))
 	}
 }
 func (d *desk) removePet(p *companion) {
@@ -476,7 +562,7 @@ func (p *companion) carryRect() rect {
 	n := s / 4
 	mx, my := p.motion.anchor("mouth")
 	if p.artMode != "classic" && p.artMode != "" {
-		at := artMouth(artMotion(p.f, p.motion, p.artMode, p.reducedMotion), p.size, p.motion.FaceRight)
+		at := artMouth(p.look().now, p.size, p.motion.FaceRight)
 		mx, my = 32*at.X/p.size, 32*at.Y/p.size
 	}
 	x := max(0, min(s-n, int32(mx)*s/32-n/2))
@@ -485,7 +571,7 @@ func (p *companion) carryRect() rect {
 }
 func (p *companion) opaque(x, y int) bool {
 	if p.artMode != "classic" && p.artMode != "" {
-		if artMotion(p.f, p.motion, p.artMode, p.reducedMotion).at(x, y, p.size, p.motion.FaceRight).A > 20 {
+		if p.look().touchable(x, y, p.size, p.motion.FaceRight) {
 			return true
 		}
 	} else if p.motion.opaqueSpecies(x, y, p.size, p.f.Species) {
