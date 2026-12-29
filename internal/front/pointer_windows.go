@@ -230,6 +230,7 @@ func (d *desk) endPointer(commit bool) {
 	}
 	if p != nil {
 		p.held = dangle{}
+		p.fond.release(mouseAt())
 		if commit {
 			g.screen = min(g.screen, len(areas)-1)
 			a := areas[g.screen]

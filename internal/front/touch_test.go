@@ -204,3 +204,29 @@ func TestChosenColoursShowOnSmallPortraits(t *testing.T) {
 		}
 	}
 }
+
+// Setting a familiar down leaves the pointer on its fur. That is not a stroke.
+func TestLettingGoIsNotStroking(t *testing.T) {
+	var s fondness
+	at, clock := spot{100, 100}, 1000.0
+	feel := func(over bool, seconds float64) (told bool) {
+		for range int(seconds / .05) {
+			clock += .05
+			told = s.feel(over, at, 80, clock, .05) || told
+		}
+		return told
+	}
+	s.release(at)
+	if feel(true, 6) || s.active {
+		t.Fatal("a resting pointer rewarded the drop")
+	}
+	at.X += 20
+	if !feel(true, 3) {
+		t.Fatal("stroking after a drop was ignored")
+	}
+	s.release(at)
+	feel(false, .1)
+	if feel(true, 3); !s.active {
+		t.Fatal("a new visit from the pointer was ignored")
+	}
+}

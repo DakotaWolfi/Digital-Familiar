@@ -69,14 +69,21 @@ func (g dangle) topLeft(cursor spot, size float64, right bool, now float64) spot
 // fondness turns a pointer resting on or moving over the fur into contentment.
 type fondness struct {
 	level, still, told float64
-	last               spot
-	active             bool
+	last, dropped      spot
+	active, wary       bool
 }
 
 func (s *fondness) feel(over bool, cursor spot, size, now, dt float64) (tell bool) {
 	dt = max(0, min(.15, dt))
 	moved := distance(cursor, s.last)
 	s.last = cursor
+	if s.wary {
+		// The hand that just let go is not a caress until it moves.
+		if over && distance(cursor, s.dropped) < size*.2 {
+			return false
+		}
+		s.wary = false
+	}
 	if moved > 1 {
 		s.still = 0
 	} else {
@@ -100,6 +107,12 @@ func (s *fondness) feel(over bool, cursor spot, size, now, dt float64) (tell boo
 }
 
 func (s *fondness) stop() { s.level, s.active = 0, false }
+
+// release is called when a carried familiar is set down under the pointer.
+func (s *fondness) release(cursor spot) {
+	s.stop()
+	s.wary, s.dropped = true, cursor
+}
 
 // artBlend is the picture on screen, including a short dissolve between poses.
 type artBlend struct {

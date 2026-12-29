@@ -1,11 +1,12 @@
 'use strict';
-let currentReply;
+let currentReply,mindOwner;
 const selectors={Species:'species',Language:'speechlang',Inference:'modes',Model:'personalmodel',Speech:'speechmode',Verbosity:'speechlength',History:'savehistory',SpeechInterval:'speechinterval'};
 function loadMind(f){
  let s={};
  try{s=JSON.parse(f.Preferences?.['digital-familiar/mind/1']?.[0]||'{}')}catch{}
  const options={Species:'wolf',Language:'en',Inference:'inherit',Model:'',Speech:'always',Verbosity:'brief',History:false,SpeechInterval:0,...s};
- if(!$('mindpanel').contains(document.activeElement)){
+ if(focus!==mindOwner||!$('mindpanel').contains(document.activeElement)&&!$('mindpanel').dataset.edited){
+  mindOwner=focus;delete $('mindpanel').dataset.edited;
   for(const [key,id] of Object.entries(selectors)){
    if(key==='History')$(id).checked=options[key];else $(id).value=options[key];
   }
@@ -13,10 +14,25 @@ function loadMind(f){
  $('recentconversation').replaceChildren(...(options.Recent||[]).map(r=>node('li',(r.Role==='owner'?tr('You'):r.Role==='familiar'?f.Name:r.Role)+': '+r.Text)));
  $('keepconversation').hidden=!options.History;
 }
+for(const id of Object.values(selectors))if(id!=='species')$(id).addEventListener('input',()=>{$('mindpanel').dataset.edited='yes'});
+// A new species applies at once, like the graphics choices. Other unsaved
+// fields keep waiting for the button.
+$('species').addEventListener('change',async()=>{
+ const ID=focus,Species=$('species').value;
+ try{
+  let s={};
+  try{s=JSON.parse((await call('get',{ID})).Preferences?.['digital-familiar/mind/1']?.[0]||'{}')}catch{}
+  const settings={Species:'wolf',Language:'en',Inference:'inherit',Model:'',Speech:'always',Verbosity:'brief',History:false,SpeechInterval:0,...s,Species};
+  delete settings.Recent;
+  await call('mind-configure',{ID,Text:JSON.stringify(settings)});
+  $('notice').textContent=tr('Appearance saved.');await refresh();
+ }catch(e){$('notice').textContent=tr(e.message);}
+});
 wire('savemind',async()=>{
  const settings={};
  for(const [key,id] of Object.entries(selectors))settings[key]=key==='History'?$(id).checked:key==='SpeechInterval'?Number($(id).value):$(id).value;
  await call('mind-configure',{ID:focus,Text:JSON.stringify(settings)});
+ delete $('mindpanel').dataset.edited;
  await refresh();
 });
 wire('talk',async()=>{
