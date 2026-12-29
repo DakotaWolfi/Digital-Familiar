@@ -4,10 +4,12 @@ package front
 
 import (
 	"context"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 	"unsafe"
@@ -198,6 +200,48 @@ func TestScruffStrokeAndHuntOnPrivateDesktop(t *testing.T) {
 		if want := max(32, small*percent/100); p.size != want || int(box.R-box.L) != want || distance(spot{0, float64(p.y + p.size)}, spot{0, float64(paws)}) > 4 {
 			t.Fatalf("%d%%: size %d, window %v, paws moved from %d to %d", percent, p.size, box, paws, p.y+p.size)
 		}
+	}
+	// Familiars stand in front of objects, and objects in front of buildings,
+	// whichever window was created or raised last.
+	d.local.Objects = []familiar.Toy{
+		{ID: "ball", Kind: "ball", Name: "Ball", State: "available", X: 300, Y: 800},
+		{ID: "den", Kind: "den", Name: "Den", State: "incorporated", X: 400, Y: 800, Structure: true, Progress: 100, IsHouse: true},
+	}
+	d.syncToys()
+	if len(d.toys) != 2 {
+		t.Fatalf("%d object windows", len(d.toys))
+	}
+	stacked := func(when string) {
+		t.Helper()
+		var order []int
+		for win := api(user, "GetTopWindow", 0); win != 0; win = api(user, "GetWindow", win, 2) {
+			if depth := d.sceneDepth(win); depth > 0 {
+				order = append(order, depth)
+			}
+		}
+		if !slices.Equal(order, []int{3, 2, 1}) {
+			t.Fatalf("%s: windows from front to back are %v", when, order)
+		}
+	}
+	frame()
+	stacked("new building")
+	for _, top := range []bool{false, true} {
+		d.settings.Top = top
+		frame()
+		stacked(fmt.Sprintf("always on top %t", top))
+	}
+	for win := range d.toys {
+		api(user, "SetWindowPos", win, windowNotTopmost, 0, 0, 0, 0, layerFlags)
+		api(user, "SetWindowPos", win, windowTopmost, 0, 0, 0, 0, layerFlags)
+		front := api(user, "GetTopWindow", 0)
+		for d.sceneDepth(front) == 0 {
+			front = api(user, "GetWindow", front, 2)
+		}
+		if front != win {
+			t.Fatal("the test could not raise an object")
+		}
+		d.stackScene()
+		stacked("raised object")
 	}
 	for _, v := range d.pets {
 		d.removePet(v)

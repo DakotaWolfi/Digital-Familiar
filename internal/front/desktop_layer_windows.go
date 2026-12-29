@@ -2,7 +2,10 @@
 
 package front
 
-import "syscall"
+import (
+	"sort"
+	"syscall"
+)
 
 var dwm = syscall.NewLazyDLL("dwmapi.dll")
 
@@ -36,6 +39,43 @@ func desktopWindow(win uintptr) bool {
 	return class == "Progman" || class == "WorkerW"
 }
 
+// sceneDepth ranks the windows of the scene; higher ones are drawn in front.
+func (d *desk) sceneDepth(win uintptr) int {
+	if d.pets[win] != nil {
+		return 3
+	}
+	t, ok := d.toys[win]
+	switch {
+	case !ok:
+		return 0
+	case t.Structure || t.Building != nil:
+		return 1
+	}
+	return 2
+}
+
+// stackScene keeps familiars in front of loose objects and those in front of
+// buildings. It leaves the windows alone while their order is already right.
+func (d *desk) stackScene() {
+	if d.drag.win != 0 {
+		return // Whatever the owner is holding stays on top until released.
+	}
+	scene := make([]uintptr, 0, len(d.pets)+len(d.toys))
+	for win, visited := api(user, "GetTopWindow", 0), 0; win != 0 && visited < 4096; win, visited = api(user, "GetWindow", win, 2), visited+1 {
+		if d.sceneDepth(win) > 0 {
+			scene = append(scene, win)
+		}
+	}
+	nearer := func(i, j int) bool { return d.sceneDepth(scene[i]) > d.sceneDepth(scene[j]) }
+	if sort.SliceIsSorted(scene, nearer) {
+		return
+	}
+	sort.SliceStable(scene, nearer)
+	for i := 1; i < len(scene); i++ {
+		api(user, "SetWindowPos", scene[i], scene[i-1], 0, 0, 0, 0, layerFlags)
+	}
+}
+
 // Place the non-activating popup group after the lowest ordinary application.
 // Foreground and Explorer changes trigger a reorder; drawing frames never raise it.
 func (d *desk) updateDesktopLayer(force bool) {
@@ -44,6 +84,7 @@ func (d *desk) updateDesktopLayer(force bool) {
 		return
 	}
 	d.layer = next
+	defer d.stackScene()
 	group := make([]uintptr, 0, len(d.pets)+len(d.toys)+1)
 	for win := range d.pets {
 		group = append(group, win)

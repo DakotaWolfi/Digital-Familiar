@@ -198,6 +198,7 @@ func (d *desk) endPointer(commit bool) {
 		return
 	}
 	d.drag = desktopDrag{}
+	defer d.stackScene()
 	api(user, "KillTimer", d.main, 2)
 	if api(user, "GetCapture") == g.win {
 		api(user, "ReleaseCapture")

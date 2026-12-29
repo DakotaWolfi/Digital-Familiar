@@ -304,6 +304,7 @@ func (d *desk) animate() {
 		}
 	}
 	if time.Since(d.lastPoll) > 2*time.Second {
+		d.stackScene()
 		d.poll()
 	}
 	now := time.Now()
